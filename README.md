@@ -1,6 +1,6 @@
 # Fly Girls
 
-A party obstacle run for 2 to 12 pilots, in the browser. Little pilots with goggles, scarves and folding canvas wings cross an airfield above the clouds. The world, characters, level, sounds and music are original and made entirely from code, there are no asset files.
+A party obstacle run for 2 to 12 pilots, in the browser. Little pilots with goggles, scarves and folding canvas wings cross an airfield above the clouds. The world, characters, level, sounds and music are original and made from code. The only picture is an atlas of eight clouds, which a tool in this repository grows and lights.
 
 This is a prototype with one level, "Morgenflug".
 
@@ -64,6 +64,8 @@ The package has to be public, because the hub pulls images without credentials.
 |---|---|
 | Types and tests | `npm test` |
 | Look at any place of the level | `npx vite`, open `/tools/preview.html`, call `show(...)` in the console |
+| Look from any point | the same page, `look([x, y, z], [x, y, z])` |
+| Bake the clouds again | `python3 tools/bake-clouds.py`, needs numpy and Pillow, takes about 40 seconds |
 | Render the music to samples | `npx vite`, open `/tools/listen.html`, call `await render('run', -7, 31)` |
 | Let bots fly without a browser | `node tools/probe.ts 6` |
 | Play through a running server | `node tools/autopilot.ts http://localhost:8081/play/1 http://localhost:8081/play/2` |
@@ -71,5 +73,8 @@ The package has to be public, because the hub pulls images without credentials.
 - `src/shared`: level, physics, bots, room. Runs in the server and in the browser. Moving obstacles are functions of the time since the start, so nothing about them has to be sent.
 - `src/server`: HTTP, WebSocket and the connection to the hub.
 - `src/client`: picture, sound, controls.
+  - `sky.ts`: a `Weather` holds the colors of sky, sun, haze and clouds. Another level can have another time of day with it. Every cloud in the atlas is lit from six sides, and the shader mixes them for any position of the sun.
+  - `materials.ts`: one lacquer for everything. `paint` in `shapes.ts` gives every part its color and its finish, such as metal, leather or grass.
+  - `picture.ts`: glow and resolution. On a slow device it first draws fewer pixels and then leaves out the glow.
 
 Browsers move their own pilot themselves, which makes the controls immediate. The server checks order, speed and arrival, but it does not recompute every step, so a modified browser could cheat within these limits.

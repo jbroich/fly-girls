@@ -1,0 +1,74 @@
+import * as THREE from 'three';
+import type { Weather } from './sky.ts';
+
+/*
+ * The look of all surfaces: freshly lacquered tin toys and tightly pumped air cushions. A thick clear
+ * coat reflects the sky and big soft lamps, and a bright rim separates every shape from its background.
+ */
+
+/** Light that comes from everywhere. Shared, so that a weather can change it for all materials. */
+const ambience = {
+  /** Grazes the edges */
+  rimColor: { value: new THREE.Color() },
+  lightFromAbove: { value: new THREE.Color() },
+  lightFromAround: { value: new THREE.Color() },
+  lightFromBelow: { value: new THREE.Color() },
+};
+
+export function setAmbience(weather: Weather): void {
+  const mix = (first: string, second: string, share: number, strength: number): THREE.Color =>
+    new THREE.Color(first).lerp(new THREE.Color(second), share).multiplyScalar(strength);
+  ambience.rimColor.value = mix(weather.cloudLight, weather.middle, 0.45, 1);
+  ambience.lightFromAbove.value = mix(weather.middle, weather.cloudLight, 0.6, 0.46 * weather.ambience);
+  ambience.lightFromAround.value = mix(weather.cloudShade, weather.cloudLight, 0.8, 0.4 * weather.ambience);
+  ambience.lightFromBelow.value = mix(weather.cloudGlow, weather.cloudLight, 0.35, 0.36 * weather.ambience);
+}
+
+/**
+ * The lamps in the reflections are only there for bright spots on the lacquer. Even light therefore does
+ * not come from the reflections but from three colors, otherwise the lamps would wash out all shadows.
+ */
+const EVEN_LIGHT = THREE.ShaderChunk.lights_fragment_maps.replace('getIBLIrradiance( geometryNormal )', 'getEvenLight( geometryNormal )');
+const EVEN_LIGHT_FUNCTION = `
+  uniform vec3 rimColor;
+  uniform vec3 lightFromAbove;
+  uniform vec3 lightFromAround;
+  uniform vec3 lightFromBelow;
+  vec3 getEvenLight(vec3 normal) {
+    float height = dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+    vec3 light = height > 0.0 ? mix(lightFromAround, lightFromAbove, height) : mix(lightFromAround, lightFromBelow, -height);
+    return light * PI;
+  }`;
+
+/**
+ * `isPainted` materials read the color and the finish of every vertex, see `paint` in shapes.ts. One
+ * material is enough for a whole island with matte grass, glossy signs and metal lamps then.
+ */
+export function createLacquer(options: THREE.MeshPhysicalMaterialParameters = {}, isPainted = false): THREE.MeshPhysicalMaterial {
+  const material = new THREE.MeshPhysicalMaterial({
+    roughness: isPainted ? 1 : 0.46, metalness: isPainted ? 1 : 0, clearcoat: 1, clearcoatRoughness: 0.13, vertexColors: isPainted, ...options,
+  });
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, ambience);
+    const replace = (source: string, part: string, text: string): string => source.replace(`#include <${part}>`, text);
+    if (isPainted) {
+      shader.vertexShader = replace(shader.vertexShader, 'common', '#include <common>\nattribute vec4 finish;\nvarying vec4 vFinish;');
+      shader.vertexShader = replace(shader.vertexShader, 'begin_vertex', '#include <begin_vertex>\nvFinish = finish;');
+      shader.fragmentShader = replace(shader.fragmentShader, 'roughnessmap_fragment', 'float roughnessFactor = roughness * vFinish.x;');
+      shader.fragmentShader = replace(shader.fragmentShader, 'metalnessmap_fragment', 'float metalnessFactor = metalness * vFinish.z;');
+      shader.fragmentShader = replace(shader.fragmentShader, 'lights_physical_fragment', '#include <lights_physical_fragment>\nmaterial.clearcoat *= vFinish.y;');
+    }
+    shader.fragmentShader = replace(shader.fragmentShader, 'common', `#include <common>${EVEN_LIGHT_FUNCTION}${isPainted ? '\nvarying vec4 vFinish;' : ''}`);
+    shader.fragmentShader = replace(shader.fragmentShader, 'lights_fragment_maps', EVEN_LIGHT);
+    shader.fragmentShader = replace(shader.fragmentShader, 'opaque_fragment', `
+      float facing = saturate(dot(normal, normalize(vViewPosition)));
+      float upwards = 0.5 + 0.5 * dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+      float rim = pow(1.0 - facing, 3.0) * (0.25 + 0.75 * upwards);
+      outgoingLight += rimColor * rim * 0.34 * (0.3 + diffuseColor.rgb);
+      ${isPainted ? 'outgoingLight += diffuseColor.rgb * vFinish.w * (0.12 + 0.3 * upwards);' : ''}
+      #include <opaque_fragment>`);
+  };
+  // Otherwise three.js would reuse the program of the other variant.
+  material.customProgramCacheKey = () => (isPainted ? 'painted' : 'plain');
+  return material;
+}

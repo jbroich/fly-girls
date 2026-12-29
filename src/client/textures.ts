@@ -29,6 +29,30 @@ export const createTiles = (base: string, second: string, line: string): THREE.C
   }
 });
 
+/** The relief that belongs to the tiles: every mat is pumped up and bulges between its seams. */
+export function createBulges(size = 256): THREE.DataTexture {
+  const pixels = new Uint8Array(size * size * 4);
+  const getSlope = (place: number): number => {
+    const share = ((place + 0.5) / (size / 2)) % 1 * 2 - 1;
+    return -Math.sign(share) * (0.16 * Math.abs(share) + 0.84 * Math.abs(share) ** 9);
+  };
+  for (let row = 0; row < size; row++) {
+    for (let column = 0; column < size; column++) {
+      const [slopeX, slopeY] = [getSlope(column) * 0.62, getSlope(row) * 0.62];
+      const length = Math.hypot(slopeX, slopeY, 1);
+      pixels.set([(-slopeX / length) * 127 + 128, (-slopeY / length) * 127 + 128, 127 / length + 128, 255], (row * size + column) * 4);
+    }
+  }
+  const texture = new THREE.DataTexture(pixels, size, size);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.anisotropy = 8;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 export const createStripes = (first: string, second: string): THREE.CanvasTexture => createPattern((context, size) => {
   context.fillStyle = first;
   context.fillRect(0, 0, size, size);

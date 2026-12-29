@@ -7,6 +7,7 @@ import {
   rotateAroundX,
   rotateAroundY,
   rotateAroundZ,
+  rotateBack,
   smoothStep,
   toLocal,
   wrap,
@@ -529,6 +530,32 @@ for (const solid of SOLIDS) {
 
 export function findSolidsNear(distance: number): readonly Solid[] {
   return stretches.get(Math.floor(distance / STRETCH_LENGTH)) ?? [];
+}
+
+export interface Floor {
+  point: Vec3;
+  rotation: Quaternion;
+}
+
+/** Where somebody at this point would land if she fell straight down. */
+export function findFloor(point: Vec3, courseTime: number, state: CourseState): Floor | null {
+  let floor: Floor | null = null;
+  for (const solid of findSolidsNear(-point.z)) {
+    if (solid.knock > 0) continue;
+    const pose = solid.getPose(courseTime, state);
+    if (!pose) continue;
+    const local = toLocal(point, pose);
+    const down = rotateBack({ x: 0, y: -1, z: 0 }, pose.rotation);
+    if (down.y > -0.5) continue;
+    const { shape } = solid;
+    const depth = (local.y - (shape.kind === 'box' ? shape.half.y : shape.halfHeight)) / -down.y;
+    const [x, z] = [local.x + down.x * depth, local.z + down.z * depth];
+    const isAbove = shape.kind === 'box' ? Math.abs(x) <= shape.half.x && Math.abs(z) <= shape.half.z : Math.hypot(x, z) <= shape.radius;
+    // A little above the point still counts, because feet sink in when landing.
+    if (!isAbove || depth < -0.35 || (floor && point.y - depth <= floor.point.y)) continue;
+    floor = { point: { x: point.x, y: point.y - depth, z: point.z }, rotation: pose.rotation };
+  }
+  return floor;
 }
 
 /** Whether there is something to stand on at most one step below the point. */

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Action } from '../shared/body.ts';
 import type { PilotLook } from '../shared/protocol.ts';
+import { createLacquer } from './materials.ts';
 import { HAIR_COLORS, JACKETS, PALETTE, SCARVES, SKINS } from './palette.ts';
 import { ball, join, paint, pill, place, ring, tube } from './shapes.ts';
 
@@ -10,7 +11,7 @@ import { ball, join, paint, pill, place, ring, tube } from './shapes.ts';
  * and folding canvas wings on her back, which open when she glides. Everything is built from code.
  */
 
-const material = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, clearcoat: 0.35, clearcoatRoughness: 0.4 });
+const material = createLacquer({}, true);
 const HIP_HEIGHT = 0.36;
 const SCARF_POINTS = 7;
 const SCARF_LENGTH = 0.13;
@@ -135,7 +136,8 @@ function createLabel(text: string, isOwn: boolean): THREE.Sprite {
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
   sprite.scale.set((canvas.width / canvas.height) * 0.36, 0.36, 1);
   sprite.position.y = 2.15;
-  sprite.raycast = () => {};
+  // After the clouds, which are transparent too
+  sprite.renderOrder = 3;
   return sprite;
 }
 
@@ -198,7 +200,7 @@ export class PilotFigure {
     const scarfGeometry = new THREE.BufferGeometry();
     scarfGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SCARF_POINTS * 2 * 3), 3));
     scarfGeometry.setIndex(Array.from({ length: SCARF_POINTS - 1 }, (_, part) => [part * 2, part * 2 + 1, part * 2 + 2, part * 2 + 1, part * 2 + 3, part * 2 + 2]).flat());
-    this.scarf = new THREE.Mesh(scarfGeometry, new THREE.MeshStandardMaterial({ color: SCARVES[look.color]!, side: THREE.DoubleSide, roughness: 0.8 }));
+    this.scarf = new THREE.Mesh(scarfGeometry, createLacquer({ color: SCARVES[look.color]!, side: THREE.DoubleSide, roughness: 0.8, clearcoat: 0 }));
     this.scarf.frustumCulled = false;
     this.scarf.castShadow = true;
 

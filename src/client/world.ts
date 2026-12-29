@@ -3,16 +3,47 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   COURSE_END, CUSHION_CARRY, FINISH_DISTANCE, MAILBAGS, MAILBAG_PIVOT, MAILBAG_ROPE, RAMP_END, RAMP_HEIGHT, SECTIONS, SOLIDS, START_LINE, WIND_ZONES,
-  findPlate, getBridgeProgress, getGust,
+  findFloor, findPlate, getBridgeProgress, getGust,
 } from '../shared/course.ts';
 import type { CourseState, Solid, SolidLook } from '../shared/course.ts';
 import type { Vec3 } from '../shared/math.ts';
 import type { Effects } from './effects.ts';
+import { createLacquer, setAmbience } from './materials.ts';
 import { PALETTE } from './palette.ts';
-import { ball, join, paint, pill, place, ring, tube } from './shapes.ts';
-import { createArrows, createBanner, createChecks, createStripes, createTiles } from './textures.ts';
+import { ball, createIsland, join, paint, pill, place, ring, tube } from './shapes.ts';
+import { MORNING, Sky } from './sky.ts';
+import { createArrows, createBanner, createBulges, createChecks, createStripes, createTiles } from './textures.ts';
 
 const SUITCASE_COLORS = ['#ff6b4a', '#2d5bff', '#ffc22e', '#3ecf9b', '#8a4fe0', '#e8365d'];
+/** Half the width of the area around the own pilot that has shadows, in meters. */
+const SHADOW_RANGE = 25;
+const SHADOW_PIXELS = 2048;
+const MOST_CONTACTS = 16;
+
+/** The islands that carry the course: distance, width, depth and height of the top. */
+const COURSE_ISLANDS: readonly (readonly [number, number, number, number])[] = [
+  [0.5, 9, 10, 0], [20.5, 8, 14.5, 0], [52.7, 7.4, 3.6, 0], [80, 7.6, 5.4, 0], [115, 7.4, 3.2, 0], [145, 9, 8.4, RAMP_HEIGHT],
+];
+
+/** Seats of the audience: distance, side and height. A cloud carries each of them. */
+const RAFTS: readonly (readonly [number, number, number])[] = [
+  [14, 1, 0], [22, -1, 0.6], [42, 1, 0.4], [42, -1, 0.4], [66, -1, 0.8], [66, 1, 0.8], [89, 1, 0.6], [89, -1, 0.6], [128, -1, 4], [128, 1, 4], [146, 1, 6.6], [146, -1, 6.6],
+];
+
+interface LittleIsland {
+  x: number;
+  y: number;
+  z: number;
+  size: number;
+}
+
+/** Little islands with trees and windmills beside the course. */
+const LITTLE_ISLANDS: readonly LittleIsland[] = ((): LittleIsland[] => {
+  const random = createSequence(5);
+  return Array.from({ length: 11 }, (_, index) => ({
+    x: (index % 2 ? 1 : -1) * (19 + random() * 20), y: -7 + random() * 13, z: -14 - index * 14 - random() * 6, size: 3.4 + random() * 2.6,
+  }));
+})();
 
 /** Texture coordinates in meters, so that patterns have the same size on every block. */
 function mapInMeters(geometry: THREE.BufferGeometry, tileSize: number): THREE.BufferGeometry {
@@ -49,10 +80,11 @@ function createShell(solid: Solid, tileSize: number): THREE.BufferGeometry {
 
 export class World {
   readonly scene = new THREE.Scene();
-  private readonly sun = new THREE.DirectionalLight('#fff0d2', 2.7);
+  private readonly sun = new THREE.DirectionalLight(MORNING.sunColor, MORNING.sunStrength);
+  private readonly sky: Sky;
   private readonly movers: { solid: Solid; object: THREE.Object3D }[] = [];
   private readonly materials: Record<SolidLook, THREE.Material>;
-  private readonly painted = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
+  private readonly painted = createLacquer({}, true);
   private readonly beltTextures: { texture: THREE.Texture; speed: number }[] = [];
   private readonly spinners: { object: THREE.Object3D; axis: 'x' | 'y' | 'z'; speed: number }[] = [];
   private readonly fans: { object: THREE.Object3D; zone: number; angle: number }[] = [];
@@ -62,102 +94,101 @@ export class World {
   private barrier: THREE.Object3D | null = null;
   private barrierDrop = 0;
   private readonly springs: THREE.Object3D[] = [];
+  private readonly contacts = createContacts();
   private gulls!: THREE.InstancedMesh;
   private readonly gullPlaces: { x: number; y: number; z: number; turn: number; size: number; phase: number }[] = [];
 
   constructor(renderer: THREE.WebGLRenderer) {
+    // The sky comes first, because it changes how all materials fade into the distance.
+    this.sky = new Sky(renderer, MORNING, [
+      ...COURSE_ISLANDS.map(([distance, , , top]) => ({ x: 0, y: top - 9, z: -distance })),
+      ...LITTLE_ISLANDS.map(({ x, y, z, size }) => ({ x, y: y - size * 1.4, z })),
+    ], RAFTS.map(([distance, side, height]) => ({ x: side * 10.8, y: height, z: -distance })));
+    this.scene.add(this.sky.group, this.contacts);
     this.materials = this.createMaterials();
     this.createLight(renderer);
-    this.createSky();
     this.createSolids();
     this.createIslands();
     this.createSigns();
-    this.createClouds();
     this.createDecoration();
     this.createAudience();
   }
 
   private createMaterials(): Record<SolidLook, THREE.Material> {
-    const create = (options: THREE.MeshPhysicalMaterialParameters): THREE.Material =>
-      new THREE.MeshPhysicalMaterial({ roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.5, ...options });
+    const bulges = createBulges();
+    const createMat = (base: string, second: string, line: string): THREE.Material =>
+      createLacquer({ map: createTiles(base, second, line), normalMap: bulges, clearcoatNormalMap: bulges, roughness: 0.52, clearcoat: 0.85, clearcoatRoughness: 0.2 });
     return {
-      runway: create({ map: createTiles('#ff9f7d', '#ffb497', '#ffe3cf') }),
-      deck: create({ map: createTiles('#ffc95c', '#ffd67f', '#fff0c9') }),
-      checkpoint: create({ map: createTiles('#2fbf8c', '#46cd9c', '#d6fff0') }),
-      finish: create({ map: createTiles('#ffc22e', '#ffd15c', '#fff6d8') }),
-      rail: create({ map: createStripes(PALETTE.coral, PALETTE.cream) }),
-      barrier: create({ map: createStripes(PALETTE.ink, PALETTE.sun) }),
-      propeller: create({ color: PALETTE.coral }),
-      hub: create({ color: PALETTE.petrol }),
-      belt: create({ color: '#ffffff' }),
-      suitcase: create({ color: '#ffffff' }),
-      hatch: create({ map: createStripes(PALETTE.petrol, '#1b7f95') }),
-      cushion: create({ color: '#ffffff', roughness: 0.75 }),
-      plate: create({ color: PALETTE.coral, emissive: PALETTE.coral, emissiveIntensity: 0.1 }),
-      bridge: create({ map: createStripes('#d9995c', '#c98650') }),
-      beam: create({ map: createTiles('#4fc0d8', '#6ccfe3', '#f2fdff') }),
-      windbreak: create({ map: createStripes(PALETTE.cobalt, PALETTE.cream) }),
-      ramp: create({ map: createTiles('#ff855c', '#ff9a76', '#ffe0c2') }),
-      tyre: create({ color: PALETTE.rubber, roughness: 0.85, clearcoat: 0 }),
-      spring: create({ color: PALETTE.sun }),
-      mailbag: create({ color: PALETTE.cobalt }),
-      post: create({ map: createStripes(PALETTE.coral, PALETTE.cream) }),
+      runway: createMat('#ff9470', '#ffae8f', '#fff0e2'),
+      deck: createMat('#ffbe42', '#ffcf6d', '#fff6dc'),
+      checkpoint: createMat('#1fb883', '#3fcd99', '#dcfff2'),
+      finish: createMat('#ffb91f', '#ffcd52', '#fffaf0'),
+      rail: createLacquer({ map: createStripes(PALETTE.coral, PALETTE.cream) }),
+      barrier: createLacquer({ map: createStripes(PALETTE.ink, PALETTE.sun) }),
+      propeller: createLacquer({ color: PALETTE.coral }),
+      hub: createLacquer({ color: PALETTE.petrol }),
+      belt: createLacquer(),
+      suitcase: createLacquer(),
+      hatch: createLacquer({ map: createStripes(PALETTE.petrol, '#1b7f95') }),
+      cushion: createLacquer(),
+      plate: createLacquer({ color: PALETTE.coral, emissive: PALETTE.coral, emissiveIntensity: 0.1 }),
+      bridge: createLacquer({ map: createStripes('#d9995c', '#c98650'), clearcoat: 0.6, clearcoatRoughness: 0.25 }),
+      beam: createMat('#35b6d6', '#5accec', '#f2fdff'),
+      windbreak: createLacquer({ map: createStripes(PALETTE.cobalt, PALETTE.cream) }),
+      ramp: createMat('#ff7b4f', '#ff936c', '#ffe9d4'),
+      tyre: createLacquer({ color: PALETTE.rubber, roughness: 0.6, clearcoat: 0.35 }),
+      spring: createLacquer({ color: PALETTE.sun }),
+      mailbag: createLacquer({ color: PALETTE.cobalt }),
+      post: createLacquer({ map: createStripes(PALETTE.coral, PALETTE.cream) }),
     };
   }
 
   private createLight(renderer: THREE.WebGLRenderer): void {
-    this.scene.fog = new THREE.Fog('#ffd9b0', 90, 330);
-    this.scene.add(new THREE.HemisphereLight('#cfefff', '#ffb98a', 0.95));
+    this.scene.fog = new THREE.Fog(MORNING.low, 70, 420);
+    this.scene.environment = this.sky.createReflections(renderer);
+    this.scene.environmentIntensity = 0.8;
+    setAmbience(MORNING);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
-    const range = 26;
-    Object.assign(this.sun.shadow.camera, { left: -range, right: range, top: range, bottom: -range, near: 1, far: 120 });
+    this.sun.shadow.mapSize.set(SHADOW_PIXELS, SHADOW_PIXELS);
+    Object.assign(this.sun.shadow.camera, { left: -SHADOW_RANGE, right: SHADOW_RANGE, top: SHADOW_RANGE, bottom: -SHADOW_RANGE, near: 1, far: 110 });
     this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.04;
+    this.sun.shadow.normalBias = 0.05;
+    this.sun.shadow.radius = 2.6;
+    this.sun.shadow.intensity = 0.86;
     this.scene.add(this.sun, this.sun.target);
-
-    // A small studio of colored panels gives the padded surfaces their soft reflections.
-    const studio = new THREE.Scene();
-    studio.background = new THREE.Color('#9fd7ea');
-    const addPanel = (color: string, strength: number, position: [number, number, number], size: number): void => {
-      const panel = new THREE.Mesh(new THREE.SphereGeometry(size, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength) }));
-      panel.position.set(...position);
-      studio.add(panel);
-    };
-    addPanel('#fff1cf', 7, [6, 9, 5], 2.6);
-    addPanel('#ffb489', 1.6, [0, -12, 0], 7);
-    addPanel('#ffffff', 2, [-9, 5, -5], 2.2);
-    const generator = new THREE.PMREMGenerator(renderer);
-    this.scene.environment = generator.fromScene(studio, 0.04).texture;
-    this.scene.environmentIntensity = 0.45;
-    generator.dispose();
   }
 
-  private createSky(): void {
-    const sky = new THREE.Mesh(new THREE.SphereGeometry(520, 32, 20), new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: {
-        high: { value: new THREE.Color('#2f9fc9') }, middle: { value: new THREE.Color('#9be0e0') },
-        low: { value: new THREE.Color('#ffd9a8') }, sunColor: { value: new THREE.Color('#fff6d8') },
-        sunDirection: { value: new THREE.Vector3(0.42, 0.3, -1).normalize() },
-      },
-      vertexShader: 'varying vec3 direction; void main(){ direction = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `
-        uniform vec3 high, middle, low, sunColor, sunDirection;
-        varying vec3 direction;
-        void main(){
-          vec3 view = normalize(direction);
-          vec3 color = mix(low, middle, smoothstep(-0.02, 0.26, view.y));
-          color = mix(color, high, smoothstep(0.2, 0.85, view.y));
-          float nearSun = max(dot(view, sunDirection), 0.0);
-          color = mix(color, sunColor, smoothstep(0.9965, 0.9975, nearSun) + 0.38 * pow(nearSun, 24.0));
-          gl_FragColor = vec4(color, 1.0);
-          #include <colorspace_fragment>
-        }`,
-    }));
-    sky.renderOrder = -1;
-    sky.onBeforeRender = (_renderer, _scene, camera) => sky.position.copy(camera.position);
-    this.scene.add(sky);
+  /** Moves the light along with the pilot, but only by whole pixels of the shadow, or its borders would flicker. */
+  private updateSun(focus: Vec3): void {
+    const direction = this.sky.sunDirection;
+    const right = new THREE.Vector3(0, 1, 0).cross(direction).normalize();
+    const up = new THREE.Vector3().crossVectors(direction, right);
+    const pixel = (SHADOW_RANGE * 2) / SHADOW_PIXELS;
+    const center = new THREE.Vector3(focus.x, focus.y, focus.z - 8);
+    const target = new THREE.Vector3()
+      .addScaledVector(right, Math.round(center.dot(right) / pixel) * pixel)
+      .addScaledVector(up, Math.round(center.dot(up) / pixel) * pixel)
+      .addScaledVector(direction, center.dot(direction));
+    this.sun.target.position.copy(target);
+    this.sun.position.copy(target).addScaledVector(direction, 55);
+  }
+
+  /** A soft dark spot below every pilot shows where she is going to land. */
+  private updateContacts(positions: readonly Vec3[], courseTime: number, state: CourseState): void {
+    const matrix = new THREE.Matrix4();
+    let count = 0;
+    for (const position of positions.slice(0, MOST_CONTACTS)) {
+      const floor = findFloor({ ...position, y: position.y + 0.05 }, courseTime, state);
+      if (!floor) continue;
+      const height = Math.max(0, position.y - floor.point.y);
+      const size = 1.05 + Math.min(height, 6) * 0.12;
+      const rotation = new THREE.Quaternion(...floor.rotation);
+      const lift = new THREE.Vector3(0, 0.03, 0).applyQuaternion(rotation);
+      this.contacts.setMatrixAt(count, matrix.compose(lift.add(new THREE.Vector3(floor.point.x, floor.point.y, floor.point.z)), rotation, new THREE.Vector3(size, 1, size)));
+      count++;
+    }
+    this.contacts.count = count;
+    this.contacts.instanceMatrix.needsUpdate = true;
   }
 
   private createSolids(): void {
@@ -192,7 +223,7 @@ export class World {
     if (solid.look === 'belt') {
       const texture = createArrows('#3c5a66', '#ffc22e');
       texture.repeat.x = Math.sign(solid.beltSpeed);
-      material = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.75 });
+      material = createLacquer({ map: texture, roughness: 0.6, clearcoat: 0.4, clearcoatRoughness: 0.3 });
       this.beltTextures.push({ texture, speed: solid.beltSpeed });
     }
     if (solid.look === 'suitcase' && shape.kind === 'box') {
@@ -220,24 +251,17 @@ export class World {
   private createIslands(): void {
     const parts: THREE.BufferGeometry[] = [];
     const addIsland = (distance: number, width: number, depth: number, top: number): void => {
-      parts.push(tube(1, 0.82, 1.6, PALETTE.grass, { at: [0, top - 1.5, -distance], scale: [width, 1, depth] }, 14));
-      parts.push(tube(0.86, 0.5, 5, PALETTE.earth, { at: [0, top - 4.6, -distance], scale: [width, 1, depth] }, 9));
-      parts.push(tube(0.52, 0.12, 6, '#a0623f', { at: [width * 0.1, top - 10, -distance], scale: [width, 1, depth] }, 7));
+      parts.push(createIsland(width, depth, 13, distance, { at: [0, top - 1.15, -distance] }));
       for (let tuft = 0; tuft < 12; tuft++) {
         const angle = (tuft / 12) * Math.PI * 2 + distance;
         // Only beside the course, not on it.
         if (Math.abs(Math.cos(angle)) * width < 6.4) continue;
         parts.push(ball(0.9 + (tuft % 3) * 0.35, tuft % 2 ? '#6fc24f' : '#4fa844', {
-          at: [Math.cos(angle) * width * 0.97, top - 1.1, -distance + Math.sin(angle) * depth * 0.97], scale: [1.2, 0.7, 1.2],
-        }, 10));
+          at: [Math.cos(angle) * width * 0.97, top - 1.1, -distance + Math.sin(angle) * depth * 0.97], scale: [1.2, 0.7, 1.2], finish: 'grass',
+        }, 14));
       }
     };
-    addIsland(0.5, 9, 10, 0);
-    addIsland(20.5, 8, 14.5, 0);
-    addIsland(52.7, 7.4, 3.6, 0);
-    addIsland(80, 7.6, 5.4, 0);
-    addIsland(115, 7.4, 3.2, 0);
-    addIsland(145, 9, 8.4, RAMP_HEIGHT);
+    for (const island of COURSE_ISLANDS) addIsland(...island);
     // Scaffolding under everything between the islands
     for (const [from, to, spread] of [[36, 49.5, 4.2], [95.5, 113, 3.2]] as const) {
       for (let distance = from; distance <= to; distance += 4.3) {
@@ -261,9 +285,11 @@ export class World {
         posts.push(ball(0.34, PALETTE.sun, { at: [side * (width / 2 + 0.4), bottom + height + 0.55, -distance] }));
       }
       this.addMesh(join(posts), this.painted);
+      const side = createLacquer({ color: background });
+      const front = createLacquer({ map: createBanner(text, background, PALETTE.cream) });
       const banner = new THREE.Mesh(
         new RoundedBoxGeometry(width, 1.5, 0.35, 3, 0.15),
-        [0, 1, 2, 3].map(() => new THREE.MeshStandardMaterial({ color: background })).concat([0, 1].map(() => new THREE.MeshStandardMaterial({ map: createBanner(text, background, PALETTE.cream), roughness: 0.6 }))),
+        [0, 1, 2, 3].map(() => side).concat([front, front]),
       );
       banner.position.set(0, bottom + height - 0.1, -distance);
       banner.castShadow = true;
@@ -279,7 +305,7 @@ export class World {
     addArch(ramp!.name, 116.8, 9.6, 0, PALETTE.petrol);
     addArch('ZIEL', FINISH_DISTANCE, 10.4, RAMP_HEIGHT, PALETTE.coral, 6);
 
-    const line = new THREE.Mesh(new THREE.PlaneGeometry(10.6, 1.6), new THREE.MeshStandardMaterial({ map: createChecks(PALETTE.cream, PALETTE.ink), roughness: 0.6 }));
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(10.6, 1.6), createLacquer({ map: createChecks(PALETTE.cream, PALETTE.ink) }));
     (line.material.map as THREE.Texture).repeat.set(7, 1);
     line.rotation.x = -Math.PI / 2;
     line.position.set(0, RAMP_HEIGHT + 0.015, -FINISH_DISTANCE);
@@ -290,35 +316,8 @@ export class World {
     this.scene.add(startLine);
   }
 
-  private createClouds(): void {
-    const material = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, emissive: '#ffd9bd', emissiveIntensity: 0.32 });
-    const random = createSequence(11);
-    const puffs: { x: number; y: number; z: number; size: number }[] = [];
-    for (let index = 0; index < 760; index++) {
-      const side = random() < 0.5 ? -1 : 1;
-      const x = side * random() ** 0.8 * 150;
-      puffs.push({ x, y: -18 - random() * 5 + Math.abs(x) * 0.02, z: 60 - random() * 400, size: 6 + random() * 11 });
-    }
-    for (let bank = 0; bank < 26; bank++) {
-      const side = bank % 2 ? 1 : -1;
-      const center = { x: side * (28 + random() * 75), y: -4 + random() * 34, z: 25 - random() * 330 };
-      const size = 2.2 + random() * 3;
-      for (let part = 0; part < 6; part++) {
-        puffs.push({ x: center.x + (part - 2.5) * size * 0.85, y: center.y + random() * size * 0.5, z: center.z + (random() - 0.5) * size, size: size * (1.15 - Math.abs(part - 2.5) * 0.24) });
-      }
-    }
-    const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 10), material, puffs.length);
-    const matrix = new THREE.Matrix4();
-    puffs.forEach((puff, index) => {
-      matrix.makeScale(puff.size, puff.size * 0.62, puff.size);
-      mesh.setMatrixAt(index, matrix.setPosition(puff.x, puff.y, puff.z));
-    });
-    mesh.frustumCulled = false;
-    this.scene.add(mesh);
-  }
-
   private createDecoration(): void {
-    const random = createSequence(5);
+    const random = createSequence(6);
     const still: THREE.BufferGeometry[] = [];
 
     // Fans of the Windgasse
@@ -364,24 +363,29 @@ export class World {
     // Tower and hangar
     still.push(tube(2, 2.7, 13, PALETTE.cream, { at: [17, 2, -4] }, 24));
     for (const height of [-1, 3, 7]) still.push(tube(2.52 - height * 0.05, 2.62 - height * 0.05, 1.2, PALETTE.coral, { at: [17, height, -4] }, 24));
-    still.push(tube(3.5, 2.7, 2.4, '#8fe0ee', { at: [17, 9.6, -4] }, 10), tube(1, 3.9, 1.3, PALETTE.coral, { at: [17, 11.5, -4] }, 10), ball(0.5, PALETTE.sun, { at: [17, 12.4, -4] }));
-    still.push(tube(5, 3, 7, PALETTE.earth, { at: [17, -7, -4] }, 9), tube(5.6, 5, 1.4, PALETTE.grass, { at: [17, -3.6, -4] }, 14));
+    still.push(tube(3.5, 2.7, 2.4, '#8fe0ee', { at: [17, 9.6, -4], finish: 'glass' }, 10), tube(1, 3.9, 1.3, PALETTE.coral, { at: [17, 11.5, -4] }, 10), ball(0.5, PALETTE.sun, { at: [17, 12.4, -4] }));
+    still.push(createIsland(6, 6, 11, 4, { at: [17, -3.3, -4] }));
     still.push(paint(place(new THREE.CylinderGeometry(6.4, 6.4, 7, 30, 1, false, -Math.PI / 2, Math.PI), { at: [0, -0.2, 11.4], turn: [-Math.PI / 2, 0, 0], scale: [1.25, 1, 1] }), PALETTE.petrol));
-    still.push(paint(place(new THREE.CylinderGeometry(5.6, 5.6, 0.2, 30, 1, false, -Math.PI / 2, Math.PI), { at: [0, -0.2, 7.85], turn: [-Math.PI / 2, 0, 0], scale: [1.25, 1, 1] }), '#17434f'));
-    still.push(tube(9.5, 6, 8, PALETTE.earth, { at: [0, -6.5, 12.5] }, 9));
+    // Its back wall is the picture behind everybody before the start: rays of the morning and the winged propeller.
+    for (let ray = 0; ray < 14; ray++) {
+      still.push(paint(place(new THREE.CircleGeometry(5.7, 6, (ray / 14) * Math.PI, Math.PI / 14), { at: [0, -0.2, 7.86], turn: [0, Math.PI, 0], scale: [1.25, 1, 1] }), ray % 2 ? '#1f8aa3' : '#2fa3ba', 'cloth'));
+    }
+    still.push(place(ring(6.05, 0.42, PALETTE.coral, {}, Math.PI), { at: [0, -0.2, 7.9], scale: [1.25, 1, 1] }));
+    still.push(ball(0.95, PALETTE.sun, { at: [0, 3.95, 7.8], scale: [1, 1, 0.3] }, 26), ball(0.42, PALETTE.coral, { at: [0, 3.95, 7.5], scale: [1, 1, 0.5] }));
+    for (const side of [-1, 1]) {
+      for (const [feather, length] of [2.5, 1.9, 1.25].entries()) {
+        still.push(pill(0.24, length, PALETTE.cream, { at: [side * (0.85 + length / 2), 4.32 - feather * 0.46, 7.8], turn: [0, 0, side * (Math.PI / 2 + 0.16 - feather * 0.1)], scale: [1, 1, 0.5] }));
+      }
+    }
+    still.push(createIsland(10.5, 7, 14, 9, { at: [0, -1.6, 12.5] }));
 
     // Little islands with windmills along the way
-    for (let index = 0; index < 11; index++) {
-      const side = index % 2 ? 1 : -1;
-      const x = side * (19 + random() * 20);
-      const y = -7 + random() * 13;
-      const z = -14 - index * 14 - random() * 6;
-      const size = 3.4 + random() * 2.6;
-      still.push(tube(size, size * 0.85, 1.3, PALETTE.grass, { at: [x, y, z] }, 13), tube(size * 0.86, size * 0.2, size * 1.7, PALETTE.earth, { at: [x, y - size * 0.85 - 0.6, z] }, 8));
+    LITTLE_ISLANDS.forEach(({ x, y, z, size }, index) => {
+      still.push(createIsland(size, size, size * 2.1, index * 1.3, { at: [x, y + 0.5, z] }));
       for (let tree = 0; tree < 3; tree++) {
         const angle = random() * Math.PI * 2;
         const [treeX, treeZ] = [x + Math.cos(angle) * size * 0.62, z + Math.sin(angle) * size * 0.62];
-        still.push(pill(0.14, 0.9, PALETTE.wood, { at: [treeX, y + 1.1, treeZ] }), ball(0.85, tree % 2 ? '#3ea865' : '#ffa24d', { at: [treeX, y + 2.2, treeZ], scale: [1, 1.2, 1] }));
+        still.push(pill(0.14, 0.9, PALETTE.wood, { at: [treeX, y + 1.1, treeZ] }), ball(0.85, tree % 2 ? '#3ea865' : '#ffa24d', { at: [treeX, y + 2.2, treeZ], scale: [1, 1.2, 1], finish: 'leather' }));
       }
       if (index % 2 === 0) {
         still.push(tube(0.55, 0.95, 4.6, PALETTE.cream, { at: [x, y + 2.9, z] }), ball(0.72, PALETTE.coral, { at: [x, y + 5.3, z] }));
@@ -392,7 +396,7 @@ export class World {
         sails.position.set(x, y + 5.2, z + 0.95);
         this.spinners.push({ object: sails, axis: 'z', speed: 0.7 + random() });
       }
-    }
+    });
     this.addMesh(join(still), this.painted);
 
     // Balloons, one of them waits behind the finish
@@ -418,7 +422,7 @@ export class World {
   private createAudience(): void {
     const random = createSequence(23);
     const rafts: THREE.BufferGeometry[] = [];
-    for (const [distance, side, height] of [[14, 1, 0], [22, -1, 0.6], [42, 1, 0.4], [42, -1, 0.4], [66, -1, 0.8], [66, 1, 0.8], [89, 1, 0.6], [89, -1, 0.6], [128, -1, 4], [128, 1, 4], [146, 1, 6.6], [146, -1, 6.6]] as const) {
+    for (const [distance, side, height] of RAFTS) {
       for (const row of [0, 1]) {
         const x = side * (9.8 + row * 1.6);
         const y = height + row * 1.1;
@@ -427,7 +431,6 @@ export class World {
           this.gullPlaces.push({ x: x + (random() - 0.5) * 0.4, y, z: -distance + (seat - 2.5) * 1.28 + (random() - 0.5) * 0.4, turn: side * (Math.PI / 2) + (random() - 0.5) * 0.7, size: 0.85 + random() * 0.4, phase: Math.floor(random() * 2) });
         }
       }
-      for (const end of [-3.4, 3.4]) rafts.push(ball(1.1, '#ffffff', { at: [side * 10.6, height - 0.9, -distance + end], scale: [1.5, 0.7, 1.2] }), ball(0.9, '#ffffff', { at: [side * 11.8, height - 0.7, -distance + end * 0.4], scale: [1.4, 0.7, 1.3] }));
     }
     this.addMesh(join(rafts), this.painted);
     this.gulls = new THREE.InstancedMesh(createGull(), this.painted, this.gullPlaces.length);
@@ -456,8 +459,11 @@ export class World {
     nearest.scale.y = 4;
   }
 
-  /** `focus` is where shadows are needed, `beat` counts the beats of the music. */
-  update(courseTime: number, state: CourseState, seconds: number, time: number, focus: Vec3, pilotPositions: readonly Vec3[], beat: number, excitement: number): void {
+  /** `focus` is where shadows are needed, `eye` is the camera, `beat` counts the beats of the music. */
+  update(courseTime: number, state: CourseState, seconds: number, time: number, focus: Vec3, eye: THREE.Vector3, pilotPositions: readonly Vec3[], beat: number, excitement: number): void {
+    this.sky.update(time, eye);
+    this.updateSun(focus);
+    this.updateContacts(pilotPositions, courseTime, state);
     this.updateAudience(beat, excitement);
     for (const spring of this.springs) spring.scale.y += (1 + Math.max(0, 0.25 - (beat % 1)) - spring.scale.y) * Math.min(1, seconds * 9);
     for (const { solid, object } of this.movers) {
@@ -508,8 +514,6 @@ export class World {
       material.emissiveIntensity = isActive ? 0.55 : 0.15 + Math.sin(time * 5) * 0.1;
       plate.position.y = occupied.has(index) ? -0.05 : 0;
     });
-    this.sun.target.position.set(focus.x, focus.y, focus.z - 7);
-    this.sun.position.set(focus.x + 17, focus.y + 34, focus.z - 7 + 15);
   }
 
   addWindStreaks(effects: Effects, courseTime: number, seconds: number, focus: Vec3): void {
@@ -524,6 +528,18 @@ export class World {
 function getDistance(object: THREE.Object3D, position: Vec3): number {
   const { x, z } = object.parent!.position;
   return Math.hypot(x - position.x, z - position.z);
+}
+
+function createContacts(): THREE.InstancedMesh {
+  const geometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const mesh = new THREE.InstancedMesh(geometry, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    vertexShader: 'varying vec2 place; void main(){ place = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying vec2 place; void main(){ float near = max(0.0, 1.0 - dot(place, place)); gl_FragColor = vec4(0.05, 0.08, 0.16, 0.5 * near * near); }',
+  }), MOST_CONTACTS);
+  mesh.count = 0;
+  mesh.frustumCulled = false;
+  return mesh;
 }
 
 function createMailbag(radius: number, halfHeight: number): THREE.BufferGeometry {
@@ -553,13 +569,13 @@ function createSpring(radius: number, halfHeight: number): THREE.BufferGeometry 
 /** Looks to -z like the pilots. */
 function createGull(): THREE.BufferGeometry {
   return join([
-    ball(0.42, '#ffffff', { at: [0, 0.42, 0], scale: [0.92, 1, 1] }, 14),
-    ball(0.3, '#ffffff', { at: [0, 0.86, -0.06] }, 14),
-    ball(0.31, PALETTE.wood, { at: [0, 0.93, 0], scale: [1, 0.8, 1] }, 12),
+    ball(0.42, '#ffffff', { at: [0, 0.42, 0], scale: [0.92, 1, 1], finish: 'cloth' }, 12),
+    ball(0.3, '#ffffff', { at: [0, 0.86, -0.06], finish: 'cloth' }, 12),
+    ball(0.31, PALETTE.wood, { at: [0, 0.93, 0], scale: [1, 0.8, 1] }, 10),
     ...[-1, 1].flatMap((side) => [
-      ball(0.11, PALETTE.steel, { at: [side * 0.4, 0.5, 0.04], scale: [0.7, 2.2, 1.6], turn: [0, 0, side * 0.5] }, 10),
-      ball(0.045, '#1c2a30', { at: [side * 0.12, 0.88, -0.32] }, 8),
-      ball(0.08, PALETTE.sun, { at: [side * 0.13, 1.1, -0.2], scale: [1, 1, 0.5] }, 8),
+      ball(0.11, PALETTE.steel, { at: [side * 0.4, 0.5, 0.04], scale: [0.7, 2.2, 1.6], turn: [0, 0, side * 0.5], finish: 'cloth' }, 8),
+      ball(0.045, '#1c2a30', { at: [side * 0.12, 0.88, -0.32] }, 6),
+      ball(0.08, PALETTE.sun, { at: [side * 0.13, 1.1, -0.2], scale: [1, 1, 0.5] }, 6),
     ]),
     paint(place(new THREE.ConeGeometry(0.085, 0.26, 8), { at: [0, 0.78, -0.42], turn: [-Math.PI / 2, 0, 0] }), '#ff9a3d'),
   ]);
@@ -618,7 +634,7 @@ function createCushion(radius: number, halfHeight: number, variant: number): THR
     tube(radius * 0.45, radius * 0.45, 0.02, accent, { at: [0, halfHeight * 0.85, 0] }, 24),
     ...Array.from({ length: 7 }, (_, puff) => {
       const angle = (puff / 7) * Math.PI * 2;
-      return ball(radius * 0.43, '#ffffff', { at: [Math.cos(angle) * radius * 0.62, -halfHeight * 1.15, Math.sin(angle) * radius * 0.62], scale: [1, 0.75, 1] }, 12);
+      return ball(radius * 0.43, '#ffffff', { at: [Math.cos(angle) * radius * 0.62, -halfHeight * 1.15, Math.sin(angle) * radius * 0.62], scale: [1, 0.75, 1], finish: 'fluff' }, 14);
     }),
   ]);
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { RUN_SPEED, STEP, createBody, stepBody } from '../src/shared/body.ts';
 import type { Body, Controls, Neighbor } from '../src/shared/body.ts';
-import { CUSHIONS, SPRINGS, START_LINE, WIND_ZONES, createCourseState, getGust, getObstacleTime } from '../src/shared/course.ts';
+import { CUSHIONS, CUSHION_CARRY, SPRINGS, START_LINE, WIND_ZONES, createCourseState, findFloor, getGust, getObstacleTime, getRampHeight } from '../src/shared/course.ts';
 
 const IDLE: Controls = { moveX: 0, moveZ: 0, jump: false, dive: false, shove: false };
 
@@ -193,6 +193,22 @@ test('a spring throws a pilot over the first belt', () => {
   while (!body.isGrounded) simulate(body, { moveZ: -1 }, 0.05, 0.5);
   // The first belt ends at 39.6.
   assert.ok(-body.position.z > 39.2, `landed at ${-body.position.z}`);
+});
+
+test('the floor below a pilot is found on platforms, slopes and cushions, and not where there is none', () => {
+  const state = createCourseState();
+  const findHeight = (x: number, y: number, distance: number): number | undefined => findFloor({ x, y, z: -distance }, 5, state)?.point.y;
+  assert.equal(findHeight(0, 3, 2), 0);
+  assert.equal(findHeight(40, 3, 2), undefined);
+  assert.equal(findHeight(0, -4, 2), undefined, 'a platform above her head is not a floor');
+  const onSlope = findFloor({ x: 0.9, y: 8, z: -126 }, 5, state)!;
+  assert.ok(Math.abs(onSlope.point.y - getRampHeight(126)) < 0.05);
+  assert.notDeepEqual(onSlope.rotation, [0, 0, 0, 1]);
+  const { x, distance } = CUSHIONS[0]!;
+  const height = findHeight(x, 3, distance)!;
+  assert.ok(Math.abs(height) < 0.6);
+  state.cushionTouches[0] = 5 - CUSHION_CARRY - 0.6;
+  assert.ok((findHeight(x, 3, distance) ?? -Infinity) < height - 0.3, 'a cushion that gives way takes the floor along');
 });
 
 test('obstacles speed up without a jump', () => {

@@ -16,6 +16,7 @@ import { Input } from './input.ts';
 import { openPractice, openServer } from './link.ts';
 import type { Link } from './link.ts';
 import { STEP_SECONDS } from './party.ts';
+import { Picture } from './picture.ts';
 import { PilotFigure } from './pilot.ts';
 import type { PilotPose } from './pilot.ts';
 import { Sound } from './sound.ts';
@@ -74,14 +75,10 @@ async function start(): Promise<void> {
   await Promise.all([document.fonts.load('800 40px "Unbounded Variable"'), document.fonts.load('600 16px "Figtree Variable"')]).catch(() => {});
 
   const stage = document.querySelector<HTMLCanvasElement>('#stage')!;
-  const renderer = new THREE.WebGLRenderer({ canvas: stage, antialias: true, powerPreference: 'high-performance' });
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.toneMappingExposure = 1.02;
-  let pixelRatio = Math.min(devicePixelRatio, 2);
+  const picture = new Picture(stage);
   const camera = new THREE.PerspectiveCamera(56, 1, 0.1, 700);
-  const world = new World(renderer);
+  const world = new World(picture.renderer);
+  picture.prepare(world.scene, camera);
   const effects = new Effects(world.scene);
   const input = new Input(stage);
   const sound = new Sound();
@@ -397,8 +394,7 @@ async function start(): Promise<void> {
 
   function resize(): void {
     const { clientWidth, clientHeight } = stage;
-    renderer.setPixelRatio(pixelRatio);
-    renderer.setSize(clientWidth, clientHeight, false);
+    picture.resize(clientWidth, clientHeight);
     camera.aspect = clientWidth / Math.max(1, clientHeight);
     camera.fov = camera.aspect < 0.8 ? 66 : 56;
     camera.updateProjectionMatrix();
@@ -428,10 +424,9 @@ async function start(): Promise<void> {
 
     // A slow device gets a coarser picture instead of a stuttering one.
     slowSeconds = seconds > 1 / 38 ? slowSeconds + seconds : Math.max(0, slowSeconds - seconds * 2);
-    if (slowSeconds > 2 && pixelRatio > 0.8) {
-      pixelRatio = Math.max(0.8, pixelRatio * 0.8);
+    if (slowSeconds > 2) {
+      picture.simplify();
       slowSeconds = 0;
-      resize();
     }
 
     // The music of a run follows the start signal, so everybody hears and sees the same beat.
@@ -465,11 +460,11 @@ async function start(): Promise<void> {
     }
     updateCamera(seconds, courseTime, base);
     const focus = base ?? pilots.get(pilotId)?.pose.position ?? { x: 0, y: 0, z: 0 };
-    world.update(courseTime, course, seconds, time, focus, [...pilots.values()].map((onScreen) => onScreen.pose.position), beat, isFinale || room?.phase === 'results' ? 1 : 0.6);
+    world.update(courseTime, course, seconds, time, focus, camera.position, [...pilots.values()].map((onScreen) => onScreen.pose.position), beat, isFinale || room?.phase === 'results' ? 1 : 0.6);
     world.addWindStreaks(effects, courseTime, seconds, focus);
     effects.update(seconds);
     sound.updateMusic(!isFlying ? 'lounge' : isFinale ? 'finale' : 'run', songSeconds);
-    renderer.render(world.scene, camera);
+    picture.render(world.scene, camera, seconds);
   }
 
   // -------------------------------------------------------------- Connection
@@ -498,7 +493,7 @@ async function start(): Promise<void> {
       if (status === 'replaced') ui.showNotice('Du spielst jetzt in einem anderen Fenster weiter.');
     });
   }
-  renderer.setAnimationLoop(renderFrame);
+  picture.renderer.setAnimationLoop(renderFrame);
   ui.hideLoading();
 }
 

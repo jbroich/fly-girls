@@ -69,7 +69,7 @@ async function endSession(): Promise<void> {
 
 const CONTENT_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2',
-  '.svg': 'image/svg+xml', '.png': 'image/png',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp',
 };
 
 function readBody(request: IncomingMessage): Promise<string> {

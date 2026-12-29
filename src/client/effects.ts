@@ -20,6 +20,7 @@ export class Effects {
   private readonly flakes = createPool(new THREE.BoxGeometry(1, 0.12, 0.6), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
 
   constructor(scene: THREE.Scene) {
+    this.puffs.mesh.renderOrder = 2;
     scene.add(this.puffs.mesh, this.flakes.mesh);
   }
 
@@ -117,7 +118,7 @@ function createPool(geometry: THREE.BufferGeometry, material: THREE.Material) {
         const size = particle.size * Math.sin(Math.PI * Math.min(1, 0.25 + share * 0.75));
         euler.set(particle.age * particle.spin, particle.age * particle.spin * 0.7, 0);
         // A negative spin marks streaks, which are long instead of turning.
-        if (particle.spin < 0) scale.set(size * 9, size * 0.5, size * 0.5);
+        if (particle.spin < 0) scale.set(size * 13, size * 0.17, size * 0.17);
         else scale.setScalar(size);
         rotation.setFromEuler(particle.spin < 0 ? euler.set(0, 0, 0) : euler);
         mesh.setMatrixAt(index, matrix.compose(particle.position, rotation, scale));
