@@ -8,21 +8,42 @@ import type { Pose, Vec3 } from './math.ts';
 /* How a pilot moves. Browsers use it for their own pilot, the room for the bots. */
 
 export const STEP = 1 / 60;
-export const RUN_SPEED = 8;
-const GRAVITY = 26;
-const JUMP_SPEED = 10;
-const GLIDE_SECONDS = 0.85;
+/** Slow and heavy: pilots waddle, need a moment to get going and run a curve instead of turning on the spot. */
+export const RUN_SPEED = 6;
+const GRAVITY = 25;
+const JUMP_SPEED = 8.6;
+const GROUND_ACCELERATION = 20;
+/** Stopping is quicker than starting, otherwise small platforms feel like ice. */
+const BRAKE_ACCELERATION = 34;
+const AIR_ACCELERATION = 13;
+const TURN_SHARE = 0.13;
+const GLIDE_SECONDS = 0.55;
 const GLIDE_FALL_SPEED = 1.7;
-const DIVE_SPEED = 11.5;
-const TUMBLE_SECONDS = 0.95;
+const DIVE_SPEED = 9;
+/** Lying on the belly after a dive, until she is up again. */
+const DIVE_REST_SECONDS = 0.95;
+export const SPRING_SPEED = 14.5;
+const SPRING_FORWARD_SPEED = 8.5;
+/** The arms push during the first part, then she has to catch her balance. */
+const SHOVE_SECONDS = 0.45;
+const SHOVE_PAUSE_SECONDS = 1.1;
+const SHOVE_REACH = 1.75;
+const SHOVE_PUSH = 8;
+const STAGGER_SECONDS = 0.6;
+/** Nobody can be shoved again before she stands. */
+const SHOVE_PROTECTION_SECONDS = 1.3;
+/** Running into each other faster than this makes both bounce back. */
+const BUMP_SPEED = 2.4;
+const TACKLE_SPEED = 5;
+const TUMBLE_SECONDS = 1.25;
 const MAX_FALL_SPEED = 24;
 export const BODY_RADIUS = 0.42;
 /** Three balls on top of each other are the body. */
 const BALL_HEIGHTS = [0.42, 0.8, 1.15];
 export const BODY_HEIGHT = 1.57;
 
-export type Action = 'move' | 'glide' | 'dive' | 'tumble' | 'respawn';
-export const ACTIONS: readonly Action[] = ['move', 'glide', 'dive', 'tumble', 'respawn'];
+export type Action = 'move' | 'glide' | 'dive' | 'tumble' | 'respawn' | 'shove' | 'stagger';
+export const ACTIONS: readonly Action[] = ['move', 'glide', 'dive', 'tumble', 'respawn', 'shove', 'stagger'];
 
 export interface Controls {
   /** Direction in the world, length at most 1. */
@@ -30,13 +51,17 @@ export interface Controls {
   moveZ: number;
   jump: boolean;
   dive: boolean;
+  shove: boolean;
 }
 
 export interface Neighbor {
   position: Vec3;
+  velocity: Vec3;
+  facing: number;
+  action: Action;
 }
 
-export type BodyEvent = 'jump' | 'land' | 'hit' | 'glide' | 'dive' | 'fall' | 'respawn' | 'bounce';
+export type BodyEvent = 'jump' | 'land' | 'hit' | 'glide' | 'dive' | 'fall' | 'respawn' | 'bounce' | 'bump' | 'spring' | 'shove' | 'shoved';
 
 export interface Body {
   /** Between the feet. */
@@ -53,6 +78,9 @@ export interface Body {
   secondsSinceJumpPress: number;
   wasJumpHeld: boolean;
   wasDiveHeld: boolean;
+  wasShoveHeld: boolean;
+  secondsSinceShove: number;
+  secondsSinceShoved: number;
   hasDived: boolean;
   checkpointIndex: number;
   place: number;
@@ -76,6 +104,9 @@ export function createBody(place: number): Body {
     secondsSinceJumpPress: 1,
     wasJumpHeld: false,
     wasDiveHeld: false,
+    wasShoveHeld: false,
+    secondsSinceShove: 10,
+    secondsSinceShoved: 10,
     hasDived: false,
     checkpointIndex: 0,
     place,
@@ -180,15 +211,19 @@ export function stepBody(body: Body, controls: Controls, courseTime: number, sta
   body.events.length = 0;
   body.touchedCushions.length = 0;
   body.actionSeconds += STEP;
+  body.secondsSinceShove += STEP;
+  body.secondsSinceShoved += STEP;
   body.secondsSinceGround = body.isGrounded ? 0 : body.secondsSinceGround + STEP;
   body.secondsSinceJumpPress = controls.jump && !body.wasJumpHeld ? 0 : body.secondsSinceJumpPress + STEP;
 
   if (body.action === 'tumble' && body.actionSeconds > TUMBLE_SECONDS && (body.isGrounded || body.actionSeconds > 2)) setAction(body, 'move');
-  if (body.action === 'dive' && ((body.isGrounded && body.actionSeconds > 0.55) || body.actionSeconds > 1.4)) setAction(body, 'move');
+  if (body.action === 'dive' && ((body.isGrounded && body.actionSeconds > DIVE_REST_SECONDS) || body.actionSeconds > 1.8)) setAction(body, 'move');
+  if (body.action === 'shove' && body.actionSeconds > SHOVE_SECONDS) setAction(body, 'move');
+  if (body.action === 'stagger' && body.actionSeconds > STAGGER_SECONDS) setAction(body, 'move');
   if (body.action === 'respawn' && body.isGrounded) setAction(body, 'move');
 
   const { velocity } = body;
-  const canSteer = body.action === 'move' || body.action === 'glide' || body.action === 'respawn';
+  const canSteer = body.action === 'move' || body.action === 'glide' || body.action === 'respawn' || body.action === 'shove';
   const wind = getWind(body.position, courseTime);
   let carrierX = 0;
   let carrierZ = 0;
@@ -203,14 +238,17 @@ export function stepBody(body: Body, controls: Controls, courseTime: number, sta
 
   // Running
   const length = Math.hypot(controls.moveX, controls.moveZ);
-  const scale = (length > 1 ? 1 / length : 1) * RUN_SPEED;
+  // On the parachute she can only steer a little, so that nobody lands beside the platform.
+  const scale = (length > 1 ? 1 / length : 1) * RUN_SPEED * (body.action === 'respawn' ? 0.2 : 1);
   if (canSteer) {
-    const acceleration = body.isGrounded ? 62 : 30;
+    const isBraking = (velocity.x - carrierX) * controls.moveX + (velocity.z - carrierZ) * controls.moveZ <= 0
+      || Math.hypot(velocity.x - carrierX, velocity.z - carrierZ) > length * RUN_SPEED;
+    const acceleration = body.isGrounded ? (isBraking ? BRAKE_ACCELERATION : GROUND_ACCELERATION) : AIR_ACCELERATION;
     velocity.x = moveTowards(velocity.x, controls.moveX * scale + carrierX + wind, acceleration * STEP);
     velocity.z = moveTowards(velocity.z, controls.moveZ * scale + carrierZ, acceleration * STEP);
-    if (length > 0.15) body.facing = turnTowards(body.facing, Math.atan2(-controls.moveX, -controls.moveZ), 0.22);
+    if (length > 0.15) body.facing = turnTowards(body.facing, Math.atan2(-controls.moveX, -controls.moveZ), TURN_SHARE);
   } else {
-    const friction = body.isGrounded ? 9 : 1.5;
+    const friction = body.isGrounded ? (body.action === 'stagger' ? 14 : 9) : 1.5;
     velocity.x = moveTowards(velocity.x, carrierX + wind, friction * STEP);
     velocity.z = moveTowards(velocity.z, carrierZ, friction * STEP);
   }
@@ -233,6 +271,15 @@ export function stepBody(body: Body, controls: Controls, courseTime: number, sta
     body.hasDived = true;
     setAction(body, 'dive');
     body.events.push('dive');
+  }
+
+  // Shoving: a step forward with both arms. Whoever stands there notices it herself, see `collideWithNeighbors`.
+  if (body.action === 'move' && controls.shove && !body.wasShoveHeld && body.secondsSinceShove > SHOVE_PAUSE_SECONDS) {
+    velocity.x -= Math.sin(body.facing) * 3;
+    velocity.z -= Math.cos(body.facing) * 3;
+    body.secondsSinceShove = 0;
+    setAction(body, 'shove');
+    body.events.push('shove');
   }
 
   // Gliding: hold the jump button while falling.
@@ -263,6 +310,12 @@ export function stepBody(body: Body, controls: Controls, courseTime: number, sta
   const fallSpeed = -velocity.y;
   collideWithCourse(body, courseTime, state);
   collideWithNeighbors(body, neighbors, controls);
+  if (body.action === 'tumble' && body.isGrounded && !wasGrounded && fallSpeed > 5) {
+    // Whoever was thrown hops over the floor like a ball, a little lower each time.
+    velocity.y = fallSpeed * 0.5;
+    body.isGrounded = false;
+    body.events.push('land');
+  }
   if (body.isGrounded) {
     body.glideSeconds = GLIDE_SECONDS;
     if (body.action !== 'dive') body.hasDived = false;
@@ -276,6 +329,7 @@ export function stepBody(body: Body, controls: Controls, courseTime: number, sta
   passCheckpoints(body);
   body.wasJumpHeld = controls.jump;
   body.wasDiveHeld = controls.dive;
+  body.wasShoveHeld = controls.shove;
 }
 
 function collideWithCourse(body: Body, courseTime: number, state: CourseState): void {
@@ -307,8 +361,8 @@ function collideWithCourse(body: Body, courseTime: number, state: CourseState): 
         const pushSpeed = solidVelocity.x * normal.x + solidVelocity.y * normal.y + solidVelocity.z * normal.z;
         if (solid.knock > 0 && !isStanding && pushSpeed > 2 && body.action !== 'tumble' && body.action !== 'respawn') {
           const flat = Math.hypot(normal.x, normal.z) || 1;
-          const strength = solid.knock + pushSpeed * 0.45;
-          knockOver(body, { x: (normal.x / flat) * strength, y: 6.5, z: (normal.z / flat) * strength });
+          const strength = solid.knock + pushSpeed * 0.4;
+          knockOver(body, { x: (normal.x / flat) * strength, y: 6, z: (normal.z / flat) * strength });
           return;
         }
         const towards = (velocity.x - solidVelocity.x) * normal.x + (velocity.y - solidVelocity.y) * normal.y + (velocity.z - solidVelocity.z) * normal.z;
@@ -321,6 +375,17 @@ function collideWithCourse(body: Body, courseTime: number, state: CourseState): 
           body.isGrounded = true;
           body.groundSolid = solid;
           body.groundNormal = normal;
+          if (solid.look === 'spring' && body.action !== 'respawn') {
+            velocity.y = SPRING_SPEED;
+            velocity.z = Math.min(velocity.z, -SPRING_FORWARD_SPEED);
+            body.isGrounded = false;
+            body.secondsSinceGround = 1;
+            body.glideSeconds = GLIDE_SECONDS;
+            body.hasDived = false;
+            setAction(body, 'move');
+            body.events.push('spring');
+            return;
+          }
           if (solid.look === 'cushion' && isCushionReady(state, solid.variant, courseTime)) {
             state.cushionTouches[solid.variant] = courseTime;
             body.touchedCushions.push(solid.variant);
@@ -340,6 +405,10 @@ function collideWithNeighbors(body: Body, neighbors: readonly Neighbor[], contro
     const awayZ = position.z - neighbor.position.z;
     const above = position.y - neighbor.position.y;
     const distance = Math.hypot(awayX, awayZ);
+    if (isShovedBy(body, neighbor, awayX, awayZ, distance)) {
+      getShoved(body, neighbor.facing);
+      return;
+    }
     const minimum = BODY_RADIUS * 2;
     if (distance >= minimum || Math.abs(above) >= BODY_HEIGHT) continue;
     if (above > BODY_HEIGHT * 0.55 && velocity.y < 0) {
@@ -355,7 +424,36 @@ function collideWithNeighbors(body: Body, neighbors: readonly Neighbor[], contro
     const directionZ = distance > 0.01 ? awayZ / distance : 0;
     position.x += directionX * share;
     position.z += directionZ * share;
+    // How fast the two come together, seen from this pilot.
+    const closing = -((velocity.x - neighbor.velocity.x) * directionX + (velocity.z - neighbor.velocity.z) * directionZ);
+    if (neighbor.action === 'dive' && closing > TACKLE_SPEED && body.action !== 'tumble') {
+      knockOver(body, { x: directionX * 6, y: 5, z: directionZ * 6 });
+      return;
+    }
+    if (closing > BUMP_SPEED && body.action !== 'tumble') {
+      velocity.x += directionX * closing * 0.75;
+      velocity.z += directionZ * closing * 0.75;
+      body.events.push('bump');
+    }
   }
+}
+
+function isShovedBy(body: Body, neighbor: Neighbor, awayX: number, awayZ: number, distance: number): boolean {
+  if (neighbor.action !== 'shove' || body.secondsSinceShoved < SHOVE_PROTECTION_SECONDS || body.action === 'tumble') return false;
+  if (distance > SHOVE_REACH || Math.abs(body.position.y - neighbor.position.y) > 1.1) return false;
+  // Only in front of the arms, about 65 degrees to each side.
+  const inFront = (-Math.sin(neighbor.facing) * awayX - Math.cos(neighbor.facing) * awayZ) / Math.max(distance, 0.01);
+  return inFront > 0.42;
+}
+
+function getShoved(body: Body, direction: number): void {
+  body.velocity.x = -Math.sin(direction) * SHOVE_PUSH;
+  body.velocity.y = 3.4;
+  body.velocity.z = -Math.cos(direction) * SHOVE_PUSH;
+  body.isGrounded = false;
+  body.secondsSinceShoved = 0;
+  setAction(body, 'stagger');
+  body.events.push('shoved');
 }
 
 function passCheckpoints(body: Body): void {

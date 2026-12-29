@@ -2,8 +2,8 @@
 // With HOSTS=1, the host starts once everybody is there and ends the session after one run.
 // With an address of the game itself instead of a player link, it joins without a hub.
 import WebSocket from 'ws';
-import { STEP, createBody, stepBody } from '../src/shared/body.ts';
-import type { Body } from '../src/shared/body.ts';
+import { ACTIONS, STEP, createBody, stepBody } from '../src/shared/body.ts';
+import type { Body, Neighbor } from '../src/shared/body.ts';
 import { createBot, steerBot } from '../src/shared/bot.ts';
 import { createCourseState } from '../src/shared/course.ts';
 import type { ClientMessage, RoomView, ServerMessage } from '../src/shared/protocol.ts';
@@ -30,7 +30,7 @@ async function play(link: string): Promise<void> {
   let course = createCourseState();
   let simulated = 0;
   const bot = createBot(Math.random);
-  const others = new Map<number, { position: { x: number; y: number; z: number } }>();
+  const others = new Map<number, Neighbor>();
 
   socket.on('message', (content) => {
     const message = JSON.parse(content.toString()) as ServerMessage;
@@ -54,11 +54,17 @@ async function play(link: string): Promise<void> {
       }
     } else if (message.type === 'cushion') course.cushionTouches[message.index] = message.courseTime;
     else if (message.type === 'bridge') course.bridge = message.bridge;
-    else if (message.type === 'motions') for (const [id, x, y, z] of message.motions) others.set(id, { position: { x, y, z } });
+    else if (message.type === 'motions') {
+      for (const [id, x, y, z, velocityX, velocityY, velocityZ, facing, action] of message.motions) {
+        others.set(id, { position: { x, y, z }, velocity: { x: velocityX, y: velocityY, z: velocityZ }, facing, action: ACTIONS[action] ?? 'move' });
+      }
+    }
     else if (message.type === 'finish') console.log(link, 'finish of pilot', message.pilotId, 'rank', message.rank);
   });
   const timer = setInterval(() => {
-    if (!room || !body || room.phase !== 'running') return;
+    if (!room || room.phase !== 'running') return;
+    // Whoever joins after the countdown has begun flies along as well.
+    body ??= createBody(room.pilots.find((pilot) => pilot.id === pilotId)!.place);
     const courseTime = (Date.now() + offset - room.startsAt) / 1000;
     const place = room.pilots.find((pilot) => pilot.id === pilotId)!.place;
     while (simulated + STEP <= courseTime) {

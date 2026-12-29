@@ -28,7 +28,7 @@ export type Shape =
 export type SolidLook =
   | 'runway' | 'deck' | 'checkpoint' | 'finish' | 'rail' | 'barrier'
   | 'propeller' | 'hub' | 'belt' | 'suitcase' | 'hatch'
-  | 'cushion' | 'plate' | 'bridge' | 'beam' | 'windbreak' | 'ramp' | 'tyre' | 'post';
+  | 'cushion' | 'plate' | 'bridge' | 'beam' | 'windbreak' | 'ramp' | 'tyre' | 'post' | 'spring' | 'mailbag';
 
 export interface Solid {
   index: number;
@@ -67,28 +67,32 @@ export interface Checkpoint {
   name: string;
 }
 
+/** Everybody waits behind this line for the start signal. */
+export const START_LINE = 4.4;
+/** The narrow ways through the wind. */
+export const BEAMS: readonly number[] = [-3.2, 0, 3.2];
 export const COURSE_NAME = 'Morgenflug';
 export const FALL_HEIGHT = -11;
-export const FINISH_DISTANCE = 232;
-export const COURSE_END = 246;
-export const RAMP_START = 192.2;
-export const RAMP_END = 228;
-export const RAMP_HEIGHT = 9;
-export const BRIDGE_START = 142;
-export const BRIDGE_LENGTH = 16;
+export const FINISH_DISTANCE = 141;
+export const COURSE_END = 151;
+export const RAMP_START = 118.3;
+export const RAMP_END = 138.5;
+export const RAMP_HEIGHT = 6;
+export const BRIDGE_START = 84;
+export const BRIDGE_LENGTH = 10;
 const BRIDGE_PARTS = 4;
-export const BELT_COUNT = 5;
-const BELT_START = 56.5;
-const BELT_DEPTH = 4.2;
-const BELT_STRIP = 1.5;
-export const BELT_HALF_WIDTH = 6.5;
+export const BELT_COUNT = 3;
+const BELT_START = 34.8;
+const BELT_DEPTH = 3.6;
+const BELT_STRIP = 1.2;
+export const BELT_HALF_WIDTH = 5;
 
 export const CHECKPOINTS: readonly Checkpoint[] = [
   { distance: 0, height: 0, name: 'Hangar' },
-  { distance: 50.5, height: 0, name: 'Propellergasse geschafft' },
-  { distance: 90, height: 0, name: 'Gepäckband geschafft' },
-  { distance: 134, height: 0, name: 'Wolkenkissen geschafft' },
-  { distance: 187.4, height: 0, name: 'Windgasse geschafft' },
+  { distance: 31, height: 0, name: 'Propellergasse geschafft' },
+  { distance: 52.6, height: 0, name: 'Gepäckband geschafft' },
+  { distance: 78, height: 0, name: 'Wolkenkissen geschafft' },
+  { distance: 115, height: 0, name: 'Windgasse geschafft' },
 ];
 
 export interface Section {
@@ -99,12 +103,13 @@ export interface Section {
 }
 
 export const SECTIONS: readonly Section[] = [
-  { from: 14, to: 48, name: 'Propellergasse', hint: 'Spring über die Blätter' },
-  { from: 55, to: 86, name: 'Gepäckband', hint: 'Die Bänder ziehen dich zur Seite' },
-  { from: 92, to: 130, name: 'Wolkenkissen', hint: 'Jedes Kissen trägt nur kurz' },
-  { from: 131, to: 158, name: 'Kurbelbrücke', hint: 'Stellt euch zusammen auf die Platten' },
-  { from: 159, to: 185, name: 'Windgasse', hint: 'Lehn dich gegen die Böen' },
-  { from: 190, to: 230, name: 'Reifenhang', hint: 'Ausweichen oder drüberspringen' },
+  { from: 8, to: 29, name: 'Propellergasse', hint: 'Spring über die Blätter' },
+  { from: 34, to: 50, name: 'Gepäckband', hint: 'Die Bänder ziehen dich zur Seite' },
+  { from: 55, to: 74, name: 'Wolkenkissen', hint: 'Jedes Kissen trägt nur kurz' },
+  { from: 76, to: 83, name: 'Kurbelbrücke', hint: 'Stellt euch zusammen auf die Platten' },
+  { from: 86, to: 94, name: 'Postsäcke', hint: 'Warte, bis der Sack vorbei ist' },
+  { from: 95, to: 113, name: 'Windgasse', hint: 'Lehn dich gegen die Böen' },
+  { from: 117, to: 138, name: 'Reifenhang', hint: 'Ausweichen oder drüberspringen' },
 ];
 
 /** Three pilots per row and four rows, everybody has the same view of the first obstacle. */
@@ -112,12 +117,12 @@ export function getSpawn(checkpointIndex: number, place: number): Vec3 {
   const checkpoint = CHECKPOINTS[checkpointIndex]!;
   const column = place % 4;
   const row = Math.floor(place / 4) % 3;
-  const spread = checkpointIndex === 0 ? 3 : 2.1;
-  const depth = checkpointIndex === 0 ? 2.8 : 1.1;
+  const spread = checkpointIndex === 0 ? 2.1 : 1.7;
+  const depth = checkpointIndex === 0 ? 1.9 : 0.95;
   return createVector(
     (column - 1.5) * spread,
     checkpoint.height,
-    -(checkpoint.distance + (checkpointIndex === 0 ? 2.5 : 1) - row * depth),
+    -(checkpoint.distance + (checkpointIndex === 0 ? 2.4 : 0.6) - row * depth),
   );
 }
 
@@ -132,6 +137,46 @@ export function getBridgeProgress(bridge: BridgeState, courseTime: number): numb
   return clamp(bridge.progress + bridge.rate * Math.max(0, courseTime - bridge.since), 0, 1);
 }
 
+/**
+ * The course gets wilder: within two minutes, obstacles become half as fast again.
+ * This is the time they have experienced, so that they speed up without ever jumping.
+ */
+const WILD_AFTER = 120;
+const WILD_EXTRA = 0.5;
+export function getObstacleTime(courseTime: number): number {
+  const ramp = clamp(courseTime, 0, WILD_AFTER);
+  return courseTime + (WILD_EXTRA * ramp ** 2) / (2 * WILD_AFTER) + WILD_EXTRA * Math.max(0, courseTime - WILD_AFTER);
+}
+
+// ---------------------------------------------------------------- Mailbags
+
+/** Heavy bags that swing across the bridge. */
+export interface Mailbag {
+  distance: number;
+  speed: number;
+  offset: number;
+}
+export const MAILBAGS: readonly Mailbag[] = [
+  { distance: 87, speed: 1.45, offset: 0 },
+  { distance: 91.3, speed: 1.7, offset: 1.6 },
+];
+export const MAILBAG_PIVOT = 9.6;
+export const MAILBAG_ROPE = 8.1;
+const MAILBAG_SWING = 0.55;
+
+export function getMailbagAngle(mailbag: Mailbag, courseTime: number): number {
+  return MAILBAG_SWING * Math.sin(getObstacleTime(courseTime) * mailbag.speed + mailbag.offset);
+}
+
+// ---------------------------------------------------------------- Springs
+
+export const SPRINGS: readonly { x: number; distance: number }[] = [
+  { x: -3.9, distance: 32.4 },
+  { x: 3.9, distance: 32.4 },
+  { x: -3.8, distance: 116 },
+  { x: 3.8, distance: 116 },
+];
+
 // ---------------------------------------------------------------- Cushions
 
 export interface Cushion {
@@ -140,19 +185,19 @@ export interface Cushion {
   height: number;
 }
 
-const CUSHION_ROWS = 7;
-export const CUSHION_RADIUS = 1.55;
+const CUSHION_ROWS = 5;
+export const CUSHION_RADIUS = 1.4;
 const CUSHION_HALF_HEIGHT = 0.45;
 /** How long a cushion carries after the first touch, is gone, and needs to come back. */
-export const CUSHION_CARRY = 0.85;
-const CUSHION_GONE = 1.9;
-const CUSHION_BACK = 3.2;
+export const CUSHION_CARRY = 1.25;
+const CUSHION_GONE = 2.3;
+const CUSHION_BACK = 3.5;
 
 export const CUSHIONS: readonly Cushion[] = Array.from({ length: CUSHION_ROWS }, (_, row) => {
-  const columns = row % 2 === 0 ? [-4.4, 0, 4.4] : [-2.2, 2.2];
+  const columns = row % 2 === 0 ? [-3.2, 0, 3.2] : [-1.65, 1.65];
   return columns.map((x) => ({
     x,
-    distance: 97.6 + row * 5.1,
+    distance: 57.7 + row * 3.95,
     height: Math.sin(row * 1.1) * 0.35,
   }));
 }).flat();
@@ -173,12 +218,12 @@ function getCushionDrop(age: number): number | null {
 // ---------------------------------------------------------------- Plates of the bridge
 
 export const PLATES: readonly { x: number; distance: number }[] = [
-  { x: -4.4, distance: 138.6 },
-  { x: 4.4, distance: 138.6 },
-  { x: -4.4, distance: 135 },
-  { x: 4.4, distance: 135 },
+  { x: -3.7, distance: 81.8 },
+  { x: 3.7, distance: 81.8 },
+  { x: -3.7, distance: 79 },
+  { x: 3.7, distance: 79 },
 ];
-export const PLATE_RADIUS = 1.25;
+export const PLATE_RADIUS = 1.15;
 
 export function findPlate(position: Vec3): number {
   if (position.y < -0.5 || position.y > 2.5) return -1;
@@ -188,7 +233,7 @@ export function findPlate(position: Vec3): number {
 /** Every number of players gets the bridge out: a third of the group, at most four, work at full speed. */
 export function getBridgeRate(occupiedPlates: number, groupSize: number): number {
   const crew = clamp(Math.ceil(groupSize / 3), 1, PLATES.length);
-  return Math.min(1, occupiedPlates / crew) / 4.5;
+  return Math.min(1, occupiedPlates / crew) / 3.5;
 }
 
 // ---------------------------------------------------------------- Wind
@@ -202,11 +247,11 @@ export interface WindZone {
 }
 
 export const WIND_ZONES: readonly WindZone[] = [
-  { from: 161.5, to: 172, direction: 1, offset: 0 },
-  { from: 175, to: 185.5, direction: -1, offset: 2.1 },
+  { from: 96.2, to: 103.5, direction: 1, offset: 0 },
+  { from: 106, to: 113.3, direction: -1, offset: 2.1 },
 ];
 const WIND_PERIOD = 4.4;
-export const WIND_SPEED = 5.2;
+export const WIND_SPEED = 3.3;
 
 /** Strength from 0 to 1. The fans need more than half a second to start, which is the warning. */
 export function getGust(zone: WindZone, courseTime: number): number {
@@ -252,41 +297,44 @@ function buildSolids(): Solid[] {
   }
 
   // Hangar with the starting gate, which disappears with the start signal.
-  addFloor('runway', -11, 14, 16);
-  for (const side of [-1, 1]) addBlock('rail', side * 7.7, 1.5, createVector(0.6, 0.9, 24));
-  addBlock('rail', 0, -10.7, createVector(16, 0.9, 0.6));
-  const barrierPose: Pose = { position: createVector(0, 0.8, -7), rotation: NO_ROTATION };
+  addFloor('runway', -7, 8, 12);
+  for (const side of [-1, 1]) addBlock('rail', side * 5.7, 0.5, createVector(0.6, 0.9, 14.4));
+  addBlock('rail', 0, -6.7, createVector(12, 0.9, 0.6));
+  const barrierPose: Pose = { position: createVector(0, 0.8, -START_LINE), rotation: NO_ROTATION };
   add({
     look: 'barrier',
-    shape: { kind: 'box', half: createVector(7.4, 0.8, 0.25) },
+    shape: { kind: 'box', half: createVector(5.4, 0.8, 0.25) },
     getPose: (courseTime) => (courseTime < 0 ? barrierPose : null),
   });
 
   // Propellergasse
-  addFloor('deck', 14, 47, 14);
+  addFloor('deck', 8, 29, 10.5);
   const propellers = [
-    { x: -2.1, distance: 21.5, speed: 1.55, halfLength: 4.9, blades: 1 },
-    { x: 2.1, distance: 30.5, speed: -1.75, halfLength: 4.9, blades: 1 },
-    { x: 0, distance: 40.5, speed: 1.15, halfLength: 6.3, blades: 2 },
+    { x: -1.5, distance: 12.6, speed: 1.25, halfLength: 3.7, blades: 1 },
+    { x: 1.5, distance: 18.9, speed: -1.4, halfLength: 3.7, blades: 1 },
+    { x: 0, distance: 25, speed: 0.95, halfLength: 4.6, blades: 2 },
   ];
   for (const propeller of propellers) {
-    addStatic('hub', { kind: 'cylinder', radius: 0.75, halfHeight: 0.65 }, createVector(propeller.x, 0.65, -propeller.distance));
+    addStatic('hub', { kind: 'cylinder', radius: 0.65, halfHeight: 0.6 }, createVector(propeller.x, 0.6, -propeller.distance));
     for (let blade = 0; blade < propeller.blades; blade++) {
-      const position = createVector(propeller.x, 0.62, -propeller.distance);
+      const position = createVector(propeller.x, 0.5, -propeller.distance);
       add({
         look: 'propeller',
-        shape: { kind: 'box', half: createVector(propeller.halfLength, 0.24, 0.3) },
+        shape: { kind: 'box', half: createVector(propeller.halfLength, 0.2, 0.26) },
         moves: true,
-        knock: 7,
+        knock: 6,
         variant: blade,
         getPose: (courseTime) => ({
           position,
-          rotation: rotateAroundY(courseTime * propeller.speed + (blade * Math.PI) / 2),
+          rotation: rotateAroundY(
+            // Now faster, now slower: jumping by heart does not work.
+            getObstacleTime(courseTime) * propeller.speed + 0.55 * Math.sin(courseTime * 0.9 + propeller.distance) + (blade * Math.PI) / 2,
+          ),
         }),
       });
     }
   }
-  addFloor('checkpoint', 47, 54, 14);
+  addFloor('checkpoint', 29, 33.5, 10.5);
 
   // Gepäckband: belts across the course. Suitcases come out of a hatch and drop off at the other side.
   const beltEnd = BELT_START + BELT_STRIP * (BELT_COUNT + 1) + BELT_DEPTH * BELT_COUNT;
@@ -295,15 +343,15 @@ function buildSolids(): Solid[] {
     addFloor('deck', stripStart, stripStart + BELT_STRIP, BELT_HALF_WIDTH * 2);
     if (belt === BELT_COUNT) break;
     const direction = belt % 2 === 0 ? 1 : -1;
-    const speed = 2.5 + belt * 0.25;
+    const speed = 1.9 + belt * 0.25;
     const beltStart = stripStart + BELT_STRIP;
     addFloor('belt', beltStart, beltStart + BELT_DEPTH, BELT_HALF_WIDTH * 2, { beltSpeed: direction * speed, variant: belt }, 0, -0.02);
-    addBlock('hatch', -direction * (BELT_HALF_WIDTH + 0.3), beltStart + BELT_DEPTH / 2, createVector(1.8, 2.4, BELT_DEPTH - 0.2), 0, { variant: direction });
-    const spacing = 7.4;
+    addBlock('hatch', -direction * (BELT_HALF_WIDTH + 0.3), beltStart + BELT_DEPTH / 2, createVector(1.6, 2.1, BELT_DEPTH - 0.2), 0, { variant: direction });
+    const spacing = 6;
     const loop = spacing * 3;
     for (let suitcase = 0; suitcase < 3; suitcase++) {
       const variant = belt * 3 + suitcase;
-      const half = createVector(0.62, 0.5 + 0.12 * hashNumber(variant), 0.85);
+      const half = createVector(0.55, 0.38 + 0.08 * hashNumber(variant), 0.75);
       const distance = beltStart + BELT_DEPTH / 2 + (hashNumber(variant + 50) - 0.5) * 2;
       add({
         look: 'suitcase',
@@ -323,7 +371,7 @@ function buildSolids(): Solid[] {
       });
     }
   }
-  addFloor('checkpoint', beltEnd, 94, 13);
+  addFloor('checkpoint', beltEnd, 55, 10.5);
 
   // Wolkenkissen
   CUSHIONS.forEach((cushion, cushionIndex) => {
@@ -344,7 +392,7 @@ function buildSolids(): Solid[] {
   });
 
   // Kurbelbrücke
-  addFloor('checkpoint', 131, BRIDGE_START, 13);
+  addFloor('checkpoint', 76, BRIDGE_START, 10.5);
   PLATES.forEach((plate, plateIndex) => {
     addStatic('plate', { kind: 'cylinder', radius: PLATE_RADIUS, halfHeight: 0.07 }, createVector(plate.x, 0.07, -plate.distance), { variant: plateIndex });
   });
@@ -352,7 +400,7 @@ function buildSolids(): Solid[] {
   for (let part = 0; part < BRIDGE_PARTS; part++) {
     add({
       look: 'bridge',
-      shape: { kind: 'box', half: createVector(2.1, 0.25, partLength / 2) },
+      shape: { kind: 'box', half: createVector(2, 0.25, partLength / 2) },
       moves: true,
       variant: part,
       getPose: (courseTime, state) => {
@@ -365,15 +413,34 @@ function buildSolids(): Solid[] {
     });
   }
 
-  // Windgasse
-  addFloor('deck', 158, 162, 13);
-  for (const x of [-4.4, 0, 4.4]) {
-    addFloor('beam', 162, 172, 2, { variant: 0 }, x);
-    addFloor('beam', 175, 185, 2, { variant: 1 }, x);
+  for (const mailbag of MAILBAGS) {
+    add({
+      look: 'mailbag',
+      shape: { kind: 'cylinder', radius: 0.8, halfHeight: 0.85 },
+      moves: true,
+      knock: 6,
+      getPose: (courseTime) => {
+        const angle = getMailbagAngle(mailbag, courseTime);
+        return {
+          position: createVector(Math.sin(angle) * MAILBAG_ROPE, MAILBAG_PIVOT - Math.cos(angle) * MAILBAG_ROPE, -mailbag.distance),
+          rotation: rotateAroundZ(angle),
+        };
+      },
+    });
   }
-  addFloor('deck', 172, 175, 13);
-  for (const x of [-6, -2.2, 2.2, 6]) addBlock('windbreak', x, 173.5, createVector(0.5, 1.7, 1.6));
-  addFloor('checkpoint', 185, 190, 13);
+  for (const spring of SPRINGS) {
+    addStatic('spring', { kind: 'cylinder', radius: 1.05, halfHeight: 0.14 }, createVector(spring.x, 0.14, -spring.distance));
+  }
+
+  // Windgasse
+  addFloor('deck', 94, 96.5, 10.5);
+  for (const x of BEAMS) {
+    addFloor('beam', 96.5, 103.5, 1.9, { variant: 0 }, x);
+    addFloor('beam', 106, 113, 1.9, { variant: 1 }, x);
+  }
+  addFloor('deck', 103.5, 106, 10.5);
+  for (const x of [-4.8, -1.6, 1.6, 4.8]) addBlock('windbreak', x, 104.75, createVector(0.45, 1.6, 1.3));
+  addFloor('checkpoint', 113, 117.2, 10.5);
 
   // Reifenhang
   const rampLength = Math.hypot(RAMP_END - RAMP_START, RAMP_HEIGHT);
@@ -381,44 +448,47 @@ function buildSolids(): Solid[] {
   const rampRotation = rotateAroundX(rampAngle);
   addStatic(
     'ramp',
-    { kind: 'box', half: createVector(6, 0.6, rampLength / 2) },
+    { kind: 'box', half: createVector(5.2, 0.6, rampLength / 2) },
     createVector(0, RAMP_HEIGHT / 2 - 0.6 * Math.cos(rampAngle), -(RAMP_START + RAMP_END) / 2 - 0.6 * Math.sin(rampAngle)),
     {},
     rampRotation,
   );
-  for (const [x, distance] of [[-3, 203], [3, 203], [0, 212], [-3, 220], [3, 220]] as const) {
-    addStatic('post', { kind: 'cylinder', radius: 0.32, halfHeight: 1.1 }, createVector(x, getRampHeight(distance) + 0.8, -distance));
+  for (const [x, distance] of [[-2.5, 124], [2.5, 124], [0, 129], [-2.5, 133.5], [2.5, 133.5]] as const) {
+    addStatic('post', { kind: 'cylinder', radius: 0.28, halfHeight: 1 }, createVector(x, getRampHeight(distance) + 0.8, -distance));
   }
-  const tyreRadius = 0.8;
-  const tyreSpeed = 8.2;
-  const tyreLoop = 58;
+  const tyreRadius = 0.6;
+  const tyreSpeed = 5;
+  const tyreLoop = 34;
   const tyreTurned = rotateAroundZ(Math.PI / 2);
   for (let lane = 0; lane < 4; lane++) {
     for (let tyre = 0; tyre < 2; tyre++) {
       const variant = lane * 2 + tyre;
       add({
         look: 'tyre',
-        shape: { kind: 'cylinder', radius: tyreRadius, halfHeight: 0.55 },
+        shape: { kind: 'cylinder', radius: tyreRadius, halfHeight: 0.45 },
         moves: true,
-        knock: 6,
+        knock: 5,
         variant,
         getPose: (courseTime) => {
-          const totalWay = courseTime * tyreSpeed + tyre * (tyreLoop / 2) + lane * 11.7 + hashNumber(variant) * 5;
+          const totalWay = getObstacleTime(courseTime) * tyreSpeed + tyre * (tyreLoop / 2) + lane * 7.3 + hashNumber(variant) * 5;
           const round = Math.floor(totalWay / tyreLoop);
           // Some rounds stay empty, so that no lane has a rhythm to learn by heart.
           if (hashNumber(round * 31 + variant * 7) < 0.3) return null;
           const way = totalWay - round * tyreLoop;
-          const dropWay = 5;
+          const dropWay = 4;
           const onRamp = way - dropWay;
-          const beyondEnd = Math.max(0, onRamp - (rampLength - 1.5)) / tyreSpeed;
+          const beyondEnd = Math.max(0, onRamp - (rampLength - 1.3)) / tyreSpeed;
           const fallingIn = 5 * (1 - Math.min(1, way / dropWay) ** 2);
           const drop = 13 * beyondEnd ** 2;
           if (drop > 14) return null;
+          // Every second tyre comes down in leaps.
+          const leap = tyre === 1 && onRamp > 0 && beyondEnd === 0 ? wrap(onRamp, 5) / 5 : 0;
+          const leapHeight = 4 * 1.1 * leap * (1 - leap);
           const distance = RAMP_END - 1.5 - Math.max(0, onRamp) * Math.cos(rampAngle);
           return {
             position: createVector(
-              (lane - 1.5) * 3,
-              Math.max(0, getRampHeight(Math.max(distance, RAMP_START))) + tyreRadius / Math.cos(rampAngle) + fallingIn - drop,
+              (lane - 1.5) * 2.5,
+              Math.max(0, getRampHeight(Math.max(distance, RAMP_START))) + tyreRadius / Math.cos(rampAngle) + fallingIn + leapHeight - drop,
               -distance,
             ),
             rotation: combineRotations(rotateAroundX(Math.max(0, onRamp) / tyreRadius), tyreTurned),
@@ -429,9 +499,9 @@ function buildSolids(): Solid[] {
   }
 
   // Finish
-  addFloor('finish', RAMP_END, COURSE_END, 15, {}, 0, RAMP_HEIGHT);
-  for (const side of [-1, 1]) addBlock('rail', side * 7.2, (RAMP_END + COURSE_END) / 2, createVector(0.6, 0.9, COURSE_END - RAMP_END), RAMP_HEIGHT);
-  addBlock('rail', 0, COURSE_END - 0.3, createVector(15, 0.9, 0.6), RAMP_HEIGHT);
+  addFloor('finish', RAMP_END, COURSE_END, 12, {}, 0, RAMP_HEIGHT);
+  for (const side of [-1, 1]) addBlock('rail', side * 5.7, (RAMP_END + COURSE_END) / 2, createVector(0.6, 0.9, COURSE_END - RAMP_END), RAMP_HEIGHT);
+  addBlock('rail', 0, COURSE_END - 0.3, createVector(12, 0.9, 0.6), RAMP_HEIGHT);
   return solids;
 }
 
@@ -449,7 +519,7 @@ for (const solid of SOLIDS) {
   const isWandering = solid.look === 'tyre';
   const center = isWandering ? (RAMP_START + RAMP_END) / 2 : -(pose?.position.z ?? 0);
   const isBridge = solid.look === 'bridge';
-  const reach = isWandering ? 24 : solid.reach + (isBridge ? BRIDGE_LENGTH : 0);
+  const reach = isWandering ? 13 : solid.reach + (isBridge ? BRIDGE_LENGTH : 0);
   for (let stretch = Math.floor((center - reach - 3) / STRETCH_LENGTH); stretch <= Math.floor((center + reach + 3) / STRETCH_LENGTH); stretch++) {
     const list = stretches.get(stretch) ?? [];
     list.push(solid);

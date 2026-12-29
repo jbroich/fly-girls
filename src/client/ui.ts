@@ -79,8 +79,8 @@ export class Ui {
       if (event.key === 'Enter') (event.currentTarget as HTMLElement).blur();
     });
     find('#keys').textContent = isTouch
-      ? 'Links laufen, rechts springen. In der Luft halten zum Gleiten.'
-      : 'WASD laufen, Leertaste springen, in der Luft halten zum Gleiten, Umschalt hechten, Maus umsehen.';
+      ? 'Links laufen, rechts springen, hechten und schubsen. In der Luft halten zum Gleiten.'
+      : 'WASD laufen, Leertaste springen (halten: gleiten), E oder Mausklick schubsen, Umschalt hechten, Maus umsehen.';
     for (const checkpoint of CHECKPOINTS.slice(1)) {
       const mark = document.createElement('b');
       mark.style.left = `${(checkpoint.distance / FINISH_DISTANCE) * 100}%`;

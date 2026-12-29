@@ -18,9 +18,9 @@ import type { ClientMessage, Motion, Phase, PilotLook, PilotView, RoomView, Serv
 
 export const TIMES = {
   countdownSeconds: 7,
-  runSeconds: 240,
+  runSeconds: 180,
   /** What remains for the others once enough have arrived. */
-  lastCallSeconds: 45,
+  lastCallSeconds: 40,
 };
 export const SQUAD_SHARE = 0.6;
 const RACE_POINTS = [12, 10, 8, 7, 6, 5, 4, 3, 2, 1, 1, 1];
@@ -199,7 +199,7 @@ export class Room {
     const seconds = Math.min(2, (now - pilot.motionAt) / 1000);
     const progress = pilot.motion[2] - motion[2];
     // Nobody gets forward faster than a dive. Backwards is free, that is how pilots come back after a fall.
-    if (progress > 16 * seconds + 4 || Math.abs(motion[0]) > 200) return;
+    if (progress > 12 * seconds + 3 || Math.abs(motion[0]) > 200) return;
     pilot.motion = motion;
     pilot.motionAt = now;
     this.checkProgress(pilot);
@@ -209,7 +209,7 @@ export class Room {
     const cushion = CUSHIONS[index];
     const courseTime = this.getCourseTime();
     if (!cushion || !isCushionReady(this.course, index, courseTime)) return;
-    if (pilot && Math.hypot(pilot.motion[0] - cushion.x, pilot.motion[2] + cushion.distance) > 6) return;
+    if (pilot && Math.hypot(pilot.motion[0] - cushion.x, pilot.motion[2] + cushion.distance) > 5) return;
     this.course.cushionTouches[index] = courseTime;
     this.announce({ type: 'cushion', index, courseTime });
   }
@@ -322,19 +322,28 @@ export class Room {
     // After a hiccup, bots skip the time instead of blocking the room to catch up.
     this.simulatedUntil = Math.max(this.simulatedUntil, courseTime - 0.5);
     const everyone = this.pilots.map((pilot) => ({
-      pilot, position: pilot.bot ? pilot.bot.body.position : { x: pilot.motion[0], y: pilot.motion[1], z: pilot.motion[2] },
+      pilot,
+      position: pilot.bot?.body.position ?? { x: pilot.motion[0], y: pilot.motion[1], z: pilot.motion[2] },
+      velocity: pilot.bot?.body.velocity ?? { x: pilot.motion[3], y: pilot.motion[4], z: pilot.motion[5] },
+      facing: pilot.bot?.body.facing ?? pilot.motion[6],
+      action: pilot.bot?.body.action ?? ACTIONS[pilot.motion[7]] ?? 'move',
     }));
     while (this.simulatedUntil + STEP <= courseTime) {
       this.simulatedUntil += STEP;
       for (const pilot of this.pilots) {
         if (!pilot.bot) continue;
         const { brain, body } = pilot.bot;
-        const controls = this.simulatedUntil < 0
-          ? { moveX: 0, moveZ: 0, jump: false, dive: false }
-          : steerBot(brain, body, pilot.view.place, this.simulatedUntil, this.course);
         const neighbors = everyone.filter((other) => other.pilot !== pilot);
+        const controls = this.simulatedUntil < 0
+          ? { moveX: 0, moveZ: 0, jump: false, dive: false, shove: false }
+          : steerBot(brain, body, pilot.view.place, this.simulatedUntil, this.course, this.settings.mode === 'race' ? neighbors : []);
         stepBody(body, controls, this.simulatedUntil, this.course, neighbors);
-        for (const entry of everyone) if (entry.pilot === pilot) entry.position = body.position;
+        for (const entry of everyone) {
+          if (entry.pilot !== pilot) continue;
+          entry.position = body.position;
+          entry.action = body.action;
+          entry.facing = body.facing;
+        }
         if (body.events.includes('fall')) pilot.view.falls++;
         for (const index of body.touchedCushions) {
           this.announce({ type: 'cushion', index, courseTime: this.course.cushionTouches[index]! });

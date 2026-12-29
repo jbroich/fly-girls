@@ -45,6 +45,18 @@ export class Effects {
     }
   }
 
+  /** A puff of air in front of the arms. */
+  addShove(position: THREE.Vector3Like, facing: number): void {
+    for (let index = 0; index < 9; index++) {
+      const angle = facing + (index - 4) * 0.14;
+      this.puffs.add('#fff6e6', {
+        position: new THREE.Vector3(position.x - Math.sin(facing) * 0.7, position.y + 0.8 + (index % 3) * 0.12, position.z - Math.cos(facing) * 0.7),
+        velocity: new THREE.Vector3(-Math.sin(angle) * 9, 0.4, -Math.cos(angle) * 9),
+        age: 0, life: 0.26, size: 0.12, gravity: 0, drag: 6, spin: 0,
+      });
+    }
+  }
+
   addConfetti(position: THREE.Vector3Like, count = 70): void {
     for (let index = 0; index < count; index++) {
       this.flakes.add(JACKETS[index % 8]!, {

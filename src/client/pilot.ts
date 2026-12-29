@@ -146,6 +146,7 @@ export interface PilotPose {
   action: Action;
   isGrounded: boolean;
   isCheering: boolean;
+  isDancing: boolean;
 }
 
 export class PilotFigure {
@@ -166,6 +167,10 @@ export class PilotFigure {
   private squashSpeed = 0;
   private wasGrounded = true;
   private spin = 0;
+  private lean = 0;
+  private lastVelocity = { x: 0, z: 0 };
+  private readonly wobble = { forward: 0, side: 0 };
+  private readonly wobbleSpeed = { forward: 0, side: 0 };
   private readonly phase = Math.random() * 10;
 
   constructor(look: PilotLook, name: string, isOwn: boolean) {
@@ -235,30 +240,49 @@ export class PilotFigure {
     this.label?.material.map?.dispose();
   }
 
-  update(pose: PilotPose, seconds: number, time: number): void {
+  /** `beat` counts the beats of the music, for dancing. */
+  update(pose: PilotPose, seconds: number, time: number, beat: number): void {
     const { action, velocity, isGrounded } = pose;
     this.group.position.set(pose.position.x, pose.position.y, pose.position.z);
-    this.tilt.rotation.set(0, pose.facing, 0);
     const speed = Math.hypot(velocity.x, velocity.z);
-    const ease = 1 - Math.exp(-14 * seconds);
+    const ease = 1 - Math.exp(-13 * seconds);
 
     // Rubbery landing: a spring that is pushed by the fall.
-    if (isGrounded && !this.wasGrounded) this.squashSpeed = -3.2;
-    if (!isGrounded && this.wasGrounded && velocity.y > 3) this.squashSpeed = 2.6;
+    if (isGrounded && !this.wasGrounded) this.squashSpeed = -4.2;
+    if (!isGrounded && this.wasGrounded && velocity.y > 3) this.squashSpeed = 3.4;
     this.wasGrounded = isGrounded;
-    this.squashSpeed += (-this.squash * 210 - this.squashSpeed * 15) * seconds;
-    this.squash = THREE.MathUtils.clamp(this.squash + this.squashSpeed * seconds, -0.3, 0.3);
+    this.squashSpeed += (-this.squash * 190 - this.squashSpeed * 11) * seconds;
+    this.squash = THREE.MathUtils.clamp(this.squash + this.squashSpeed * seconds, -0.36, 0.36);
 
-    this.stride += speed * seconds * 2.05;
-    const running = isGrounded ? Math.min(1, speed / 5) : 0;
+    // The heavy upper body lags behind: it swings against every change of speed and wobbles afterwards.
+    if (seconds > 0) {
+      const ahead = { x: -Math.sin(pose.facing), z: -Math.cos(pose.facing) };
+      const change = { x: (velocity.x - this.lastVelocity.x) / seconds, z: (velocity.z - this.lastVelocity.z) / seconds };
+      this.lastVelocity = { x: velocity.x, z: velocity.z };
+      const push = (amount: number): number => THREE.MathUtils.clamp(amount, -45, 45) * 0.55;
+      const forward = push(change.x * ahead.x + change.z * ahead.z);
+      const sideways = push(change.x * -ahead.z + change.z * ahead.x);
+      this.wobbleSpeed.forward += (forward - this.wobble.forward * 95 - this.wobbleSpeed.forward * 6.5) * seconds;
+      this.wobbleSpeed.side += (sideways - this.wobble.side * 95 - this.wobbleSpeed.side * 6.5) * seconds;
+      this.wobble.forward = THREE.MathUtils.clamp(this.wobble.forward + this.wobbleSpeed.forward * seconds, -0.45, 0.45);
+      this.wobble.side = THREE.MathUtils.clamp(this.wobble.side + this.wobbleSpeed.side * seconds, -0.45, 0.45);
+    }
+
+    // Short quick steps that throw the whole body from one foot to the other.
+    this.stride += speed * seconds * 2.5;
+    const running = isGrounded ? Math.min(1, speed / 4) : 0;
     const swing = Math.sin(this.stride) * running;
     const breath = Math.sin(time * 2.4 + this.phase);
-    const targets = { lean: running * 0.16, bob: Math.abs(Math.cos(this.stride)) * 0.06 * running, armX: [swing, -swing], armZ: [0.28, 0.28], legX: [-swing, swing], headX: 0 };
+    const targets = {
+      lean: running * 0.2, bob: Math.abs(Math.cos(this.stride)) * 0.11 * running, roll: swing * 0.16, turn: swing * 0.14,
+      armX: [swing * 1.25, -swing * 1.25], armZ: [0.45 + running * 0.35, 0.45 + running * 0.35], legX: [-swing, swing], headX: 0,
+    };
     if (!isGrounded && action === 'move') {
+      const flap = Math.sin(time * 19 + this.phase) * 0.5;
       const isRising = velocity.y > 0;
-      targets.armX = isRising ? [-0.5, -0.5] : [0.3, 0.3];
-      targets.armZ = isRising ? [1.9, 1.9] : [1.4 + breath * 0.2, 1.4 - breath * 0.2];
-      targets.legX = [0.5, -0.4];
+      targets.armX = isRising ? [-0.5, -0.5] : [0.2, 0.2];
+      targets.armZ = isRising ? [2.1, 2.1] : [1.6 + flap, 1.6 - flap];
+      targets.legX = isRising ? [0.6, -0.5] : [flap, -flap];
     }
     if (action === 'glide') {
       targets.lean = 0.95;
@@ -279,47 +303,57 @@ export class PilotFigure {
       targets.armZ = [0.25, 0.25];
       targets.legX = [Math.sin(time * 6) * 0.4, -Math.sin(time * 6) * 0.4];
     }
-    if (pose.isCheering && isGrounded && speed < 1) {
-      const cheer = Math.abs(Math.sin(time * 5.5 + this.phase));
-      targets.armX = [-2.9 + cheer * 0.4, -2.9 + cheer * 0.4];
-      targets.armZ = [0.4, 0.4];
-      targets.bob = cheer * 0.35;
+    if (action === 'shove') {
+      targets.lean = 0.75;
+      targets.armX = [-1.75, -1.75];
+      targets.armZ = [0.08, 0.08];
+      targets.headX = -0.25;
     }
+    if (action === 'stagger') {
+      const flail = Math.sin(time * 26);
+      targets.lean = -0.85;
+      targets.armX = [-1.4 + flail, -1.4 - flail];
+      targets.armZ = [1.7, 1.7];
+      targets.legX = [flail * 0.8, -flail * 0.8];
+      targets.roll = flail * 0.18;
+    }
+    if (pose.isDancing && isGrounded && speed < 1) this.dance(targets, beat, pose.isCheering);
 
     if (action === 'tumble') {
-      this.spin += seconds * 13;
+      this.spin += seconds * 11;
       targets.armZ = [1.8, 1.8];
       targets.legX = [0.9, -0.7];
     } else {
       this.spin = THREE.MathUtils.lerp(this.spin % (Math.PI * 2) > Math.PI ? (this.spin % (Math.PI * 2)) - Math.PI * 2 : this.spin % (Math.PI * 2), 0, ease);
     }
-    const lean = THREE.MathUtils.lerp(this.torso.userData.lean ?? 0, targets.lean, ease);
-    this.torso.userData.lean = lean;
-    this.tilt.rotation.order = 'YXZ';
-    this.tilt.rotation.x = -(action === 'glide' || action === 'dive' ? lean : lean * 0.4) - this.spin;
+    this.lean = THREE.MathUtils.lerp(this.lean, targets.lean, action === 'shove' ? 1 - Math.exp(-28 * seconds) : ease);
+    const isLying = action === 'glide' || action === 'dive';
+    this.tilt.rotation.set(-(isLying ? this.lean : this.lean * 0.45) - this.spin, pose.facing, targets.roll + this.wobble.side * 0.4, 'YXZ');
     // Rolling and lying turn around the middle of the body, not around the feet.
     const middle = 0.75;
     const angle = this.tilt.rotation.x;
     this.tilt.position.set(0, targets.bob, 0);
-    if (Math.abs(angle) > 0.2) {
+    if (Math.abs(angle) > 0.4) {
       this.tilt.position.y += middle - middle * Math.cos(angle) - (action === 'dive' && isGrounded ? 0.32 : 0);
       this.tilt.position.x = middle * -Math.sin(pose.facing) * Math.sin(angle);
       this.tilt.position.z = middle * -Math.cos(pose.facing) * Math.sin(angle);
     }
-    this.tilt.scale.set(1 - this.squash * 0.5, 1 + this.squash + breath * 0.008, 1 - this.squash * 0.5);
-    this.torso.rotation.x = -(action === 'glide' || action === 'dive' ? 0 : lean * 0.6);
-    this.torso.rotation.z = Math.sin(this.stride) * 0.07 * running;
+    this.tilt.scale.set(1 - this.squash * 0.55, 1 + this.squash + breath * 0.012, 1 - this.squash * 0.55);
+    this.torso.rotation.set(isLying ? 0 : -this.lean * 0.55 + this.wobble.forward, targets.turn, this.wobble.side);
 
     this.arms.forEach((arm, index) => {
       const side = index === 0 ? -1 : 1;
-      arm.rotation.x = THREE.MathUtils.lerp(arm.rotation.x, targets.armX[index]!, ease);
-      arm.rotation.z = THREE.MathUtils.lerp(arm.rotation.z, side * targets.armZ[index]!, ease);
+      const armEase = action === 'shove' ? 1 - Math.exp(-32 * seconds) : ease;
+      arm.rotation.x = THREE.MathUtils.lerp(arm.rotation.x, targets.armX[index]! + this.wobble.forward, armEase);
+      arm.rotation.z = THREE.MathUtils.lerp(arm.rotation.z, side * (targets.armZ[index]! + Math.abs(this.wobble.side)), armEase);
     });
     this.legs.forEach((leg, index) => {
-      leg.rotation.x = THREE.MathUtils.lerp(leg.rotation.x, targets.legX[index]! * 1.1, ease);
+      leg.rotation.x = THREE.MathUtils.lerp(leg.rotation.x, targets.legX[index]! * 1.25, 1 - Math.exp(-22 * seconds));
     });
-    this.head.rotation.x = THREE.MathUtils.lerp(this.head.rotation.x, -targets.headX + breath * 0.02, ease);
-    this.head.rotation.z = -this.torso.rotation.z * 1.4;
+    // The head follows even later than the body.
+    this.head.rotation.x = THREE.MathUtils.lerp(this.head.rotation.x, -targets.headX + this.wobble.forward * 0.9 + breath * 0.02, ease);
+    this.head.rotation.z = this.wobble.side * 0.8 - targets.roll * 0.9;
+    this.head.position.y = 0.75 + this.squash * 0.18;
 
     this.wingSpread = THREE.MathUtils.lerp(this.wingSpread, action === 'glide' ? 1 : 0, 1 - Math.exp(-18 * seconds));
     this.wings.forEach((wing, index) => {
@@ -332,6 +366,27 @@ export class PilotFigure {
     if (this.parachute.visible) this.parachute.rotation.z = Math.sin(time * 2.2) * 0.1;
     if (this.label) this.label.position.y = 2.15 + (action === 'respawn' ? 1.4 : 0);
     this.updateScarf(seconds, time);
+  }
+
+  /** Three dances, every pilot has a favorite. */
+  private dance(targets: { lean: number; bob: number; roll: number; turn: number; armX: number[]; armZ: number[]; legX: number[] }, beat: number, isWild: boolean): void {
+    const hop = Math.abs(Math.sin(beat * Math.PI));
+    const sway = Math.sin(beat * Math.PI);
+    const strength = isWild ? 1 : 0.55;
+    targets.bob = hop * 0.26 * strength;
+    targets.roll = sway * 0.16 * strength;
+    const favorite = Math.floor(this.phase) % 3;
+    if (favorite === 0) {
+      targets.armX = [-2.7 * strength, -2.7 * strength];
+      targets.armZ = [0.5 + sway * 0.4, 0.5 - sway * 0.4];
+    } else if (favorite === 1) {
+      targets.armX = [sway > 0 ? -2.9 * strength : 0.3, sway > 0 ? 0.3 : -2.9 * strength];
+      targets.legX = [sway * 0.5 * strength, -sway * 0.5 * strength];
+    } else {
+      targets.armZ = [1.5 * strength + sway * 0.5, 1.5 * strength - sway * 0.5];
+      targets.turn = sway * 0.6 * strength;
+      targets.lean = 0.15 * hop;
+    }
   }
 
   private updateScarf(seconds: number, time: number): void {

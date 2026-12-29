@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  COURSE_END, CUSHION_CARRY, FINISH_DISTANCE, RAMP_END, RAMP_HEIGHT, SECTIONS, SOLIDS, WIND_ZONES,
+  COURSE_END, CUSHION_CARRY, FINISH_DISTANCE, MAILBAGS, MAILBAG_PIVOT, MAILBAG_ROPE, RAMP_END, RAMP_HEIGHT, SECTIONS, SOLIDS, START_LINE, WIND_ZONES,
   findPlate, getBridgeProgress, getGust,
 } from '../shared/course.ts';
 import type { CourseState, Solid, SolidLook } from '../shared/course.ts';
@@ -61,6 +61,9 @@ export class World {
   private readonly plates: THREE.Mesh[] = [];
   private barrier: THREE.Object3D | null = null;
   private barrierDrop = 0;
+  private readonly springs: THREE.Object3D[] = [];
+  private gulls!: THREE.InstancedMesh;
+  private readonly gullPlaces: { x: number; y: number; z: number; turn: number; size: number; phase: number }[] = [];
 
   constructor(renderer: THREE.WebGLRenderer) {
     this.materials = this.createMaterials();
@@ -71,6 +74,7 @@ export class World {
     this.createSigns();
     this.createClouds();
     this.createDecoration();
+    this.createAudience();
   }
 
   private createMaterials(): Record<SolidLook, THREE.Material> {
@@ -95,6 +99,8 @@ export class World {
       windbreak: create({ map: createStripes(PALETTE.cobalt, PALETTE.cream) }),
       ramp: create({ map: createTiles('#ff855c', '#ff9a76', '#ffe0c2') }),
       tyre: create({ color: PALETTE.rubber, roughness: 0.85, clearcoat: 0 }),
+      spring: create({ color: PALETTE.sun }),
+      mailbag: create({ color: PALETTE.cobalt }),
       post: create({ map: createStripes(PALETTE.coral, PALETTE.cream) }),
     };
   }
@@ -157,7 +163,7 @@ export class World {
   private createSolids(): void {
     const still = new Map<SolidLook, THREE.BufferGeometry[]>();
     for (const solid of SOLIDS) {
-      if (solid.look === 'plate' || solid.look === 'belt' || solid.look === 'barrier' || solid.moves) {
+      if (solid.look === 'plate' || solid.look === 'belt' || solid.look === 'barrier' || solid.look === 'spring' || solid.moves) {
         this.createMover(solid);
         continue;
       }
@@ -195,6 +201,10 @@ export class World {
       this.addMesh(createTyre(shape.radius, shape.halfHeight), this.painted, group);
     } else if (solid.look === 'propeller' && shape.kind === 'box') {
       this.addMesh(createPropeller(shape.half.x), this.painted, group);
+    } else if (solid.look === 'mailbag' && shape.kind === 'cylinder') {
+      this.addMesh(createMailbag(shape.radius, shape.halfHeight), this.painted, group);
+    } else if (solid.look === 'spring' && shape.kind === 'cylinder') {
+      this.springs.push(this.addMesh(createSpring(shape.radius, shape.halfHeight), this.painted, group));
     } else if (solid.look === 'cushion' && shape.kind === 'cylinder') {
       this.addMesh(createCushion(shape.radius, shape.halfHeight, solid.variant), this.painted, group);
     } else {
@@ -216,33 +226,33 @@ export class World {
       for (let tuft = 0; tuft < 12; tuft++) {
         const angle = (tuft / 12) * Math.PI * 2 + distance;
         // Only beside the course, not on it.
-        if (Math.abs(Math.cos(angle)) * width < 8.2) continue;
+        if (Math.abs(Math.cos(angle)) * width < 6.4) continue;
         parts.push(ball(0.9 + (tuft % 3) * 0.35, tuft % 2 ? '#6fc24f' : '#4fa844', {
           at: [Math.cos(angle) * width * 0.97, top - 1.1, -distance + Math.sin(angle) * depth * 0.97], scale: [1.2, 0.7, 1.2],
         }, 10));
       }
     };
-    addIsland(1.5, 11, 15, 0);
-    addIsland(33, 9.6, 23, 0);
-    addIsland(90.3, 8.6, 5.5, 0);
-    addIsland(136.5, 8.6, 7.5, 0);
-    addIsland(187.5, 8.4, 4, 0);
-    addIsland(238, 11, 11, RAMP_HEIGHT);
+    addIsland(0.5, 9, 10, 0);
+    addIsland(20.5, 8, 14.5, 0);
+    addIsland(52.7, 7.4, 3.6, 0);
+    addIsland(80, 7.6, 5.4, 0);
+    addIsland(115, 7.4, 3.2, 0);
+    addIsland(145, 9, 8.4, RAMP_HEIGHT);
     // Scaffolding under everything between the islands
-    for (const [from, to, spread] of [[58, 85, 5.5], [161, 186, 4.4]] as const) {
-      for (let distance = from; distance <= to; distance += 5.6) {
+    for (const [from, to, spread] of [[36, 49.5, 4.2], [95.5, 113, 3.2]] as const) {
+      for (let distance = from; distance <= to; distance += 4.3) {
         for (const x of [-spread, spread]) parts.push(pill(0.2, 12, '#e6d3ae', { at: [x, -7, -distance] }));
         parts.push(pill(0.13, spread * 2, '#d9b98a', { at: [0, -3, -distance], turn: [0, 0, Math.PI / 2] }));
       }
     }
-    for (let distance = 196; distance < 228; distance += 7) {
-      for (const x of [-5, 5]) parts.push(pill(0.22, 14, '#e6d3ae', { at: [x, (distance - 192) / 4 - 9, -distance] }));
+    for (let distance = 121; distance < 138; distance += 5) {
+      for (const x of [-4.2, 4.2]) parts.push(pill(0.22, 12, '#e6d3ae', { at: [x, (distance - 118) * 0.3 - 8, -distance] }));
     }
     this.addMesh(join(parts), this.painted);
   }
 
   private createSigns(): void {
-    const addArch = (text: string, distance: number, width: number, bottom: number, background: string, height = 7.4): void => {
+    const addArch = (text: string, distance: number, width: number, bottom: number, background: string, height = 6.8): void => {
       const posts: THREE.BufferGeometry[] = [];
       for (const side of [-1, 1]) {
         for (let part = 0; part < 9; part++) {
@@ -259,24 +269,24 @@ export class World {
       banner.castShadow = true;
       this.scene.add(banner);
     };
-    const [propellers, belts, cushions, bridge, wind, ramp] = SECTIONS;
-    addArch('START', 7, 14, 0, PALETTE.coral, 7.4);
-    addArch(propellers!.name, 14.5, 13, 0, PALETTE.petrol, 9.4);
-    addArch(belts!.name, 53.4, 13, 0, PALETTE.petrol);
-    addArch(cushions!.name, 92.6, 12, 0, PALETTE.petrol);
-    addArch(bridge!.name, 132, 12, 0, PALETTE.petrol);
-    addArch(wind!.name, 159, 12, 0, PALETTE.petrol);
-    addArch(ramp!.name, 189, 12, 0, PALETTE.petrol);
-    addArch('ZIEL', FINISH_DISTANCE, 13, RAMP_HEIGHT, PALETTE.coral, 6);
+    const [propellers, belts, cushions, bridge, , wind, ramp] = SECTIONS;
+    addArch('START', START_LINE, 10.4, 0, PALETTE.coral, 6.6);
+    addArch(propellers!.name, 8.6, 9.6, 0, PALETTE.petrol, 8.4);
+    addArch(belts!.name, 33, 9.6, 0, PALETTE.petrol);
+    addArch(cushions!.name, 54.4, 9.6, 0, PALETTE.petrol);
+    addArch(bridge!.name, 76.6, 9.6, 0, PALETTE.petrol);
+    addArch(wind!.name, 95, 9.6, 0, PALETTE.petrol);
+    addArch(ramp!.name, 116.8, 9.6, 0, PALETTE.petrol);
+    addArch('ZIEL', FINISH_DISTANCE, 10.4, RAMP_HEIGHT, PALETTE.coral, 6);
 
-    const line = new THREE.Mesh(new THREE.PlaneGeometry(14, 2), new THREE.MeshStandardMaterial({ map: createChecks(PALETTE.cream, PALETTE.ink), roughness: 0.6 }));
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(10.6, 1.6), new THREE.MeshStandardMaterial({ map: createChecks(PALETTE.cream, PALETTE.ink), roughness: 0.6 }));
     (line.material.map as THREE.Texture).repeat.set(7, 1);
     line.rotation.x = -Math.PI / 2;
     line.position.set(0, RAMP_HEIGHT + 0.015, -FINISH_DISTANCE);
     line.receiveShadow = true;
     this.scene.add(line);
     const startLine = line.clone();
-    startLine.position.set(0, 0.015, -7);
+    startLine.position.set(0, 0.015, -START_LINE);
     this.scene.add(startLine);
   }
 
@@ -315,7 +325,7 @@ export class World {
     WIND_ZONES.forEach((zone, zoneIndex) => {
       for (const share of [0.25, 0.75]) {
         const distance = zone.from + (zone.to - zone.from) * share;
-        const x = -zone.direction * 9.6;
+        const x = -zone.direction * 7.4;
         still.push(pill(0.35, 9, PALETTE.steel, { at: [x - zone.direction * 0.6, -4, -distance] }));
         still.push(ring(2.1, 0.32, PALETTE.cobalt, { at: [x, 1.7, -distance], turn: [0, Math.PI / 2, 0] }));
         still.push(ball(0.55, PALETTE.petrol, { at: [x - zone.direction * 0.5, 1.7, -distance] }));
@@ -331,12 +341,18 @@ export class World {
     });
 
     // Gantry that drops the tyres onto the slope
-    for (const side of [-1, 1]) still.push(pill(0.3, 8.6, PALETTE.petrol, { at: [side * 6.9, RAMP_HEIGHT + 3.6, -(RAMP_END - 1.5)] }));
-    still.push(paint(place(new RoundedBoxGeometry(14.6, 1.5, 3, 3, 0.4), { at: [0, RAMP_HEIGHT + 7.6, -(RAMP_END - 1.5)] }), PALETTE.petrol));
-    for (const lane of [-4.5, -1.5, 1.5, 4.5]) still.push(tube(1.15, 1.25, 1.1, PALETTE.sun, { at: [lane, RAMP_HEIGHT + 6.6, -(RAMP_END - 1.5)] }));
+    for (const side of [-1, 1]) still.push(pill(0.3, 8.6, PALETTE.petrol, { at: [side * 5.6, RAMP_HEIGHT + 3.2, -(RAMP_END - 1.5)] }));
+    still.push(paint(place(new RoundedBoxGeometry(11.8, 1.3, 2.4, 3, 0.4), { at: [0, RAMP_HEIGHT + 7.2, -(RAMP_END - 1.5)] }), PALETTE.petrol));
+    for (const lane of [-3.75, -1.25, 1.25, 3.75]) still.push(tube(0.9, 1, 1, PALETTE.sun, { at: [lane, RAMP_HEIGHT + 6.3, -(RAMP_END - 1.5)] }));
+
+    // Frames that hold the mailbags over the bridge
+    for (const mailbag of MAILBAGS) {
+      for (const side of [-1, 1]) still.push(pill(0.24, MAILBAG_PIVOT + 6, PALETTE.coral, { at: [side * 6.6, MAILBAG_PIVOT / 2 - 3, -mailbag.distance], turn: [0, 0, side * 0.06] }));
+      still.push(pill(0.24, 12.6, PALETTE.cream, { at: [0, MAILBAG_PIVOT + 0.15, -mailbag.distance], turn: [0, 0, Math.PI / 2] }), ball(0.4, PALETTE.sun, { at: [0, MAILBAG_PIVOT + 0.1, -mailbag.distance] }));
+    }
 
     // Windsocks
-    for (const [x, distance, bottom] of [[-9.2, 5, -1], [9.2, 12, -1], [-8.4, 51, -1], [7.8, 90, -1], [-7.6, 134, -1], [8.4, 240, 8]] as const) {
+    for (const [x, distance, bottom] of [[-6.8, 3, -1], [6.8, 7, -1], [-6.4, 31, -1], [6.2, 53, -1], [-6.4, 78, -1], [6.8, 147, 5]] as const) {
       still.push(pill(0.09, 5.4, PALETTE.cream, { at: [x, bottom + 2.8, -distance] }));
       const sock = this.addMesh(join([0, 1, 2, 3].map((part) => tube(0.42 - (part + 1) * 0.065, 0.42 - part * 0.065, 0.55, part % 2 ? PALETTE.cream : PALETTE.coral, {
         at: [0.35 + part * 0.54, 0, 0], turn: [0, 0, -Math.PI / 2],
@@ -350,16 +366,16 @@ export class World {
     for (const height of [-1, 3, 7]) still.push(tube(2.52 - height * 0.05, 2.62 - height * 0.05, 1.2, PALETTE.coral, { at: [17, height, -4] }, 24));
     still.push(tube(3.5, 2.7, 2.4, '#8fe0ee', { at: [17, 9.6, -4] }, 10), tube(1, 3.9, 1.3, PALETTE.coral, { at: [17, 11.5, -4] }, 10), ball(0.5, PALETTE.sun, { at: [17, 12.4, -4] }));
     still.push(tube(5, 3, 7, PALETTE.earth, { at: [17, -7, -4] }, 9), tube(5.6, 5, 1.4, PALETTE.grass, { at: [17, -3.6, -4] }, 14));
-    still.push(paint(place(new THREE.CylinderGeometry(6.4, 6.4, 7, 30, 1, false, -Math.PI / 2, Math.PI), { at: [0, -0.2, 16], turn: [-Math.PI / 2, 0, 0], scale: [1.25, 1, 1] }), PALETTE.petrol));
-    still.push(paint(place(new THREE.CylinderGeometry(5.6, 5.6, 0.2, 30, 1, false, -Math.PI / 2, Math.PI), { at: [0, -0.2, 12.45], turn: [-Math.PI / 2, 0, 0], scale: [1.25, 1, 1] }), '#17434f'));
-    still.push(tube(9.5, 6, 8, PALETTE.earth, { at: [0, -6.5, 17] }, 9));
+    still.push(paint(place(new THREE.CylinderGeometry(6.4, 6.4, 7, 30, 1, false, -Math.PI / 2, Math.PI), { at: [0, -0.2, 11.4], turn: [-Math.PI / 2, 0, 0], scale: [1.25, 1, 1] }), PALETTE.petrol));
+    still.push(paint(place(new THREE.CylinderGeometry(5.6, 5.6, 0.2, 30, 1, false, -Math.PI / 2, Math.PI), { at: [0, -0.2, 7.85], turn: [-Math.PI / 2, 0, 0], scale: [1.25, 1, 1] }), '#17434f'));
+    still.push(tube(9.5, 6, 8, PALETTE.earth, { at: [0, -6.5, 12.5] }, 9));
 
     // Little islands with windmills along the way
     for (let index = 0; index < 11; index++) {
       const side = index % 2 ? 1 : -1;
-      const x = side * (25 + random() * 24);
+      const x = side * (19 + random() * 20);
       const y = -7 + random() * 13;
-      const z = -25 - index * 21 - random() * 8;
+      const z = -14 - index * 14 - random() * 6;
       const size = 3.4 + random() * 2.6;
       still.push(tube(size, size * 0.85, 1.3, PALETTE.grass, { at: [x, y, z] }, 13), tube(size * 0.86, size * 0.2, size * 1.7, PALETTE.earth, { at: [x, y - size * 0.85 - 0.6, z] }, 8));
       for (let tree = 0; tree < 3; tree++) {
@@ -380,7 +396,7 @@ export class World {
     this.addMesh(join(still), this.painted);
 
     // Balloons, one of them waits behind the finish
-    const balloonPlaces: [number, number, number, number][] = [[0, RAMP_HEIGHT + 8, -(COURSE_END + 9), 1.7], [-30, 13, -60, 1], [36, 18, -120, 1.2], [-40, 22, -190, 1.4], [27, 10, -28, 0.8], [-24, 26, -260, 1.3]];
+    const balloonPlaces: [number, number, number, number][] = [[0, RAMP_HEIGHT + 8, -(COURSE_END + 9), 1.7], [-24, 12, -44, 1], [28, 15, -80, 1.1], [-31, 18, -125, 1.3], [22, 10, -24, 0.8], [-20, 24, -175, 1.3]];
     balloonPlaces.forEach(([x, y, z, size], index) => {
       const balloon = this.addMesh(createBalloon(index), this.painted);
       balloon.position.set(x, y, z);
@@ -398,8 +414,52 @@ export class World {
     }
   }
 
-  /** `focus` is where shadows are needed. */
-  update(courseTime: number, state: CourseState, seconds: number, time: number, focus: Vec3, pilotPositions: readonly Vec3[]): void {
+  /** Seagulls with flying caps on little rafts. They cheer in time with the music. */
+  private createAudience(): void {
+    const random = createSequence(23);
+    const rafts: THREE.BufferGeometry[] = [];
+    for (const [distance, side, height] of [[14, 1, 0], [22, -1, 0.6], [42, 1, 0.4], [42, -1, 0.4], [66, -1, 0.8], [66, 1, 0.8], [89, 1, 0.6], [89, -1, 0.6], [128, -1, 4], [128, 1, 4], [146, 1, 6.6], [146, -1, 6.6]] as const) {
+      for (const row of [0, 1]) {
+        const x = side * (9.8 + row * 1.6);
+        const y = height + row * 1.1;
+        rafts.push(paint(place(new RoundedBoxGeometry(1.7, 0.5, 8, 3, 0.2), { at: [x, y - 0.25, -distance] }), row ? PALETTE.sun : PALETTE.coral));
+        for (let seat = 0; seat < 6; seat++) {
+          this.gullPlaces.push({ x: x + (random() - 0.5) * 0.4, y, z: -distance + (seat - 2.5) * 1.28 + (random() - 0.5) * 0.4, turn: side * (Math.PI / 2) + (random() - 0.5) * 0.7, size: 0.85 + random() * 0.4, phase: Math.floor(random() * 2) });
+        }
+      }
+      for (const end of [-3.4, 3.4]) rafts.push(ball(1.1, '#ffffff', { at: [side * 10.6, height - 0.9, -distance + end], scale: [1.5, 0.7, 1.2] }), ball(0.9, '#ffffff', { at: [side * 11.8, height - 0.7, -distance + end * 0.4], scale: [1.4, 0.7, 1.3] }));
+    }
+    this.addMesh(join(rafts), this.painted);
+    this.gulls = new THREE.InstancedMesh(createGull(), this.painted, this.gullPlaces.length);
+    this.gulls.castShadow = false;
+    this.gulls.frustumCulled = false;
+    this.scene.add(this.gulls);
+  }
+
+  private updateAudience(beat: number, excitement: number): void {
+    const matrix = new THREE.Matrix4();
+    const rotation = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    this.gullPlaces.forEach((gull, index) => {
+      const hop = Math.abs(Math.sin((beat + gull.phase * 0.5) * Math.PI)) * excitement;
+      rotation.setFromAxisAngle(up, gull.turn + Math.sin(beat * Math.PI * 0.5 + index) * 0.25 * excitement);
+      const stretch = 0.9 + hop * 0.22;
+      matrix.compose(new THREE.Vector3(gull.x, gull.y + hop * 0.55, gull.z), rotation, new THREE.Vector3(gull.size / Math.sqrt(stretch), gull.size * stretch, gull.size / Math.sqrt(stretch)));
+      this.gulls.setMatrixAt(index, matrix);
+    });
+    this.gulls.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Lets the spring closest to this place jump up. */
+  releaseSpring(position: Vec3): void {
+    const nearest = this.springs.reduce((best, spring) => (getDistance(spring, position) < getDistance(best, position) ? spring : best));
+    nearest.scale.y = 4;
+  }
+
+  /** `focus` is where shadows are needed, `beat` counts the beats of the music. */
+  update(courseTime: number, state: CourseState, seconds: number, time: number, focus: Vec3, pilotPositions: readonly Vec3[], beat: number, excitement: number): void {
+    this.updateAudience(beat, excitement);
+    for (const spring of this.springs) spring.scale.y += (1 + Math.max(0, 0.25 - (beat % 1)) - spring.scale.y) * Math.min(1, seconds * 9);
     for (const { solid, object } of this.movers) {
       if (object === this.barrier) continue;
       const pose = solid.getPose(courseTime, state);
@@ -417,7 +477,7 @@ export class World {
     }
     if (this.barrier) {
       this.barrierDrop = courseTime < 0 ? 0 : Math.min(1, this.barrierDrop + seconds * 4);
-      this.barrier.position.set(0, 0.8 - this.barrierDrop * 2.4, -7);
+      this.barrier.position.set(0, 0.8 - this.barrierDrop * 2.4, -START_LINE);
       // Long before a start signal nobody has to be held back, and it would be in the picture.
       this.barrier.visible = this.barrierDrop < 1 && courseTime > -100;
     }
@@ -434,8 +494,8 @@ export class World {
         continue;
       }
       const angle = time * 0.17 + phase;
-      object.position.set(Math.cos(angle) * 46, height + Math.sin(angle * 3) * 2, -115 + Math.sin(angle) * 120);
-      object.rotation.set(0, Math.atan2(Math.sin(angle) * 46, -Math.cos(angle) * 120), 0.35, 'YXZ');
+      object.position.set(Math.cos(angle) * 34, height + Math.sin(angle * 3) * 2, -70 + Math.sin(angle) * 85);
+      object.rotation.set(0, Math.atan2(Math.sin(angle) * 34, -Math.cos(angle) * 85), 0.35, 'YXZ');
     }
     this.windsocks.forEach((sock, index) => sock.rotation.set(0, 0.5 + Math.sin(time * 1.3 + index) * 0.35, -0.12 + Math.sin(time * 2.7 + index) * 0.08));
     const occupied = new Set(pilotPositions.map((position) => findPlate(position)));
@@ -456,9 +516,53 @@ export class World {
     for (const zone of WIND_ZONES) {
       if (Math.abs(-focus.z - (zone.from + zone.to) / 2) > 45) continue;
       if (Math.random() > getGust(zone, courseTime) * seconds * 60) continue;
-      effects.addWind({ x: -zone.direction * 8.5, y: 0.3 + Math.random() * 2.4, z: -(zone.from + Math.random() * (zone.to - zone.from)) }, zone.direction);
+      effects.addWind({ x: -zone.direction * 6.6, y: 0.3 + Math.random() * 2.4, z: -(zone.from + Math.random() * (zone.to - zone.from)) }, zone.direction);
     }
   }
+}
+
+function getDistance(object: THREE.Object3D, position: Vec3): number {
+  const { x, z } = object.parent!.position;
+  return Math.hypot(x - position.x, z - position.z);
+}
+
+function createMailbag(radius: number, halfHeight: number): THREE.BufferGeometry {
+  return join([
+    ball(radius, PALETTE.cobalt, { at: [0, -halfHeight * 0.18, 0], scale: [1, 1.02, 1] }, 24),
+    tube(radius * 0.42, radius * 0.78, halfHeight * 0.9, PALETTE.cobalt, { at: [0, halfHeight * 0.62, 0] }),
+    ring(radius * 0.46, 0.09, PALETTE.sun, { at: [0, halfHeight * 0.98, 0], turn: [Math.PI / 2, 0, 0] }),
+    tube(radius * 0.6, radius * 0.36, 0.3, '#5b80ff', { at: [0, halfHeight * 1.15, 0] }),
+    // An envelope on both sides
+    ...[-1, 1].flatMap((side) => [
+      paint(place(new RoundedBoxGeometry(radius * 0.95, radius * 0.62, 0.12, 2, 0.05), { at: [0, -0.1, side * radius * 0.95] }), PALETTE.cream),
+      ball(0.11, PALETTE.coral, { at: [0, -0.08, side * (radius * 0.95 + 0.08)], scale: [1, 1, 0.5] }, 12),
+    ]),
+    pill(0.055, MAILBAG_ROPE - halfHeight, PALETTE.wood, { at: [0, MAILBAG_ROPE / 2 + halfHeight * 0.4, 0] }),
+  ]);
+}
+
+function createSpring(radius: number, halfHeight: number): THREE.BufferGeometry {
+  return join([
+    tube(radius, radius, halfHeight * 1.2, PALETTE.petrol, { at: [0, -halfHeight * 0.3, 0] }, 28),
+    tube(radius * 0.84, radius * 0.88, halfHeight * 1.7, PALETTE.sun, { at: [0, halfHeight * 0.15, 0] }, 28),
+    tube(radius * 0.5, radius * 0.5, 0.03, PALETTE.coral, { at: [0, halfHeight, 0] }, 24),
+    tube(radius * 0.24, radius * 0.24, 0.04, PALETTE.cream, { at: [0, halfHeight + 0.01, 0] }, 20),
+  ]);
+}
+
+/** Looks to -z like the pilots. */
+function createGull(): THREE.BufferGeometry {
+  return join([
+    ball(0.42, '#ffffff', { at: [0, 0.42, 0], scale: [0.92, 1, 1] }, 14),
+    ball(0.3, '#ffffff', { at: [0, 0.86, -0.06] }, 14),
+    ball(0.31, PALETTE.wood, { at: [0, 0.93, 0], scale: [1, 0.8, 1] }, 12),
+    ...[-1, 1].flatMap((side) => [
+      ball(0.11, PALETTE.steel, { at: [side * 0.4, 0.5, 0.04], scale: [0.7, 2.2, 1.6], turn: [0, 0, side * 0.5] }, 10),
+      ball(0.045, '#1c2a30', { at: [side * 0.12, 0.88, -0.32] }, 8),
+      ball(0.08, PALETTE.sun, { at: [side * 0.13, 1.1, -0.2], scale: [1, 1, 0.5] }, 8),
+    ]),
+    paint(place(new THREE.ConeGeometry(0.085, 0.26, 8), { at: [0, 0.78, -0.42], turn: [-Math.PI / 2, 0, 0] }), '#ff9a3d'),
+  ]);
 }
 
 function createSequence(seed: number): () => number {

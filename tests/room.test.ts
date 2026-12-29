@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FINISH_DISTANCE, CHECKPOINTS, RAMP_HEIGHT, getBridgeRate } from '../src/shared/course.ts';
+import { CHECKPOINTS, FINISH_DISTANCE, RAMP_END, RAMP_HEIGHT, getBridgeRate } from '../src/shared/course.ts';
 import { readClientMessage } from '../src/shared/protocol.ts';
 import type { Motion } from '../src/shared/protocol.ts';
 import { TIMES } from '../src/shared/room.ts';
@@ -23,7 +23,7 @@ for (const groupSize of [2, 3, 5, 8, 12]) {
     assert.equal(bots.length, groupSize - 1);
     const arrived = bots.filter((pilot) => pilot.finishedAfter !== null).length;
     assert.ok(arrived >= Math.ceil(bots.length * 0.8), `${arrived} of ${bots.length} arrived`);
-    assert.ok(bots.every((pilot) => pilot.finishedAfter === null || pilot.finishedAfter > 28));
+    assert.ok(bots.every((pilot) => pilot.finishedAfter === null || pilot.finishedAfter > 23));
   });
 }
 
@@ -65,8 +65,8 @@ test('jumping to the finish does not count, walking there does', () => {
 
   let distance = 0;
   stage.wait(32, () => {
-    distance += 0.4;
-    const height = distance > 228 ? RAMP_HEIGHT : 0;
+    distance += 0.25;
+    const height = distance > RAMP_END ? RAMP_HEIGHT : 0;
     stage.send(mia, { type: 'motion', motion: createMotionAt(distance, height) });
   });
   const view = stage.room.createView();

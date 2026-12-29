@@ -12,12 +12,13 @@ This is a prototype with one level, "Morgenflug".
 | Gepäckband | Conveyor belts pull to the side, suitcases push |
 | Wolkenkissen | Every cushion only carries for a moment and comes back later |
 | Kurbelbrücke | Standing on the plates winds out the bridge. A third of the group makes it fastest, one pilot is enough |
+| Postsäcke | Heavy mailbags swing across the bridge |
 | Windgasse | Narrow beams with gusts from the side |
 | Reifenhang | Tyres roll down the slope |
 
-Whoever falls comes back at the last checkpoint with a parachute.
+Yellow springs throw pilots over the first belt and onto the slope. All obstacles speed up during the first two minutes. Whoever falls comes back at the last checkpoint with a parachute.
 
-**Staffel:** the group makes it if 60 % arrive in time. **Wettflug:** points by order of arrival. Once enough have arrived, the others have 45 seconds left. The host can fill free places with bots.
+**Staffel:** the group makes it if 60 % arrive in time. **Wettflug:** points by order of arrival. Once enough have arrived, the others have 40 seconds left. The host can fill free places with bots.
 
 ## Controls
 
@@ -25,10 +26,11 @@ Whoever falls comes back at the last checkpoint with a parachute.
 |---|---|---|---|
 | Run | WASD or arrows | left stick | left stick |
 | Jump, hold in the air to glide | Space | Sprung | A |
-| Dive | Shift or E | Hecht | X or B |
+| Shove | E, F or mouse click | Schubs | B or right trigger |
+| Dive | Shift | Hecht | X |
 | Look around | mouse | swipe | right stick |
 
-Landing on somebody's helmet throws you up, higher than any jump.
+Pilots are slow and heavy on purpose. They wobble, bump into each other and need a moment to turn. A shove makes others stagger, a dive into somebody knocks her over, and landing on a helmet throws you up.
 
 ## Start
 
@@ -54,6 +56,7 @@ With the environment variables of the hub, the server follows the Game Contract 
 |---|---|
 | Types and tests | `npm test` |
 | Look at any place of the level | `npx vite`, open `/tools/preview.html`, call `show(...)` in the console |
+| Render the music to samples | `npx vite`, open `/tools/listen.html`, call `await render('run', -7, 31)` |
 | Let bots fly without a browser | `node tools/probe.ts 6` |
 | Play through a running server | `node tools/autopilot.ts http://localhost:8081/play/1 http://localhost:8081/play/2` |
 

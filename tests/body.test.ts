@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { RUN_SPEED, STEP, createBody, stepBody } from '../src/shared/body.ts';
-import type { Body, Controls } from '../src/shared/body.ts';
-import { CUSHIONS, WIND_ZONES, createCourseState, getGust } from '../src/shared/course.ts';
+import type { Body, Controls, Neighbor } from '../src/shared/body.ts';
+import { CUSHIONS, SPRINGS, START_LINE, WIND_ZONES, createCourseState, getGust, getObstacleTime } from '../src/shared/course.ts';
 
-const IDLE: Controls = { moveX: 0, moveZ: 0, jump: false, dive: false };
+const IDLE: Controls = { moveX: 0, moveZ: 0, jump: false, dive: false, shove: false };
 
 function placeBody(x: number, y: number, distance: number): Body {
   const body = createBody(0);
@@ -31,16 +31,16 @@ test('a pilot stands still on the runway', () => {
 });
 
 test('the barrier holds everybody back until the start signal', () => {
-  const body = placeBody(0, 0, 4);
+  const body = placeBody(0, 0, 1.5);
   simulate(body, { moveZ: -1 }, 2, -4);
-  assert.ok(-body.position.z < 7);
-  simulate(body, { moveZ: -1 }, 1, 0);
-  assert.ok(-body.position.z > 10);
+  assert.ok(-body.position.z < START_LINE);
+  simulate(body, { moveZ: -1 }, 1.2, 0);
+  assert.ok(-body.position.z > START_LINE + 3);
 });
 
 test('gliding carries further than a plain jump', () => {
   const jumpAndMeasure = (holdSeconds: number): number => {
-    const body = placeBody(6.4, 0, 48);
+    const body = placeBody(1.5, 0, 30);
     simulate(body, {}, 0.2);
     const start = -body.position.z;
     const state = createCourseState();
@@ -50,21 +50,21 @@ test('gliding carries further than a plain jump', () => {
     }
     return -body.position.z - start;
   };
-  assert.ok(jumpAndMeasure(3) > jumpAndMeasure(0.1) + 2);
+  assert.ok(jumpAndMeasure(3) > jumpAndMeasure(0.1) + 1.5);
 });
 
 test('a propeller throws whoever stands in its way', () => {
   // Starts half a second after the blade has passed, otherwise she would stand inside it.
-  const body = placeBody(-2.1 + 3, 0, 21.5);
-  assert.ok(simulate(body, {}, 4, 0.5).includes('hit'));
+  const body = placeBody(-1.5 + 2.6, 0, 12.6);
+  assert.ok(simulate(body, {}, 5, 0.7).includes('hit'));
 });
 
 test('a belt carries sideways until the pilot drops off and comes back at the checkpoint', () => {
-  const body = placeBody(3, 0.2, 60);
+  const body = placeBody(2, 0.2, 37.8);
   body.checkpointIndex = 1;
-  const events = simulate(body, {}, 6);
+  const events = simulate(body, {}, 7);
   assert.ok(events.includes('fall'));
-  assert.ok(Math.abs(-body.position.z - 51) < 4);
+  assert.ok(Math.abs(-body.position.z - 31) < 3);
 });
 
 test('a cushion gives way after a while and comes back', () => {
@@ -83,13 +83,13 @@ test('leaning against the wind keeps a pilot on the beam', () => {
   const zone = WIND_ZONES[0]!;
   let gustAt = 0;
   while (getGust(zone, gustAt) < 0.1) gustAt += 0.05;
-  const careless = placeBody(0, 0.1, 167);
+  const careless = placeBody(0, 0.1, 100);
   careless.checkpointIndex = 3;
-  assert.ok(simulate(careless, {}, 2.5, gustAt).includes('fall'));
-  const careful = placeBody(0, 0.1, 167);
+  assert.ok(simulate(careless, {}, 3.2, gustAt).includes('fall'));
+  const careful = placeBody(0, 0.1, 100);
   const state = createCourseState();
   for (let step = 0; step < 150; step++) {
-    stepBody(careful, { ...IDLE, moveX: Math.max(-1, Math.min(1, -careful.position.x * 3 - 0.3 * getGust(zone, gustAt + step * STEP))) }, gustAt + step * STEP, state, []);
+    stepBody(careful, { ...IDLE, moveX: Math.max(-1, Math.min(1, -careful.position.x * 3 - 0.5 * getGust(zone, gustAt + step * STEP))) }, gustAt + step * STEP, state, []);
   }
   assert.ok(careful.isGrounded);
 });
@@ -99,14 +99,107 @@ test('jumping onto a helmet throws a pilot up', () => {
   const state = createCourseState();
   let highest = 0;
   for (let step = 0; step < 90; step++) {
-    stepBody(body, { ...IDLE, jump: true }, -5, state, [{ position: { x: 0.1, y: 0, z: 0 } }]);
+    stepBody(body, { ...IDLE, jump: true }, -5, state, [{ position: { x: 0.1, y: 0, z: 0 }, velocity: { x: 0, y: 0, z: 0 }, facing: 0, action: 'move' }]);
     highest = Math.max(highest, body.position.y);
   }
-  assert.ok(highest > 3.5);
+  assert.ok(highest > 2.8);
 });
 
 test('nobody gets faster than running by steering diagonally', () => {
   const body = placeBody(0, 0, 0);
   simulate(body, { moveX: 1, moveZ: -1 }, 0.5, -9);
   assert.ok(Math.hypot(body.velocity.x, body.velocity.z) < RUN_SPEED + 0.01);
+});
+
+/** Somebody right behind the pilot, looking to the finish. */
+function createShover(body: Body, behind: number, facing = 0): Neighbor {
+  return { position: { x: body.position.x, y: body.position.y, z: body.position.z + behind }, velocity: { x: 0, y: 0, z: 0 }, facing, action: 'shove' };
+}
+
+test('a shove sends whoever stands in front of the arms forward, and she cannot steer for a moment', () => {
+  const body = placeBody(0, 0, 0);
+  simulate(body, {}, 0.3, -5);
+  const start = -body.position.z;
+  const state = createCourseState();
+  stepBody(body, IDLE, -5, state, [createShover(body, 1.2)]);
+  assert.ok(body.events.includes('shoved'));
+  assert.equal(body.action, 'stagger');
+  simulate(body, { moveZ: 1 }, 0.5, -5, state);
+  assert.ok(-body.position.z - start > 1.5);
+  simulate(body, {}, 1, -5, state);
+  assert.equal(body.action, 'move');
+});
+
+test('a shove misses pilots behind the arms, too far away or just shoved', () => {
+  const state = createCourseState();
+  const isShoved = (behind: number, facing: number): boolean => {
+    const body = placeBody(0, 0, 0);
+    simulate(body, {}, 0.3, -5);
+    stepBody(body, IDLE, -5, state, [createShover(body, behind, facing)]);
+    return body.events.includes('shoved');
+  };
+  assert.ok(isShoved(1.2, 0));
+  assert.ok(!isShoved(1.2, Math.PI));
+  assert.ok(!isShoved(2.2, 0));
+
+  const body = placeBody(0, 0, 0);
+  simulate(body, {}, 0.3, -5);
+  let shoves = 0;
+  for (let step = 0; step < 60; step++) {
+    stepBody(body, IDLE, -5, state, [createShover(body, 1.2)]);
+    if (body.events.includes('shoved')) shoves++;
+  }
+  assert.equal(shoves, 1);
+});
+
+test('holding the button shoves once, and the arms need a pause', () => {
+  const body = placeBody(0, 0, 0);
+  assert.equal(simulate(body, { shove: true }, 3, -5).filter((event) => event === 'shove').length, 1);
+  const quick = placeBody(0, 0, 0);
+  const state = createCourseState();
+  let shoves = 0;
+  for (let step = 0; step < 120; step++) {
+    stepBody(quick, { ...IDLE, shove: step % 10 < 5 }, -5, state, []);
+    if (quick.events.includes('shove')) shoves++;
+  }
+  assert.ok(shoves <= 2);
+});
+
+test('pilots are heavy: they need a moment to get going and to turn around', () => {
+  const body = placeBody(0, 0, 0);
+  simulate(body, {}, 0.3, -5);
+  simulate(body, { moveZ: -1 }, 0.1, -5);
+  assert.ok(-body.velocity.z < RUN_SPEED * 0.5);
+  simulate(body, { moveZ: -1 }, 0.4, -5);
+  assert.ok(-body.velocity.z > RUN_SPEED * 0.95);
+  simulate(body, { moveZ: 1 }, 0.1, -5);
+  assert.ok(body.velocity.z < 0);
+});
+
+test('nobody can leave the platform on the parachute', () => {
+  const body = placeBody(0, -20, 60);
+  body.checkpointIndex = 2;
+  const events = simulate(body, { moveZ: -1 }, 1.3);
+  assert.ok(events.includes('respawn'));
+  assert.ok(!events.slice(events.indexOf('respawn') + 1).includes('fall'));
+  assert.ok(body.isGrounded);
+});
+
+test('a spring throws a pilot over the first belt', () => {
+  const spring = SPRINGS[0]!;
+  const body = placeBody(spring.x, 1, spring.distance);
+  body.checkpointIndex = 1;
+  assert.ok(simulate(body, {}, 0.5).includes('spring'));
+  while (!body.isGrounded) simulate(body, { moveZ: -1 }, 0.05, 0.5);
+  // The first belt ends at 39.6.
+  assert.ok(-body.position.z > 39.2, `landed at ${-body.position.z}`);
+});
+
+test('obstacles speed up without a jump', () => {
+  let previous = getObstacleTime(-1);
+  for (let time = -0.95; time < 180; time += 0.05) {
+    const current = getObstacleTime(time);
+    assert.ok(current - previous >= 0.0499 && current - previous < 0.0751);
+    previous = current;
+  }
 });

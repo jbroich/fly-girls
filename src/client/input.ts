@@ -1,19 +1,20 @@
 import type { Controls } from '../shared/body.ts';
 import { clamp } from '../shared/math.ts';
 
-const KEYS: Record<string, 'left' | 'right' | 'forward' | 'back' | 'jump' | 'dive'> = {
+const KEYS: Record<string, 'left' | 'right' | 'forward' | 'back' | 'jump' | 'dive' | 'shove'> = {
   KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'forward', ArrowUp: 'forward',
-  KeyS: 'back', ArrowDown: 'back', Space: 'jump', ShiftLeft: 'dive', ShiftRight: 'dive', KeyE: 'dive',
+  KeyS: 'back', ArrowDown: 'back', Space: 'jump', ShiftLeft: 'dive', ShiftRight: 'dive', KeyE: 'shove', KeyF: 'shove',
 };
 const STICK_RADIUS = 52;
 
 /** Keyboard, mouse, touch and gamepad become the same controls. */
 export class Input {
   yaw = 0;
-  pitch = 0.4;
+  pitch = 0.36;
   readonly isTouch = matchMedia('(pointer: coarse)').matches;
   private readonly held = new Set<string>();
   private readonly touchButtons = new Set<string>();
+  private isMouseShoving = false;
   private stick = { x: 0, y: 0 };
   private stickPointer: number | null = null;
   private lookPointer: number | null = null;
@@ -36,6 +37,7 @@ export class Input {
     for (const name of ['pointerup', 'pointercancel'] as const) {
       addEventListener(name, (event) => {
         if (event.pointerId === this.lookPointer) this.lookPointer = null;
+        this.isMouseShoving = false;
       });
     }
     this.connectTouch();
@@ -54,12 +56,15 @@ export class Input {
   private release(): void {
     this.held.clear();
     this.touchButtons.clear();
+    this.isMouseShoving = false;
     this.stick = { x: 0, y: 0 };
   }
 
   private startLooking(event: PointerEvent): void {
     if (!this.isActive) return;
     if (event.pointerType === 'mouse') {
+      // The first click only catches the mouse, from then on a click shoves.
+      if (document.pointerLockElement) this.isMouseShoving = true;
       // Refused in some frames, dragging works there as well.
       const request = this.stage.requestPointerLock?.() as Promise<void> | undefined;
       request?.catch?.(() => {});
@@ -108,7 +113,7 @@ export class Input {
         knob.style.transform = '';
       });
     }
-    for (const action of ['jump', 'dive']) {
+    for (const action of ['jump', 'dive', 'shove']) {
       const button = document.querySelector<HTMLElement>(`#${action}`)!;
       button.addEventListener('pointerdown', (event) => {
         event.preventDefault();
@@ -130,13 +135,15 @@ export class Input {
     let forward = -this.stick.y + (this.isHeld('forward') ? 1 : 0) - (this.isHeld('back') ? 1 : 0);
     let jump = this.isHeld('jump');
     let dive = this.isHeld('dive');
+    let shove = this.isHeld('shove') || this.isMouseShoving;
     const pad = navigator.getGamepads?.().find((candidate) => candidate?.connected);
     if (pad) {
       const readAxis = (index: number): number => (Math.abs(pad.axes[index] ?? 0) > 0.16 ? pad.axes[index]! : 0);
       right += readAxis(0);
       forward -= readAxis(1);
       jump ||= pad.buttons[0]?.pressed ?? false;
-      dive ||= (pad.buttons[2]?.pressed || pad.buttons[1]?.pressed) ?? false;
+      dive ||= pad.buttons[2]?.pressed ?? false;
+      shove ||= (pad.buttons[1]?.pressed || pad.buttons[7]?.pressed) ?? false;
       const turn = readAxis(2);
       if (turn || readAxis(3)) this.secondsSinceLook = 0;
       this.yaw -= turn * 2.6 * seconds;
@@ -151,7 +158,7 @@ export class Input {
     return {
       moveX: right * Math.cos(this.yaw) - forward * Math.sin(this.yaw),
       moveZ: -right * Math.sin(this.yaw) - forward * Math.cos(this.yaw),
-      jump, dive,
+      jump, dive, shove,
     };
   }
 }
