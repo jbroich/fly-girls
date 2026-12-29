@@ -1,0 +1,119 @@
+import * as THREE from 'three';
+import { JACKETS, PALETTE } from './palette.ts';
+
+interface Particle {
+  position: THREE.Vector3;
+  velocity: THREE.Vector3;
+  age: number;
+  life: number;
+  size: number;
+  gravity: number;
+  drag: number;
+  spin: number;
+}
+
+const CAPACITY = 500;
+
+/** Dust, stars, confetti and streaks of wind, all in two draw calls. */
+export class Effects {
+  private readonly puffs = createPool(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshLambertMaterial({ emissive: '#554433', transparent: true, opacity: 0.9 }));
+  private readonly flakes = createPool(new THREE.BoxGeometry(1, 0.12, 0.6), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+
+  constructor(scene: THREE.Scene) {
+    scene.add(this.puffs.mesh, this.flakes.mesh);
+  }
+
+  addDust(position: THREE.Vector3Like, count: number, force = 1): void {
+    for (let index = 0; index < count; index++) {
+      const angle = Math.random() * Math.PI * 2;
+      this.puffs.add('#fff6e6', {
+        position: new THREE.Vector3(position.x, position.y + 0.1, position.z),
+        velocity: new THREE.Vector3(Math.cos(angle) * 2 * force, 0.6 + Math.random() * force, Math.sin(angle) * 2 * force),
+        age: 0, life: 0.35 + Math.random() * 0.25, size: 0.09 + Math.random() * 0.1 * force, gravity: -1, drag: 4, spin: 0,
+      });
+    }
+  }
+
+  addImpact(position: THREE.Vector3Like): void {
+    for (let index = 0; index < 14; index++) {
+      const angle = (index / 14) * Math.PI * 2;
+      this.flakes.add(index % 2 ? PALETTE.sun : PALETTE.cream, {
+        position: new THREE.Vector3(position.x, position.y + 0.9, position.z),
+        velocity: new THREE.Vector3(Math.cos(angle) * 7, 2 + Math.random() * 4, Math.sin(angle) * 7),
+        age: 0, life: 0.45, size: 0.2, gravity: 8, drag: 3, spin: 14,
+      });
+    }
+  }
+
+  addConfetti(position: THREE.Vector3Like, count = 70): void {
+    for (let index = 0; index < count; index++) {
+      this.flakes.add(JACKETS[index % 8]!, {
+        position: new THREE.Vector3(position.x + (Math.random() - 0.5) * 3, position.y + 1, position.z + (Math.random() - 0.5) * 2),
+        velocity: new THREE.Vector3((Math.random() - 0.5) * 7, 7 + Math.random() * 7, (Math.random() - 0.5) * 7),
+        age: 0, life: 2 + Math.random() * 1.2, size: 0.13 + Math.random() * 0.1, gravity: 9, drag: 1.6, spin: 9,
+      });
+    }
+  }
+
+  addWind(position: THREE.Vector3Like, direction: number): void {
+    this.puffs.add('#ffffff', {
+      position: new THREE.Vector3(position.x, position.y, position.z),
+      velocity: new THREE.Vector3(direction * (15 + Math.random() * 6), 0, 0),
+      age: 0, life: 0.75, size: 0.07 + Math.random() * 0.05, gravity: 0, drag: 0, spin: -1,
+    });
+  }
+
+  update(seconds: number): void {
+    this.puffs.update(seconds);
+    this.flakes.update(seconds);
+  }
+}
+
+function createPool(geometry: THREE.BufferGeometry, material: THREE.Material) {
+  const mesh = new THREE.InstancedMesh(geometry, material, CAPACITY);
+  mesh.frustumCulled = false;
+  mesh.count = 0;
+  const particles: Particle[] = [];
+  const colors: THREE.Color[] = [];
+  const matrix = new THREE.Matrix4();
+  const rotation = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  const scale = new THREE.Vector3();
+  mesh.setColorAt(0, new THREE.Color('#ffffff'));
+  return {
+    mesh,
+    add(color: string, particle: Particle): void {
+      if (particles.length >= CAPACITY) return;
+      particles.push(particle);
+      colors.push(new THREE.Color(color));
+    },
+    update(seconds: number): void {
+      for (let index = particles.length - 1; index >= 0; index--) {
+        const particle = particles[index]!;
+        particle.age += seconds;
+        if (particle.age > particle.life) {
+          particles.splice(index, 1);
+          colors.splice(index, 1);
+          continue;
+        }
+        particle.velocity.multiplyScalar(Math.exp(-particle.drag * seconds));
+        particle.velocity.y -= particle.gravity * seconds;
+        particle.position.addScaledVector(particle.velocity, seconds);
+      }
+      particles.forEach((particle, index) => {
+        const share = particle.age / particle.life;
+        const size = particle.size * Math.sin(Math.PI * Math.min(1, 0.25 + share * 0.75));
+        euler.set(particle.age * particle.spin, particle.age * particle.spin * 0.7, 0);
+        // A negative spin marks streaks, which are long instead of turning.
+        if (particle.spin < 0) scale.set(size * 9, size * 0.5, size * 0.5);
+        else scale.setScalar(size);
+        rotation.setFromEuler(particle.spin < 0 ? euler.set(0, 0, 0) : euler);
+        mesh.setMatrixAt(index, matrix.compose(particle.position, rotation, scale));
+        mesh.setColorAt(index, colors[index]!);
+      });
+      mesh.count = particles.length;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.instanceColor!.needsUpdate = true;
+    },
+  };
+}

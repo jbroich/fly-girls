@@ -1,0 +1,13 @@
+{
+  "contractVersion": "1",
+  "id": "fly-girls",
+  "name": "Fly Girls",
+  "version": "0.1.0",
+  "image": "ghcr.io/developer/fly-girls:0.1.0",
+  "minPlayers": 2,
+  "maxPlayers": 12,
+  "port": 8080,
+  "healthEndpoint": "/health",
+  "resources": { "cpu": "500m", "memory": "256Mi" },
+  "maxSessionDurationMinutes": 90
+}

@@ -1,0 +1,29 @@
+{
+  "name": "fly-girls",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Fly Girls: a party obstacle run above the clouds for 2 to 12 pilots",
+  "scripts": {
+    "build": "vite build && vite build --config vite.server.ts",
+    "build:solo": "vite build --mode solo --outDir dist-solo",
+    "start": "node dist-server/server.mjs",
+    "test": "tsc --noEmit && node --test \"tests/**/*.test.ts\""
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "three": "^0.188.0",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@fontsource-variable/figtree": "^6.0.0",
+    "@fontsource-variable/unbounded": "^6.0.1",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "@types/ws": "^8.18.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
