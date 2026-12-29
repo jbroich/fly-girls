@@ -1,0 +1,83 @@
+# Checks the game against the contract of the GameHub and publishes the image that manifest.json names.
+name: Image
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  # The mock hub starts the image with the restrictions of the hub, two automatic pilots play a session in it.
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: docker build --tag fly-girls .
+      - run: >
+          docker run --detach --name check --user root
+          --volume /var/run/docker.sock:/var/run/docker.sock
+          --volume ./manifest.json:/manifest.json:ro
+          --publish 8080:8080 --publish 8081:8081
+          ghcr.io/jbroich/gamehub-mock-hub:1 check --image fly-girls --strict
+      - run: |
+          curl --silent --output /dev/null --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8081
+          curl --silent --output /dev/null --fail --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8080/health
+      # A run ends after at most three minutes, also if somebody does not arrive.
+      - run: timeout 240 node tools/autopilot.ts http://localhost:8081/play/1 http://localhost:8081/play/2
+        env:
+          HOSTS: "1"
+      - if: always()
+        run: |
+          curl --silent --output /dev/null --request POST http://localhost:8081/finish || true
+          exit_code=$(docker wait check)
+          docker logs check
+          exit "$exit_code"
+
+  publish:
+    if: github.event_name == 'push'
+    needs: [test, contract]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    # One after the other, so that the newest one is the last.
+    concurrency: publish
+    steps:
+      - uses: actions/checkout@v7
+      - run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ github.token }}
+      # The tag of the commit keeps every image, for the case that one has to be withdrawn.
+      - name: Publish the image under the tag of the manifest
+        run: |
+          newest=$(git ls-remote origin "$GITHUB_REF" | cut -f1)
+          if [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "There is a newer commit, its run publishes the image."
+            exit 0
+          fi
+          image=$(jq --raw-output .image manifest.json)
+          docker buildx create --use
+          docker buildx build . --platform linux/amd64,linux/arm64 \
+            --tag "$image" --tag "${image%:*}:commit-${GITHUB_SHA::12}" --push

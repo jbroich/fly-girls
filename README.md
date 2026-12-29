@@ -48,7 +48,15 @@ Everybody who opens http://localhost:8080, or the address of this computer in th
 
 ## With the GameHub
 
-With the environment variables of the hub, the server follows the Game Contract v1: one container per group. Put your registry into `image` in `manifest.json` before submitting it.
+With the environment variables of the hub, the server follows the Game Contract v1: one container per group.
+
+To bring out a new version:
+
+1. Raise `version` and the tag of `image` in `manifest.json`, and `version` in `package.json`.
+2. Push to `main`. The workflow runs the tests, plays a session in the finished image against the mock hub and publishes the image for both platforms.
+3. Submit `manifest.json` in the hub under "My games". An admin approves it.
+
+The package has to be public, because the hub pulls images without credentials.
 
 ## Development
 
