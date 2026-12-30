@@ -1,80 +1,39 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ACTIONS } from '../src/shared/body.ts';
-import { FINISH_DISTANCE, MORNING_LEVEL, RAMP_END, RAMP_HEIGHT } from '../src/shared/levels/morning.ts';
+import { FINISH_DISTANCE, MORNING_LEVEL, getCourseHeight } from '../src/shared/levels/morning.ts';
 import { MAX_PILOTS, readClientMessage } from '../src/shared/protocol.ts';
 import type { Motion } from '../src/shared/protocol.ts';
-import { getFeathers } from '../src/shared/ranking.ts';
+import { applyChange } from '../src/shared/change.ts';
 import { TIMES } from '../src/shared/room.ts';
 import { createStage } from './support.ts';
 
 const at = (x: number, y: number, z: number, action = 'move'): Motion => [x, y, z, 0, 0, 0, 0, ACTIONS.findIndex((name) => name === action), 1];
 
-for (const crowd of [2, 5, 12, 24]) {
+for (const crowd of [2, 5, 12, 60]) {
   test(`the race can be finished with ${crowd} pilots`, () => {
     // One person who only watches, the others are bots.
     const stage = createStage({ plan: 'morning', crowd }, { seed: crowd });
     stage.send(stage.addPerson('Mia', true), { type: 'start' });
-    stage.wait(TIMES.countdownSeconds + MORNING_LEVEL.seconds + 1);
-    const view = stage.room.createView();
-    assert.equal(view.phase, 'results');
-    const bots = view.pilots.filter((pilot) => pilot.isBot);
+    stage.wait(TIMES.countdownSeconds + 1);
+    for (let second = 0; second < MORNING_LEVEL.seconds && stage.room.getPhase() !== 'results'; second++) stage.wait(1);
+    const { phase, pilots, quota } = stage.room.createView();
+    assert.equal(phase, 'results');
+    const bots = pilots.filter((pilot) => pilot.isBot);
     assert.equal(bots.length, crowd - 1);
-    const arrived = bots.filter((pilot) => pilot.finishedAfter !== null).length;
-    assert.ok(arrived >= Math.ceil(bots.length * 0.6), `${arrived} of ${bots.length} arrived`);
-    assert.ok(bots.every((pilot) => pilot.finishedAfter === null || pilot.finishedAfter > 23));
+    const arrived = bots.filter((pilot) => pilot.finishedAfter !== null);
+    assert.ok(arrived.length >= Math.min(bots.length, quota), `${arrived.length} of ${bots.length} arrived`);
+    assert.ok(arrived.every((pilot) => pilot.finishedAfter! > 40));
+    assert.deepEqual(new Set(arrived.map((pilot) => pilot.rank)).size, arrived.length, 'everybody who arrives has her own place');
   });
 }
-
-test('a flight day has three rounds that follow by themselves, and one champion at the end', () => {
-  const stage = createStage({ plan: 'day', crowd: 16 }, { seed: 3 });
-  const mia = stage.addPerson('Mia', true);
-  stage.send(mia, { type: 'start' });
-  const levels: string[] = [];
-  let gained = 0;
-  for (let round = 0; round < 3; round++) {
-    stage.wait(TIMES.countdownSeconds + 1);
-    const during = stage.room.createView();
-    levels.push(during.level);
-    // The best so far have a second try in the final.
-    const spares = during.pilots.filter((pilot) => pilot.spares > 0);
-    assert.equal(spares.length, round === 2 ? 2 : 0);
-    if (round === 2) {
-      const most = Math.max(...during.pilots.map((pilot) => pilot.feathers));
-      assert.ok(spares.some((pilot) => pilot.feathers === most));
-    }
-    for (let second = 0; second < 170 && stage.room.getPhase() !== 'results'; second++) stage.wait(1);
-    const view = stage.room.createView();
-    assert.equal(view.isDayOver, round === 2);
-    assert.equal(view.nextAt === null, round === 2);
-    gained += view.pilots.find((pilot) => pilot.id === mia)!.gained;
-    const best = view.pilots.find((pilot) => pilot.rank === 1)!;
-    assert.equal(best.gained, getFeathers(1, round === 2));
-    if (round < 2) stage.wait(TIMES.breakSeconds);
-  }
-  assert.deepEqual(levels, ['morning', 'evening', 'storm']);
-  const view = stage.room.createView();
-  assert.equal(view.runCount, 3);
-  const champions = view.pilots.filter((pilot) => pilot.isChampion);
-  assert.equal(champions.length, 1);
-  assert.equal(champions[0]!.feathers, Math.max(...view.pilots.map((pilot) => pilot.feathers)));
-  assert.equal(view.pilots.find((pilot) => pilot.id === mia)!.feathers, gained);
-
-  // The next day starts from zero, but the evening goes on.
-  stage.send(mia, { type: 'start' });
-  const next = stage.room.createView();
-  assert.equal(next.level, 'morning');
-  assert.ok(next.pilots.every((pilot) => pilot.feathers === 0));
-  assert.equal(next.pilots.find((pilot) => pilot.id === mia)!.points, gained);
-  assert.ok(next.pilots.some((pilot) => pilot.isChampion));
-});
 
 test('during a flight day, settings stay and nobody has to wait for the host', () => {
   const stage = createStage({ plan: 'day', crowd: 4 }, { seed: 2 });
   const mia = stage.addPerson('Mia', true);
   stage.send(mia, { type: 'start' });
   while (stage.room.getPhase() !== 'results') stage.wait(1);
-  stage.send(mia, { type: 'settings', settings: { plan: 'storm', crowd: 24 } });
+  stage.send(mia, { type: 'settings', settings: { plan: 'storm', crowd: 50 } });
   assert.equal(stage.room.createView().settings.plan, 'day');
   assert.equal(stage.room.createView().pilots.length, 4);
   stage.room.disconnectPilot(mia);
@@ -115,22 +74,45 @@ test('jumping to the finish does not count, walking there does', () => {
   const getMia = () => stage.room.createView().pilots.find((pilot) => pilot.id === mia)!;
   stage.send(mia, { type: 'start' });
   stage.wait(TIMES.countdownSeconds + 0.1);
-  stage.send(mia, { type: 'motion', motion: at(0, RAMP_HEIGHT, -FINISH_DISTANCE - 1) });
+  stage.send(mia, { type: 'motion', motion: at(0, getCourseHeight(FINISH_DISTANCE), -FINISH_DISTANCE - 1) });
   assert.equal(getMia().finishedAfter, null);
 
   let distance = 0;
-  stage.wait(32, () => {
+  stage.wait(44, () => {
     distance += 0.25;
-    stage.send(mia, { type: 'motion', motion: at(0, distance > RAMP_END ? RAMP_HEIGHT : 0, -distance) });
+    stage.send(mia, { type: 'motion', motion: at(0, getCourseHeight(distance), -distance) });
   });
   assert.equal(getMia().checkpointIndex, MORNING_LEVEL.checkpoints.length - 1);
-  assert.ok(getMia().finishedAfter! > 25);
+  assert.ok(getMia().finishedAfter! > 35);
+  assert.equal(getMia().rank, 1);
   stage.room.disconnectPilot(jonas);
   stage.wait(26);
   assert.equal(stage.room.getPhase(), 'results');
-  assert.equal(getMia().rank, 1);
-  assert.equal(getMia().points, getFeathers(1, false));
-  assert.equal(stage.room.createView().pilots.find((pilot) => pilot.id === jonas)!.gained, 0, 'whoever is not there gets nothing');
+  const jonasView = stage.room.createView().pilots.find((pilot) => pilot.id === jonas)!;
+  assert.equal(getMia().points, 1, 'one point for everybody she has left behind');
+  assert.equal(jonasView.points, 0);
+});
+
+test('whoever has arrived does not move anymore, but sees how the others get along', () => {
+  const stage = createStage({ plan: 'morning', crowd: 6 }, { seed: 4 });
+  const mia = stage.addPerson('Mia', true);
+  stage.send(mia, { type: 'start' });
+  stage.wait(TIMES.countdownSeconds + 0.1);
+  let distance = 0;
+  const getMia = () => stage.room.createView().pilots.find((pilot) => pilot.id === mia)!;
+  while (getMia().finishedAfter === null) {
+    distance += 0.6;
+    stage.send(mia, { type: 'motion', motion: at(0, getCourseHeight(distance), -distance) });
+    stage.wait(0.05);
+  }
+  const { finishedAfter, rank } = getMia();
+  stage.messages.length = 0;
+  stage.wait(2, () => stage.send(mia, { type: 'motion', motion: at(0, 0, 0) }));
+  assert.equal(stage.room.getPhase(), 'running');
+  assert.deepEqual([getMia().finishedAfter, getMia().rank], [finishedAfter, rank]);
+  const motions = stage.messages.flatMap(({ message }) => (message.type === 'motions' ? [message.motions] : []));
+  assert.ok(motions.length > 30);
+  assert.ok(motions.every((moved) => moved.length === 5 && moved.every(([id]) => id !== mia)));
 });
 
 test('once only bots are missing, nobody waits for long', () => {
@@ -142,19 +124,71 @@ test('once only bots are missing, nobody waits for long', () => {
   for (let step = 0; step < 4000 && stage.room.getPhase() !== 'results'; step++) {
     stage.wait(0.05);
     if (stage.room.getPhase() !== 'running') continue;
-    distance = Math.min(FINISH_DISTANCE + 2, distance + 0.45);
-    stage.send(mia, { type: 'motion', motion: at(0, distance > RAMP_END ? RAMP_HEIGHT : 0, -distance) });
+    // She takes her time, until half of all places are gone.
+    distance = Math.min(FINISH_DISTANCE + 2, distance + 0.16);
+    stage.send(mia, { type: 'motion', motion: at(0, getCourseHeight(distance), -distance) });
     if (arrivedAt === 0 && distance > FINISH_DISTANCE + 1) arrivedAt = stage.room.getCourseTime();
   }
-  assert.ok(stage.room.getCourseTime() - arrivedAt < 10);
+  assert.equal(stage.room.getPhase(), 'results');
+  assert.ok(arrivedAt === 0 || stage.room.getCourseTime() - arrivedAt < 21);
+});
+
+test('whoever comes during a flight day watches until the next one', () => {
+  const stage = createStage({ plan: 'day', crowd: 5 }, { seed: 6 });
+  const mia = stage.addPerson('Mia', true);
+  stage.send(mia, { type: 'start' });
+  stage.wait(TIMES.countdownSeconds + 2);
+  const lena = stage.addPerson('Lena');
+  const getLena = () => stage.room.createView().pilots.find((pilot) => pilot.id === lena)!;
+  assert.equal(getLena().isIn, false);
+  stage.send(lena, { type: 'motion', motion: at(0, 0, -FINISH_DISTANCE - 1) });
+  stage.wait(1);
+  assert.equal(getLena().finishedAfter, null);
+  assert.equal(stage.room.createView().groupSize, 5);
+});
+
+test('once no person is left, the host can start a new flight day right away, but not before', () => {
+  const stage = createStage({ plan: 'day', crowd: 12 }, { seed: 7 });
+  const mia = stage.addPerson('Mia', true);
+  stage.send(mia, { type: 'start' });
+  stage.wait(TIMES.countdownSeconds + 2);
+  stage.send(mia, { type: 'start' });
+  assert.equal(stage.room.getPhase(), 'running', 'she is still flying');
+  // She stands still in the race and is out afterwards.
+  while (stage.room.getPhase() === 'running') stage.wait(1);
+  const after = stage.room.createView();
+  assert.equal(after.isDayOver, false);
+  assert.equal(after.pilots.find((pilot) => pilot.id === mia)!.isIn, false);
+  stage.wait(TIMES.breakSeconds + TIMES.countdownSeconds + 2);
+  assert.equal(stage.room.createView().round, 1);
+  stage.send(mia, { type: 'start' });
+  const next = stage.room.createView();
+  assert.deepEqual([next.phase, next.round, next.level, next.groupSize], ['countdown', 0, 'morning', 12]);
+  assert.ok(next.pilots.every((pilot) => pilot.isIn));
+});
+
+test('the differences lead to the same room that the server has', () => {
+  const stage = createStage({ plan: 'day', crowd: 16 }, { seed: 9 });
+  const mia = stage.addPerson('Mia', true);
+  stage.addPerson('Jonas');
+  stage.send(mia, { type: 'start' });
+  while (stage.room.createView().round < 1) stage.wait(1);
+  const own = stage.messages.filter(({ pilotId }) => pilotId === mia).map(({ message }) => message);
+  const [welcome, ...others] = own;
+  assert.ok(welcome?.type === 'welcome', 'nothing comes before the room itself');
+  const { room } = others.reduce((known, message) => (message.type === 'change' ? { room: applyChange(known.room, message.change) } : known), { room: welcome.room });
+  const byId = (view: typeof room) => ({ ...view, pilots: [...view.pilots].sort((first, second) => first.id - second.id) });
+  assert.deepEqual(byId(room), byId(stage.room.createView()));
+  const largest = Math.max(...others.filter((message) => message.type === 'change').map((message) => JSON.stringify(message).length));
+  assert.ok(largest < JSON.stringify(welcome.room).length);
 });
 
 test('invalid messages are ignored', () => {
   for (const text of [
     '', 'null', '[]', '{"type":"motion","motion":[1,2]}', '{"type":"motion","motion":[1,2,3,4,5,6,7,8,null]}',
     '{"type":"motion","motion":[1e9,0,0,0,0,0,0,0,0]}', '{"type":"settings","settings":{"plan":"x","crowd":1}}',
-    '{"type":"settings","settings":{"plan":"day","crowd":50}}', '{"type":"profile","name":"a","look":{"color":99,"hair":0,"skin":0}}',
-    '{"type":"cushion","index":-1}', '{"type":"unknown"}',
+    '{"type":"settings","settings":{"plan":"day","crowd":101}}', '{"type":"profile","name":"a","look":{"color":99,"hair":0,"skin":0}}',
+    '{"type":"touch","index":-1}', '{"type":"touch","index":999}', '{"type":"unknown"}',
   ]) assert.equal(readClientMessage(text), null, text);
   const profile = readClientMessage('{"type":"profile","name":"  A\\u0000\\n very long name indeed  ","look":{"color":1,"hair":0,"skin":0}}');
   assert.equal(profile?.type === 'profile' && profile.name, 'A very long name');

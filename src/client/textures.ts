@@ -90,6 +90,94 @@ export const createChecks = (first: string, second: string): THREE.CanvasTexture
   context.fillRect(size / 2, size / 2, size / 2, size / 2);
 });
 
+/** What a stamp leaves on the floor: a frame of hazard stripes around the winged propeller. */
+export const createPrint = (): THREE.CanvasTexture => createPattern((context, size) => {
+  const edge = size * 0.09;
+  context.save();
+  context.beginPath();
+  context.rect(0, 0, size, size);
+  context.rect(edge, edge, size - edge * 2, size - edge * 2);
+  context.clip('evenodd');
+  context.fillStyle = PALETTE.sun;
+  context.fillRect(0, 0, size, size);
+  context.strokeStyle = PALETTE.ink;
+  context.lineWidth = size * 0.055;
+  for (let offset = -size; offset < size * 2; offset += size * 0.16) {
+    context.beginPath();
+    context.moveTo(offset, 0);
+    context.lineTo(offset + size, size);
+    context.stroke();
+  }
+  context.restore();
+  context.strokeStyle = context.fillStyle = 'rgba(201, 58, 78, 0.85)';
+  context.lineWidth = size * 0.035;
+  context.beginPath();
+  context.arc(size / 2, size / 2, size * 0.3, 0, Math.PI * 2);
+  context.stroke();
+  for (const turn of [0, 1, 2, 3]) {
+    context.save();
+    context.translate(size / 2, size / 2);
+    context.rotate((turn * Math.PI) / 2 + Math.PI / 4);
+    context.beginPath();
+    context.ellipse(0, -size * 0.13, size * 0.055, size * 0.12, 0, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+  }
+}, 512);
+
+type SignPainter = (context: CanvasRenderingContext2D) => void;
+const fillPath = (path: string): SignPainter => (context) => context.fill(new Path2D(path));
+
+/** The signs of the Funkzeichen in the order of `SIGNS`, each drawn into a square of 100 by 100. */
+const SIGN_PAINTERS: readonly SignPainter[] = [
+  (context) => {
+    for (const turn of [0, 1, 2]) {
+      context.save();
+      context.translate(50, 50);
+      context.rotate((turn * Math.PI * 2) / 3);
+      context.beginPath();
+      context.ellipse(0, -23, 11, 23, 0, 0, Math.PI * 2);
+      context.fill();
+      context.restore();
+    }
+    context.beginPath();
+    context.arc(50, 50, 10, 0, Math.PI * 2);
+    context.fill();
+  },
+  (context) => {
+    context.beginPath();
+    for (const [x, y, radius] of [[31, 57, 17], [51, 43, 22], [70, 57, 17]] as const) {
+      context.moveTo(x + radius, y);
+      context.arc(x, y, radius, 0, Math.PI * 2);
+    }
+    context.rect(31, 56, 39, 18);
+    context.fill();
+  },
+  fillPath('M50 10 L61.8 37.8 L92 40.4 L69.1 60.2 L76 89.6 L50 74 L24 89.6 L30.9 60.2 L8 40.4 L38.2 37.8 Z'),
+  fillPath('M50 86 C20 62 11 48 11 34 C11 20 22 13 32 13 C41 13 47 18 50 25 C53 18 59 13 68 13 C78 13 89 20 89 34 C89 48 80 62 50 86 Z'),
+  fillPath('M58 7 L21 56 H45 L37 93 L79 40 H53 Z'),
+  fillPath('M20 82 C10 40 40 12 86 14 C88 60 62 88 28 76 L60 44 L24 72 Z'),
+];
+
+/** Draws a sign in white over the whole area of a canvas. */
+export function drawSign(context: CanvasRenderingContext2D, sign: number, size: number): void {
+  context.save();
+  context.scale(size / 100, size / 100);
+  context.fillStyle = '#ffffff';
+  SIGN_PAINTERS[sign]!(context);
+  context.restore();
+}
+
+/** A white sign, on a color or on nothing. */
+export const createSignPicture = (sign: number, background: string | null): THREE.CanvasTexture => createPattern((context, size) => {
+  if (background) {
+    context.fillStyle = background;
+    context.fillRect(0, 0, size, size);
+  }
+  context.translate(size * 0.12, size * 0.12);
+  drawSign(context, sign, size * 0.76);
+});
+
 export function createBanner(text: string, background: string, color: string, width = 1024): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = width;

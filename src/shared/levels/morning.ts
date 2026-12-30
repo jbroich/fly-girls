@@ -1,77 +1,90 @@
 import {
-  NO_ROTATION, clamp, combineRotations, createVector, hashNumber, rotateAroundX, rotateAroundY, rotateAroundZ, smoothStep, wrap,
+  NO_ROTATION, clamp, combineRotations, createVector, hashNumber, mix, rotateAroundX, rotateAroundY, rotateAroundZ, smoothStep, wrap,
 } from '../math.ts';
 import type { Pose, Vec3 } from '../math.ts';
 import { createLevelState } from '../level.ts';
-import type { Checkpoint, Level, LevelState, Section } from '../level.ts';
+import type { Checkpoint, Course, Level, LevelState, Section, Touchable } from '../level.ts';
 import { SolidList } from '../solid.ts';
 import type { Solid } from '../solid.ts';
 
 /*
- * "Morgenflug", a race across an airfield at sunrise.
+ * "Morgenflug", a race across an airfield at sunrise, wide enough for a hundred pilots.
  * The course runs along the negative z axis. `distance` is the way from the start line, so z = -distance.
  */
 
 /** Everybody waits behind this line for the start signal. */
 export const START_LINE = 4.4;
-/** The narrow ways through the wind. */
-export const BEAMS: readonly number[] = [-3.2, 0, 3.2];
-export const FINISH_DISTANCE = 141;
-export const COURSE_END = 151;
-export const RAMP_START = 118.3;
-export const RAMP_END = 138.5;
-export const RAMP_HEIGHT = 6;
-export const BRIDGE_START = 84;
-export const BRIDGE_LENGTH = 10;
-const BRIDGE_PARTS = 4;
+/** From the middle to the edge of the course. */
+export const HALF_WIDTH = 8;
+
+const PROPELLER_START = 8;
+const DOOR_START = 35;
+const BELT_START = 58.5;
 export const BELT_COUNT = 3;
-const BELT_START = 34.8;
 const BELT_DEPTH = 3.6;
 const BELT_STRIP = 1.2;
-export const BELT_HALF_WIDTH = 5;
+const BELT_END = BELT_START + BELT_STRIP * (BELT_COUNT + 1) + BELT_DEPTH * BELT_COUNT;
+const CUSHION_START = 78.5;
+const CUSHION_END = 99.5;
+const STAMP_START = 105;
+const STAMP_END = 123.6;
+export const BRIDGE_START = 128.6;
+export const BRIDGE_LENGTH = 10;
+export const BRIDGE_END = BRIDGE_START + BRIDGE_LENGTH;
+export const BEAM_LENGTH = 7;
+export const FIRST_BEAMS = BRIDGE_END + 2.5;
+const BEAM_PAUSE = FIRST_BEAMS + BEAM_LENGTH;
+export const SECOND_BEAMS = BEAM_PAUSE + 2.5;
+export const BEAM_END = SECOND_BEAMS + BEAM_LENGTH;
+export const RAMP_START = BEAM_END + 5.3;
+export const RAMP_END = RAMP_START + 20.2;
+export const RAMP_HEIGHT = 6;
+export const CATAPULT_DISTANCE = RAMP_END + 7.4;
+const CATAPULT_EDGE = CATAPULT_DISTANCE + 1.1;
+export const FINISH_START = CATAPULT_EDGE + 8.4;
+export const FINISH_HEIGHT = 4;
+export const FINISH_DISTANCE = FINISH_START + 1.8;
+export const COURSE_END = FINISH_START + 17.3;
 
 export const CHECKPOINTS: readonly Checkpoint[] = [
   { distance: 0, height: 0, name: 'Hangar' },
-  { distance: 31, height: 0, name: 'Propellergasse geschafft' },
-  { distance: 52.6, height: 0, name: 'Gepäckband geschafft' },
-  { distance: 78, height: 0, name: 'Wolkenkissen geschafft' },
-  { distance: 115, height: 0, name: 'Windgasse geschafft' },
+  { distance: 32, height: 0, name: 'Propellergasse geschafft' },
+  { distance: 55.5, height: 0, name: 'Hangartore geschafft' },
+  { distance: BELT_END + 1.5, height: 0, name: 'Gepäckband geschafft' },
+  { distance: CUSHION_END + 2, height: 0, name: 'Wolkenkissen geschafft' },
+  { distance: STAMP_END + 1.6, height: 0, name: 'Stempelwerk geschafft' },
+  { distance: BEAM_END + 1.6, height: 0, name: 'Windgasse geschafft' },
+  { distance: RAMP_END + 1.5, height: RAMP_HEIGHT, name: 'Reifenhang geschafft' },
 ];
 
 export const SECTIONS: readonly Section[] = [
-  { from: 8, to: 29, name: 'Propellergasse', hint: 'Spring über die Blätter' },
-  { from: 34, to: 50, name: 'Gepäckband', hint: 'Die Bänder ziehen dich zur Seite' },
-  { from: 55, to: 74, name: 'Wolkenkissen', hint: 'Jedes Kissen trägt nur kurz' },
-  { from: 76, to: 83, name: 'Zugbrücke', hint: 'Sie fährt aus und wieder ein' },
-  { from: 86, to: 94, name: 'Postsäcke', hint: 'Warte, bis der Sack vorbei ist' },
-  { from: 95, to: 113, name: 'Windgasse', hint: 'Lehn dich gegen die Böen' },
-  { from: 117, to: 138, name: 'Reifenhang', hint: 'Ausweichen oder drüberspringen' },
+  { from: PROPELLER_START, to: 30, name: 'Propellergasse', hint: 'Spring über die Blätter' },
+  { from: DOOR_START, to: 54, name: 'Hangartore', hint: 'Nicht jedes Tor geht auf' },
+  { from: BELT_START, to: BELT_END, name: 'Gepäckband', hint: 'Die Bänder ziehen dich zur Seite' },
+  { from: CUSHION_START, to: CUSHION_END, name: 'Wolkenkissen', hint: 'Jedes Kissen trägt nur kurz' },
+  { from: STAMP_START, to: STAMP_END, name: 'Stempelwerk', hint: 'Durch, solange der Stempel oben ist' },
+  { from: BRIDGE_START - 5, to: BRIDGE_END, name: 'Zugbrücken', hint: 'Sie fahren aus und wieder ein' },
+  { from: BRIDGE_END, to: BEAM_END, name: 'Windgasse', hint: 'Lehn dich gegen die Böen' },
+  { from: RAMP_START, to: RAMP_END, name: 'Reifenhang', hint: 'Ausweichen oder drüberspringen' },
+  { from: CATAPULT_DISTANCE - 2, to: FINISH_START, name: 'Katapulte', hint: 'Auf ein Katapult, dann gleiten' },
 ];
 
-/** Six pilots per row, everybody has the same view of the first obstacle. */
+export function getCourseHeight(distance: number): number {
+  if (distance > CATAPULT_EDGE) return mix(RAMP_HEIGHT, FINISH_HEIGHT, clamp((distance - CATAPULT_EDGE) / (FINISH_START - CATAPULT_EDGE), 0, 1));
+  return clamp((distance - RAMP_START) / (RAMP_END - RAMP_START), 0, 1) * RAMP_HEIGHT;
+}
+
+export const START_COLUMNS = 10;
+
+/** Ten pilots per row, everybody has the same view of the first obstacle. */
 function getSpawn(checkpointIndex: number, place: number): Vec3 {
   const checkpoint = CHECKPOINTS[checkpointIndex]!;
-  const column = (place % 6) - 2.5;
-  const row = Math.floor(place / 6);
-  if (checkpointIndex === 0) return createVector(column * 1.55, checkpoint.height, (row % 4) * 1.7 - 2.6);
+  if (checkpointIndex === 0) {
+    const row = Math.floor(place / START_COLUMNS);
+    return createVector(((place % START_COLUMNS) - (START_COLUMNS - 1) / 2) * 1.45, 0, (row % 10) * 1.3 - 2.9);
+  }
   // Closer together than at the start, because springs stand at the edges of some platforms.
-  return createVector(column * 0.85, checkpoint.height, -(checkpoint.distance + 0.6 - (row % 2)));
-}
-
-// ---------------------------------------------------------------- Drawbridge
-
-const BRIDGE_PERIOD = 7;
-
-/** From 0, pushed in, to 1, all the way across. */
-export function getBridgeProgress(courseTime: number): number {
-  const phase = wrap(courseTime, BRIDGE_PERIOD);
-  return smoothStep(0.4, 1.7, phase) * (1 - smoothStep(5.2, 6.4, phase));
-}
-
-/** Whether somebody who steps onto the bridge now gets across. */
-export function isBridgeSafe(courseTime: number): boolean {
-  const phase = wrap(courseTime, BRIDGE_PERIOD);
-  return phase > 1.5 && phase < 4;
+  return createVector(((place % 8) - 3.5) * 0.95, checkpoint.height, -(checkpoint.distance + 0.6 - (Math.floor(place / 8) % 2)));
 }
 
 /**
@@ -85,34 +98,44 @@ export function getObstacleTime(courseTime: number): number {
   return courseTime + (WILD_EXTRA * ramp ** 2) / (2 * WILD_AFTER) + WILD_EXTRA * Math.max(0, courseTime - WILD_AFTER);
 }
 
-// ---------------------------------------------------------------- Mailbags
+// ---------------------------------------------------------------- Propellers
 
-/** Heavy bags that swing across the bridge. */
-export interface Mailbag {
-  distance: number;
-  speed: number;
-  offset: number;
+const PROPELLERS = [
+  { x: -4, distance: 13, speed: 1.2, halfLength: 3.7, blades: 1 },
+  { x: 4, distance: 13, speed: -1.2, halfLength: 3.7, blades: 1 },
+  { x: 0, distance: 19.5, speed: 0.9, halfLength: 5.6, blades: 2 },
+  { x: -4, distance: 26, speed: -1.45, halfLength: 3.7, blades: 1 },
+  { x: 4, distance: 26, speed: 1.35, halfLength: 3.7, blades: 1 },
+] as const;
+
+// ---------------------------------------------------------------- Doors
+
+export const DOOR_WALLS: readonly number[] = [DOOR_START + 4.5, DOOR_START + 10.5, DOOR_START + 16.5];
+/** How many of the doors in each wall can be opened. */
+const REAL_DOORS: readonly number[] = [3, 3, 2];
+export const DOORS_PER_WALL = 6;
+const DOOR_PITCH = 2.6;
+export const DOOR_HALF = createVector(1.1, 1.35, 0.14);
+
+export function getDoorX(door: number): number {
+  return (door - (DOORS_PER_WALL - 1) / 2) * DOOR_PITCH;
 }
-export const MAILBAGS: readonly Mailbag[] = [
-  { distance: 87, speed: 1.45, offset: 0 },
-  { distance: 91.3, speed: 1.7, offset: 1.6 },
-];
-export const MAILBAG_PIVOT = 9.6;
-export const MAILBAG_ROPE = 8.1;
-const MAILBAG_SWING = 0.55;
 
-export function getMailbagAngle(mailbag: Mailbag, courseTime: number): number {
-  return MAILBAG_SWING * Math.sin(getObstacleTime(courseTime) * mailbag.speed + mailbag.offset);
+let doorsFor = NaN;
+let realDoors: readonly boolean[] = [];
+
+/** Which doors only look like one is different in every round. Doors of all walls are counted one after the other. */
+export function isRealDoor(door: number, seed: number): boolean {
+  if (seed !== doorsFor) {
+    doorsFor = seed;
+    realDoors = DOOR_WALLS.flatMap((_, wall) => {
+      const chances = Array.from({ length: DOORS_PER_WALL }, (_, index) => hashNumber(seed * 17 + wall * 101 + index * 7));
+      const limit = [...chances].sort((first, second) => second - first)[REAL_DOORS[wall]! - 1]!;
+      return chances.map((chance) => chance >= limit);
+    });
+  }
+  return realDoors[door]!;
 }
-
-// ---------------------------------------------------------------- Springs
-
-export const SPRINGS: readonly { x: number; distance: number }[] = [
-  { x: -3.9, distance: 32.4 },
-  { x: 3.9, distance: 32.4 },
-  { x: -3.8, distance: 116 },
-  { x: 3.8, distance: 116 },
-];
 
 // ---------------------------------------------------------------- Cushions
 
@@ -126,22 +149,29 @@ const CUSHION_ROWS = 5;
 export const CUSHION_RADIUS = 1.4;
 const CUSHION_HALF_HEIGHT = 0.45;
 /** How long a cushion carries after the first touch, is gone, and needs to come back. */
-export const CUSHION_CARRY = 1.25;
-const CUSHION_GONE = 2.3;
-const CUSHION_BACK = 3;
+export const CUSHION_CARRY = 2;
+const CUSHION_GONE = 2.6;
+const CUSHION_BACK = 2.7;
+const NEVER = -1000;
 
 export const CUSHIONS: readonly Cushion[] = Array.from({ length: CUSHION_ROWS }, (_, row) => {
-  const columns = row % 2 === 0 ? [-4.35, -1.45, 1.45, 4.35] : [-2.9, 0, 2.9];
-  return columns.map((x) => ({
-    x,
-    distance: 57.7 + row * 3.95,
+  const count = row % 2 === 0 ? 6 : 5;
+  return Array.from({ length: count }, (_, column) => ({
+    x: (column - (count - 1) / 2) * 2.9,
+    distance: CUSHION_START + 2.7 + row * 3.95,
     height: Math.sin(row * 1.1) * 0.35,
   }));
 }).flat();
 
 export function isCushionReady(state: LevelState, cushionIndex: number, courseTime: number): boolean {
-  const age = courseTime - state.cushionTouches[cushionIndex]!;
+  const age = courseTime - state.touches[cushionIndex]!;
   return age < 0 || age > CUSHION_BACK;
+}
+
+/** Whether somebody who arrives then still finds something to stand on. */
+export function isCushionThere(state: LevelState, cushionIndex: number, courseTime: number): boolean {
+  const age = courseTime - state.touches[cushionIndex]!;
+  return age < CUSHION_CARRY - 0.35 || age > CUSHION_BACK + 0.35;
 }
 
 function getCushionDrop(age: number): number | null {
@@ -152,7 +182,120 @@ function getCushionDrop(age: number): number | null {
   return -3 * (1 - smoothStep(CUSHION_BACK, CUSHION_BACK + 0.6, age));
 }
 
+/** Doors follow after the cushions in the list of touchable things. */
+export const FIRST_DOOR = CUSHIONS.length;
+
+const touchables: readonly Touchable[] = [
+  ...CUSHIONS.map((cushion, index): Touchable => ({
+    position: createVector(cushion.x, cushion.height, -cushion.distance), isFloor: true,
+    isReady: (courseTime, state) => isCushionReady(state, index, courseTime),
+  })),
+  ...DOOR_WALLS.flatMap((distance, wall) => Array.from({ length: DOORS_PER_WALL }, (_, index): Touchable => {
+    const door = wall * DOORS_PER_WALL + index;
+    return {
+      position: createVector(getDoorX(index), 0, -distance), isFloor: false,
+      isReady: (_, state) => isRealDoor(door, state.seed) && state.touches[FIRST_DOOR + door] === NEVER,
+    };
+  })),
+];
+
+// ---------------------------------------------------------------- Stamps
+
+/** A rubber stamp as big as a car. It hangs up there, trembles, comes down and leaves its mark. */
+export interface Stamp {
+  x: number;
+  distance: number;
+  offset: number;
+}
+export const STAMP_HALF = 2.2;
+const STAMP_LIFT = 4.6;
+const STAMP_PERIOD = 2.8;
+const STAMP_TREMBLES = 0.85;
+const STAMP_FALLS = 1.3;
+const STAMP_HITS = 1.42;
+const STAMP_RISES = 1.95;
+export const STAMPS: readonly Stamp[] = [0, 1, 2].flatMap((row) => [0, 1, 2].map((column) => ({
+  x: (column - 1) * 5.2, distance: STAMP_START + 3.5 + row * 5.8, offset: (row * 1.1 + column * 0.95) % STAMP_PERIOD,
+})));
+
+function getStampPhase(stamp: Stamp, courseTime: number): number {
+  return wrap(getObstacleTime(courseTime) + stamp.offset, STAMP_PERIOD);
+}
+
+export function getStampHeight(stamp: Stamp, courseTime: number): number {
+  const phase = getStampPhase(stamp, courseTime);
+  if (phase < STAMP_FALLS) return STAMP_LIFT;
+  if (phase < STAMP_HITS) return STAMP_LIFT * (1 - ((phase - STAMP_FALLS) / (STAMP_HITS - STAMP_FALLS)) ** 2);
+  return STAMP_LIFT * smoothStep(STAMP_RISES, STAMP_PERIOD, phase);
+}
+
+/** Whether it is about to come down, which everybody can see. */
+export function isStampTrembling(stamp: Stamp, courseTime: number): boolean {
+  const phase = getStampPhase(stamp, courseTime);
+  return phase > STAMP_TREMBLES && phase < STAMP_FALLS;
+}
+
+/** Whether nobody is hit who is below it from now on for so many seconds. */
+export function isStampSafe(stamp: Stamp, courseTime: number, seconds: number): boolean {
+  for (let ahead = 0; ahead <= seconds; ahead += 0.1) if (getStampHeight(stamp, courseTime + ahead) < 2.2) return false;
+  return true;
+}
+
+function getStampBlast(point: Vec3, courseTime: number, seconds: number): Vec3 | null {
+  if (point.y > 2.5 || point.y < -1) return null;
+  for (const stamp of STAMPS) {
+    const away = { x: point.x - stamp.x, z: point.z + stamp.distance };
+    if (Math.abs(away.x) > STAMP_HALF + 0.25 || Math.abs(away.z) > STAMP_HALF + 0.25) continue;
+    const phase = getStampPhase(stamp, courseTime);
+    if (phase < STAMP_HITS || getStampPhase(stamp, courseTime - seconds) >= STAMP_HITS) continue;
+    // Squeezed out at the closest side
+    return Math.abs(away.x) > Math.abs(away.z) ? { x: Math.sign(away.x) * 8, y: 5, z: 0 } : { x: 0, y: 5, z: (Math.sign(away.z) || 1) * 8 };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- Drawbridges
+
+const BRIDGE_PARTS = 4;
+const BRIDGE_PERIOD = 7;
+export const BRIDGE_HALF_WIDTH = 1.75;
+/** Three bridges beside each other. They come out one after the other. */
+export const BRIDGES: readonly { x: number; offset: number }[] = [{ x: -5.2, offset: 0 }, { x: 0, offset: 2.4 }, { x: 5.2, offset: 4.7 }];
+
+/** From 0, pushed in, to 1, all the way across. */
+export function getBridgeProgress(bridge: number, courseTime: number): number {
+  const phase = wrap(courseTime + BRIDGES[bridge]!.offset, BRIDGE_PERIOD);
+  return smoothStep(0.4, 1.7, phase) * (1 - smoothStep(5.2, 6.4, phase));
+}
+
+/** Whether somebody who steps onto the bridge now gets across. */
+export function isBridgeSafe(bridge: number, courseTime: number): boolean {
+  const phase = wrap(courseTime + BRIDGES[bridge]!.offset, BRIDGE_PERIOD);
+  return phase > 1.6 && phase < 3.9;
+}
+
+/** Heavy bags that swing across all three bridges. */
+export interface Mailbag {
+  distance: number;
+  speed: number;
+  offset: number;
+}
+export const MAILBAGS: readonly Mailbag[] = [
+  { distance: BRIDGE_START + 3, speed: 1.05, offset: 0 },
+  { distance: BRIDGE_START + 7.3, speed: 1.22, offset: 1.6 },
+];
+export const MAILBAG_PIVOT = 12;
+export const MAILBAG_ROPE = 10.5;
+const MAILBAG_SWING = 0.72;
+
+export function getMailbagAngle(mailbag: Mailbag, courseTime: number): number {
+  return MAILBAG_SWING * Math.sin(getObstacleTime(courseTime) * mailbag.speed + mailbag.offset);
+}
+
 // ---------------------------------------------------------------- Wind
+
+/** The narrow ways through the wind. */
+export const BEAMS: readonly number[] = [-6.4, -3.2, 0, 3.2, 6.4];
 
 export interface WindZone {
   from: number;
@@ -163,8 +306,8 @@ export interface WindZone {
 }
 
 export const WIND_ZONES: readonly WindZone[] = [
-  { from: 96.2, to: 103.5, direction: 1, offset: 0 },
-  { from: 106, to: 113.3, direction: -1, offset: 2.1 },
+  { from: FIRST_BEAMS - 0.3, to: FIRST_BEAMS + BEAM_LENGTH, direction: 1, offset: 0 },
+  { from: SECOND_BEAMS, to: BEAM_END + 0.3, direction: -1, offset: 2.1 },
 ];
 const WIND_PERIOD = 4.4;
 export const WIND_SPEED = 3.3;
@@ -183,30 +326,39 @@ function getWind(point: Vec3, courseTime: number): { x: number; z: number } {
   return { x: 0, z: 0 };
 }
 
+// ---------------------------------------------------------------- Springs
+
+/** Whoever dares to step on one saves a part of the way. */
+export const SPRINGS: readonly { x: number; distance: number }[] = [56.8, BELT_END + 2.7, BEAM_END + 3]
+  .flatMap((distance) => [-6.7, 6.7].map((x) => ({ x, distance })));
+/** Everybody has to use one of these to get across the last gap. */
+export const CATAPULTS: readonly number[] = [-6.3, -3.15, 0, 3.15, 6.3];
+
 // ---------------------------------------------------------------- Solids
+
+export const TYRE_LANES = 6;
+export function getTyreLaneX(lane: number): number {
+  return (lane - (TYRE_LANES - 1) / 2) * 2.5;
+}
 
 function buildSolids(): readonly Solid[] {
   const list = new SolidList();
+  const width = HALF_WIDTH * 2;
 
   // Hangar with the starting gate, which disappears with the start signal.
-  list.addFloor('runway', -7, 8, 12);
-  for (const side of [-1, 1]) list.addBlock('rail', side * 5.7, 0.5, createVector(0.6, 0.9, 14.4));
-  list.addBlock('rail', 0, -6.7, createVector(12, 0.9, 0.6));
+  list.addFloor('runway', -14, PROPELLER_START, width);
+  for (const side of [-1, 1]) list.addBlock('rail', side * (HALF_WIDTH - 0.3), -3, createVector(0.6, 0.9, 21.4));
+  list.addBlock('rail', 0, -13.7, createVector(width, 0.9, 0.6));
   const barrierPose: Pose = { position: createVector(0, 0.8, -START_LINE), rotation: NO_ROTATION };
   list.add({
     look: 'barrier',
-    shape: { kind: 'box', half: createVector(5.4, 0.8, 0.25) },
+    shape: { kind: 'box', half: createVector(HALF_WIDTH - 0.6, 0.8, 0.25) },
     getPose: (courseTime) => (courseTime < 0 ? barrierPose : null),
   });
 
   // Propellergasse
-  list.addFloor('deck', 8, 29, 10.5);
-  const propellers = [
-    { x: -1.5, distance: 12.6, speed: 1.25, halfLength: 3.7, blades: 1 },
-    { x: 1.5, distance: 18.9, speed: -1.4, halfLength: 3.7, blades: 1 },
-    { x: 0, distance: 25, speed: 0.95, halfLength: 4.6, blades: 2 },
-  ];
-  for (const propeller of propellers) {
+  list.addFloor('deck', PROPELLER_START, 30, width);
+  for (const propeller of PROPELLERS) {
     list.addStatic('hub', { kind: 'cylinder', radius: 0.65, halfHeight: 0.6 }, createVector(propeller.x, 0.6, -propeller.distance));
     for (let blade = 0; blade < propeller.blades; blade++) {
       const position = createVector(propeller.x, 0.5, -propeller.distance);
@@ -220,29 +372,49 @@ function buildSolids(): readonly Solid[] {
           position,
           rotation: rotateAroundY(
             // Now faster, now slower: jumping by heart does not work.
-            getObstacleTime(courseTime) * propeller.speed + 0.55 * Math.sin(courseTime * 0.9 + propeller.distance) + (blade * Math.PI) / 2,
+            getObstacleTime(courseTime) * propeller.speed + 0.55 * Math.sin(courseTime * 0.9 + propeller.distance + propeller.x) + (blade * Math.PI) / 2,
           ),
         }),
       });
     }
   }
-  list.addFloor('checkpoint', 29, 33.5, 10.5);
+  list.addFloor('checkpoint', 30, DOOR_START, width);
+
+  // Hangartore: three walls of doors. Some burst open, others are only painted on.
+  list.addFloor('deck', DOOR_START, 54, width);
+  DOOR_WALLS.forEach((distance, wall) => {
+    list.addBlock('wall', 0, distance, createVector(width, 1.3, 0.7), DOOR_HALF.y * 2, { variant: wall });
+    for (let pillar = 0; pillar <= DOORS_PER_WALL; pillar++) list.addBlock('wall', getDoorX(pillar) - DOOR_PITCH / 2, distance, createVector(0.4, DOOR_HALF.y * 2, 0.7), 0, { variant: wall });
+    for (let index = 0; index < DOORS_PER_WALL; index++) {
+      const door = wall * DOORS_PER_WALL + index;
+      const pose: Pose = { position: createVector(getDoorX(index), DOOR_HALF.y, -distance), rotation: NO_ROTATION };
+      list.add({
+        look: 'door',
+        shape: { kind: 'box', half: DOOR_HALF },
+        moves: true,
+        bounce: 3.5,
+        touchable: FIRST_DOOR + door,
+        variant: door,
+        getPose: (_, state) => (state.touches[FIRST_DOOR + door] === NEVER ? pose : null),
+      });
+    }
+  });
+  list.addFloor('checkpoint', 54, BELT_START, width);
 
   // Gepäckband: belts across the course. Suitcases come out of a hatch and drop off at the other side.
-  const beltEnd = BELT_START + BELT_STRIP * (BELT_COUNT + 1) + BELT_DEPTH * BELT_COUNT;
   for (let belt = 0; belt <= BELT_COUNT; belt++) {
     const stripStart = BELT_START + belt * (BELT_STRIP + BELT_DEPTH);
-    list.addFloor('deck', stripStart, stripStart + BELT_STRIP, BELT_HALF_WIDTH * 2);
+    list.addFloor('deck', stripStart, stripStart + BELT_STRIP, width);
     if (belt === BELT_COUNT) break;
     const direction = belt % 2 === 0 ? 1 : -1;
     const speed = 1.9 + belt * 0.25;
     const beltStart = stripStart + BELT_STRIP;
-    list.addFloor('belt', beltStart, beltStart + BELT_DEPTH, BELT_HALF_WIDTH * 2, { beltSpeed: direction * speed, variant: belt }, 0, -0.02);
-    list.addBlock('hatch', -direction * (BELT_HALF_WIDTH + 0.3), beltStart + BELT_DEPTH / 2, createVector(1.6, 2.1, BELT_DEPTH - 0.2), 0, { variant: direction });
-    const spacing = 6;
-    const loop = spacing * 3;
-    for (let suitcase = 0; suitcase < 3; suitcase++) {
-      const variant = belt * 3 + suitcase;
+    list.addFloor('belt', beltStart, beltStart + BELT_DEPTH, width, { beltSpeed: direction * speed, variant: belt }, 0, -0.02);
+    list.addBlock('hatch', -direction * (HALF_WIDTH + 0.3), beltStart + BELT_DEPTH / 2, createVector(1.6, 2.1, BELT_DEPTH - 0.2), 0, { variant: direction });
+    const spacing = 5.6;
+    const count = 4;
+    for (let suitcase = 0; suitcase < count; suitcase++) {
+      const variant = belt * count + suitcase;
       const half = createVector(0.55, 0.38 + 0.08 * hashNumber(variant), 0.75);
       const distance = beltStart + BELT_DEPTH / 2 + (hashNumber(variant + 50) - 0.5) * 2;
       list.add({
@@ -251,19 +423,19 @@ function buildSolids(): readonly Solid[] {
         moves: true,
         variant,
         getPose: (courseTime) => {
-          const way = wrap(courseTime * speed + suitcase * spacing + belt * 2.3, loop);
-          const beyondEdge = Math.max(0, way - BELT_HALF_WIDTH * 2 - 0.5) / speed;
+          const way = wrap(courseTime * speed + suitcase * spacing + belt * 2.3, spacing * count);
+          const beyondEdge = Math.max(0, way - width - 0.5) / speed;
           const drop = 11 * beyondEdge ** 2;
           if (drop > 14) return null;
           return {
-            position: createVector(direction * (way - BELT_HALF_WIDTH - 0.1), half.y - 0.02 - drop, -distance),
+            position: createVector(direction * (way - HALF_WIDTH - 0.1), half.y - 0.02 - drop, -distance),
             rotation: rotateAroundZ(-direction * Math.min(beyondEdge * 1.6, 2)),
           };
         },
       });
     }
   }
-  list.addFloor('checkpoint', beltEnd, 55, 10.5);
+  list.addFloor('checkpoint', BELT_END, CUSHION_START, width);
 
   // Wolkenkissen
   CUSHIONS.forEach((cushion, cushionIndex) => {
@@ -271,9 +443,10 @@ function buildSolids(): readonly Solid[] {
       look: 'cushion',
       shape: { kind: 'cylinder', radius: CUSHION_RADIUS, halfHeight: CUSHION_HALF_HEIGHT },
       moves: true,
+      touchable: cushionIndex,
       variant: cushionIndex,
       getPose: (courseTime, state) => {
-        const drop = getCushionDrop(courseTime - state.cushionTouches[cushionIndex]!);
+        const drop = getCushionDrop(courseTime - state.touches[cushionIndex]!);
         if (drop === null) return null;
         return {
           position: createVector(cushion.x, cushion.height - CUSHION_HALF_HEIGHT + drop, -cushion.distance),
@@ -282,26 +455,44 @@ function buildSolids(): readonly Solid[] {
       },
     });
   });
+  list.addFloor('checkpoint', CUSHION_END, STAMP_START, width);
 
-  // Zugbrücke
-  list.addFloor('checkpoint', 76, BRIDGE_START, 10.5);
-  const partLength = BRIDGE_LENGTH / BRIDGE_PARTS;
-  for (let part = 0; part < BRIDGE_PARTS; part++) {
+  // Stempelwerk. Only a stamp that is down is in the way. It reaches below the floor, so that whoever was under it leaves to the side.
+  list.addFloor('deck', STAMP_START, STAMP_END, width);
+  STAMPS.forEach((stamp, variant) => {
     list.add({
-      look: 'bridge',
-      shape: { kind: 'box', half: createVector(2.3, 0.25, partLength / 2) },
+      look: 'stamp',
+      shape: { kind: 'box', half: createVector(STAMP_HALF, 5, STAMP_HALF) },
       moves: true,
-      variant: part,
+      variant,
       getPose: (courseTime) => {
-        const progress = getBridgeProgress(courseTime);
-        const way = Math.min(progress * BRIDGE_LENGTH, (part + 1) * partLength);
-        // Pushed in, the parts lie under the platform and do not disturb it.
-        const depth = way < 0.01 ? -1.3 : -0.27 - part * 0.012;
-        return { position: createVector(0, depth, -(BRIDGE_START - partLength / 2 + way)), rotation: NO_ROTATION };
+        const height = getStampHeight(stamp, courseTime);
+        if (height > 1.7 || getStampPhase(stamp, courseTime) < STAMP_HITS) return null;
+        return { position: createVector(stamp.x, height + 1.5, -stamp.distance), rotation: NO_ROTATION };
       },
     });
-  }
+  });
 
+  // Zugbrücken
+  list.addFloor('checkpoint', STAMP_END, BRIDGE_START, width);
+  const partLength = BRIDGE_LENGTH / BRIDGE_PARTS;
+  BRIDGES.forEach(({ x }, bridge) => {
+    for (let part = 0; part < BRIDGE_PARTS; part++) {
+      list.add({
+        look: 'bridge',
+        shape: { kind: 'box', half: createVector(BRIDGE_HALF_WIDTH, 0.25, partLength / 2) },
+        moves: true,
+        variant: part,
+        getPose: (courseTime) => {
+          const progress = getBridgeProgress(bridge, courseTime);
+          const way = Math.min(progress * BRIDGE_LENGTH, (part + 1) * partLength);
+          // Pushed in, the parts lie under the platform and do not disturb it.
+          const depth = way < 0.01 ? -1.3 : -0.27 - part * 0.012;
+          return { position: createVector(x, depth, -(BRIDGE_START - partLength / 2 + way)), rotation: NO_ROTATION };
+        },
+      });
+    }
+  });
   for (const mailbag of MAILBAGS) {
     list.add({
       look: 'mailbag',
@@ -317,39 +508,39 @@ function buildSolids(): readonly Solid[] {
       },
     });
   }
+
+  // Windgasse
+  list.addFloor('deck', BRIDGE_END, FIRST_BEAMS, width);
+  for (const x of BEAMS) {
+    list.addFloor('beam', FIRST_BEAMS, BEAM_PAUSE, 1.9, { variant: 0 }, x);
+    list.addFloor('beam', SECOND_BEAMS, BEAM_END, 1.9, { variant: 1 }, x);
+  }
+  list.addFloor('deck', BEAM_PAUSE, SECOND_BEAMS, width);
+  for (const x of [-4.8, -1.6, 1.6, 4.8]) list.addBlock('windbreak', x, (BEAM_PAUSE + SECOND_BEAMS) / 2, createVector(0.45, 1.6, 1.3));
+  list.addFloor('checkpoint', BEAM_END, RAMP_START - 1.1, width);
   for (const spring of SPRINGS) {
     list.addStatic('spring', { kind: 'cylinder', radius: 1.05, halfHeight: 0.14 }, createVector(spring.x, 0.14, -spring.distance), { launch: { up: 14.5, forward: 8.5 } });
   }
 
-  // Windgasse
-  list.addFloor('deck', 94, 96.5, 10.5);
-  for (const x of BEAMS) {
-    list.addFloor('beam', 96.5, 103.5, 1.9, { variant: 0 }, x);
-    list.addFloor('beam', 106, 113, 1.9, { variant: 1 }, x);
-  }
-  list.addFloor('deck', 103.5, 106, 10.5);
-  for (const x of [-4.8, -1.6, 1.6, 4.8]) list.addBlock('windbreak', x, 104.75, createVector(0.45, 1.6, 1.3));
-  list.addFloor('checkpoint', 113, 117.2, 10.5);
-
   // Reifenhang
   const rampLength = Math.hypot(RAMP_END - RAMP_START, RAMP_HEIGHT);
   const rampAngle = Math.atan2(RAMP_HEIGHT, RAMP_END - RAMP_START);
-  const rampRotation = rotateAroundX(rampAngle);
   list.addStatic(
     'ramp',
-    { kind: 'box', half: createVector(5.2, 0.6, rampLength / 2) },
+    { kind: 'box', half: createVector(HALF_WIDTH - 0.2, 0.6, rampLength / 2) },
     createVector(0, RAMP_HEIGHT / 2 - 0.6 * Math.cos(rampAngle), -(RAMP_START + RAMP_END) / 2 - 0.6 * Math.sin(rampAngle)),
     {},
-    rampRotation,
+    rotateAroundX(rampAngle),
   );
-  for (const [x, distance] of [[-2.5, 124], [2.5, 124], [0, 129], [-2.5, 133.5], [2.5, 133.5]] as const) {
-    list.addStatic('post', { kind: 'cylinder', radius: 0.28, halfHeight: 1 }, createVector(x, getRampHeight(distance) + 0.8, -distance));
+  for (const [x, along] of [[-5, 5.7], [0, 5.7], [5, 5.7], [-2.5, 10.7], [2.5, 10.7], [-5, 15.2], [0, 15.2], [5, 15.2]] as const) {
+    const distance = RAMP_START + along;
+    list.addStatic('post', { kind: 'cylinder', radius: 0.28, halfHeight: 1 }, createVector(x, getCourseHeight(distance) + 0.8, -distance));
   }
   const tyreRadius = 0.6;
   const tyreSpeed = 5;
   const tyreLoop = 34;
   const tyreTurned = rotateAroundZ(Math.PI / 2);
-  for (let lane = 0; lane < 4; lane++) {
+  for (let lane = 0; lane < TYRE_LANES; lane++) {
     for (let tyre = 0; tyre < 2; tyre++) {
       const variant = lane * 2 + tyre;
       list.add({
@@ -376,8 +567,8 @@ function buildSolids(): readonly Solid[] {
           const distance = RAMP_END - 1.5 - Math.max(0, onRamp) * Math.cos(rampAngle);
           return {
             position: createVector(
-              (lane - 1.5) * 2.5,
-              Math.max(0, getRampHeight(Math.max(distance, RAMP_START))) + tyreRadius / Math.cos(rampAngle) + fallingIn + leapHeight - drop,
+              getTyreLaneX(lane),
+              Math.max(0, getCourseHeight(Math.max(distance, RAMP_START))) + tyreRadius / Math.cos(rampAngle) + fallingIn + leapHeight - drop,
               -distance,
             ),
             rotation: combineRotations(rotateAroundX(Math.max(0, onRamp) / tyreRadius), tyreTurned),
@@ -387,29 +578,42 @@ function buildSolids(): readonly Solid[] {
     }
   }
 
-  // Finish
-  list.addFloor('finish', RAMP_END, COURSE_END, 12, {}, 0, RAMP_HEIGHT);
-  for (const side of [-1, 1]) list.addBlock('rail', side * 5.7, (RAMP_END + COURSE_END) / 2, createVector(0.6, 0.9, COURSE_END - RAMP_END), RAMP_HEIGHT);
-  list.addBlock('rail', 0, COURSE_END - 0.3, createVector(12, 0.9, 0.6), RAMP_HEIGHT);
+  // Katapulte and the finish on the other side of the gap
+  list.addFloor('checkpoint', RAMP_END, CATAPULT_DISTANCE - 1.9, width, {}, 0, RAMP_HEIGHT);
+  list.addFloor('deck', CATAPULT_DISTANCE - 1.9, CATAPULT_EDGE, width, {}, 0, RAMP_HEIGHT);
+  for (const x of CATAPULTS) {
+    list.addStatic('spring', { kind: 'cylinder', radius: 1.05, halfHeight: 0.14 }, createVector(x, RAMP_HEIGHT + 0.14, -CATAPULT_DISTANCE), { launch: { up: 17, forward: 12 } });
+  }
+  list.addFloor('finish', FINISH_START, COURSE_END, width, {}, 0, FINISH_HEIGHT);
+  for (const side of [-1, 1]) list.addBlock('rail', side * (HALF_WIDTH - 0.3), (FINISH_START + COURSE_END) / 2, createVector(0.6, 0.9, COURSE_END - FINISH_START), FINISH_HEIGHT);
+  list.addBlock('rail', 0, COURSE_END - 0.3, createVector(width, 0.9, 0.6), FINISH_HEIGHT);
   return list.solids;
-}
-
-export function getRampHeight(distance: number): number {
-  return clamp((distance - RAMP_START) / (RAMP_END - RAMP_START), 0, 1) * RAMP_HEIGHT;
 }
 
 const solids = buildSolids();
 
 /** The solids by stretches of the course, so that a pilot is only compared with what is close. */
-const STRETCH_LENGTH = 8;
+const STRETCH_LENGTH = 6;
 const stretches = new Map<number, Solid[]>();
+
+/** From where to where a solid can be, found by watching it for a while. */
+function findStretch(solid: Solid): [from: number, to: number] {
+  const state = createState(1, 2);
+  let [from, to] = [Infinity, -Infinity];
+  for (let courseTime = -1; courseTime < (solid.moves ? 60 : 0); courseTime += 0.4) {
+    const pose = solid.getPose(courseTime, state);
+    if (!pose) continue;
+    const isTurned = pose.rotation !== NO_ROTATION;
+    const reach = (solid.shape.kind === 'box' && !isTurned ? solid.shape.half.z : solid.reach) + 1.5;
+    from = Math.min(from, -pose.position.z - reach);
+    to = Math.max(to, -pose.position.z + reach);
+  }
+  return [from, to];
+}
+
 for (const solid of solids) {
-  const pose = solid.getPose(-1, createState(1, 2));
-  const isWandering = solid.look === 'tyre';
-  const center = isWandering ? (RAMP_START + RAMP_END) / 2 : -(pose?.position.z ?? 0);
-  const isBridge = solid.look === 'bridge';
-  const reach = isWandering ? 13 : solid.reach + (isBridge ? BRIDGE_LENGTH : 0);
-  for (let stretch = Math.floor((center - reach - 3) / STRETCH_LENGTH); stretch <= Math.floor((center + reach + 3) / STRETCH_LENGTH); stretch++) {
+  const [from, to] = findStretch(solid);
+  for (let stretch = Math.floor(from / STRETCH_LENGTH); stretch <= Math.floor(to / STRETCH_LENGTH); stretch++) {
     const list = stretches.get(stretch) ?? [];
     list.push(solid);
     stretches.set(stretch, list);
@@ -421,27 +625,35 @@ function findSolidsNear(point: Vec3): readonly Solid[] {
 }
 
 function createState(seed: number, groupSize: number): LevelState {
-  return createLevelState(seed, groupSize, { cushionTouches: CUSHIONS.map(() => -1000) });
+  return createLevelState(seed, groupSize, { touches: touchables.map(() => NEVER) });
 }
+
+const REST_COLUMNS = 12;
+export const MORNING_COURSE: Course = {
+  sections: SECTIONS,
+  startLine: START_LINE,
+  finishDistance: FINISH_DISTANCE,
+  getHeight: getCourseHeight,
+  getRestPlace: (order) => createVector(((order % REST_COLUMNS) - (REST_COLUMNS - 1) / 2) * 1.2, FINISH_HEIGHT, -(FINISH_DISTANCE + 5.4 + (Math.floor(order / REST_COLUMNS) % 8) * 1.1)),
+};
 
 export const MORNING_LEVEL: Level = {
   id: 'morning',
   name: 'Morgenflug',
-  task: 'Wer ist zuerst im Ziel?',
-  seconds: 150,
+  task: 'Lauf ins Ziel, bevor alle Plätze weg sind',
+  hint: '',
+  seconds: 180,
   fallHeight: -11,
   checkpoints: CHECKPOINTS,
   slide: 0,
-  isKnockout: false,
+  course: MORNING_COURSE,
+  viewReach: 0,
+  touchables,
   solids,
   createState,
   getSpawn,
   getFacing: () => 0,
   findSolidsNear,
   getWind,
-  touch(solid, courseTime, state) {
-    if (solid.look !== 'cushion' || !isCushionReady(state, solid.variant, courseTime)) return false;
-    state.cushionTouches[solid.variant] = courseTime;
-    return true;
-  },
+  getBlast: getStampBlast,
 };

@@ -1,0 +1,115 @@
+import * as THREE from 'three';
+import {
+  FIELD_SIDE, SIGNAL_LEVEL, SIGNS, TILE_COUNT, TILE_SIZE, areSignsVisible, getCall, getField, isTileRight, isTileUsed,
+} from '../../shared/levels/signal.ts';
+import { createLacquer } from '../materials.ts';
+import { PALETTE } from '../palette.ts';
+import { ball, block, createIsland, join, pill, ring, tube } from '../shapes.ts';
+import { EVENING } from '../sky.ts';
+import { createSignPicture } from '../textures.ts';
+import { ArenaPlace } from './arena.ts';
+import { createGlow, createShell, painted } from './place.ts';
+import type { Moment } from './place.ts';
+
+const COVER_COLOR = new THREE.Color('#2a5668');
+const WARNING_COLOR = new THREE.Color(2.6, 0.5, 0.25);
+const SIGN_COLORS = SIGNS.map(({ color }) => new THREE.Color(color));
+const CUBE_HEIGHT = 9.5;
+
+export class SignalPlace extends ArenaPlace {
+  readonly weather = EVENING;
+  private readonly tiles: THREE.InstancedMesh;
+  private readonly floats: THREE.InstancedMesh;
+  /** One mesh per sign, because each has its own picture. */
+  private readonly pictures: THREE.InstancedMesh[];
+  private readonly cube = new THREE.Group();
+  private readonly screens: THREE.Mesh[] = [];
+  private readonly screenMaterials: THREE.Material[];
+  private readonly darkScreen = createGlow('#17323f', 1);
+
+  constructor() {
+    super(SIGNAL_LEVEL, { seatsAt: 21, islandsAt: 36, height: 1.4, podium: { x: 0, y: 0, z: 40 }, feet: [{ x: 0, y: -16, z: 0 }] });
+    this.tiles = this.addInstances(createShell(SIGNAL_LEVEL.solids[0]!, 4), createLacquer({ roughness: 0.62, clearcoat: 0.55, clearcoatRoughness: 0.35 }), TILE_COUNT);
+    this.floats = this.addInstances(join([-1, 0, 1].map((x) => pill(0.24, TILE_SIZE - 0.9, x ? PALETTE.cream : PALETTE.petrol, { at: [x, -0.42, 0], turn: [Math.PI / 2, 0, 0] }))), painted, TILE_COUNT);
+    const picture = new THREE.PlaneGeometry(TILE_SIZE * 0.8, TILE_SIZE * 0.8).rotateX(-Math.PI / 2);
+    this.pictures = SIGNS.map((_, sign) => {
+      const mesh = this.addInstances(picture, createLacquer({ map: createSignPicture(sign, null), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }), TILE_COUNT);
+      mesh.castShadow = false;
+      return mesh;
+    });
+    this.screenMaterials = SIGNS.map(({ color }, sign) => createGlow('#ffffff', 1.25, { map: createSignPicture(sign, color) }));
+    this.createCube();
+    this.addMesh(join([
+      createIsland(9, 9, 12, 6, { at: [0, -9.5, 0] }),
+      ...[[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]].map(([x, z]) => pill(0.35, 7.5, '#e6d3ae', { at: [x! * 5, -5.6, z! * 5] })),
+    ]));
+    this.createStage(this.podium, { wall: '#5a49c8', rays: '#7766de', frame: PALETTE.coral });
+    this.createSurroundings();
+  }
+
+  /** The radio cube above the field shows the sign to all four sides. */
+  private createCube(): void {
+    const size = 4.2;
+    this.addMesh(join([
+      block(size + 0.7, size + 0.7, size + 0.7, 0.5, PALETTE.petrol), block(size + 1.1, 0.5, size + 1.1, 0.2, PALETTE.sun, { at: [0, size / 2 + 0.5, 0] }),
+      tube(0.12, 0.2, 2.6, PALETTE.steel, { at: [0, size / 2 + 1.9, 0] }), ball(0.4, PALETTE.coral, { at: [0, size / 2 + 3.3, 0] }),
+      ring(1.1, 0.08, PALETTE.sun, { at: [0, size / 2 + 2.6, 0], turn: [Math.PI / 2, 0, 0] }), ring(0.7, 0.08, PALETTE.sun, { at: [0, size / 2 + 2.1, 0], turn: [Math.PI / 2, 0, 0] }),
+      ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].flatMap(([x, z]) => [ball(0.95, '#fff1e4', { at: [x! * 2.1, -size / 2 - 0.5, z! * 2.1], scale: [1.2, 0.7, 1.2], finish: 'fluff' }, 14), ball(0.7, '#fff1e4', { at: [x! * 2.9, -size / 2 - 0.3, z! * 1.2], finish: 'fluff' }, 12)]),
+    ]), painted, this.cube);
+    for (let side = 0; side < 4; side++) {
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(size, size), this.darkScreen);
+      const angle = (side * Math.PI) / 2;
+      screen.position.set(Math.sin(angle) * (size / 2 + 0.37), 0, Math.cos(angle) * (size / 2 + 0.37));
+      screen.rotation.y = angle;
+      this.screens.push(screen);
+      this.cube.add(screen);
+    }
+    this.group.add(this.cube);
+  }
+
+  override update(moment: Moment): void {
+    super.update(moment);
+    const { courseTime, state, time } = moment;
+    const isPlaying = courseTime > -100;
+    const call = getCall(courseTime);
+    const { signs, called } = getField(call, state);
+    const areVisible = !isPlaying || areSignsVisible(courseTime);
+    const isCalled = isPlaying && courseTime > call.calledAt && courseTime < call.backAt;
+    const matrix = new THREE.Matrix4();
+    const lifted = new THREE.Matrix4();
+    const nothing = new THREE.Matrix4().makeScale(0, 0, 0);
+    const color = new THREE.Color();
+    for (const picture of this.pictures) picture.count = 0;
+    // Shortly before the fall, the wrong ones flicker.
+    const warning = isCalled && courseTime < call.fallsAt + 0.3 ? clampShare((courseTime - (call.fallsAt - 0.5)) / 0.8) : 0;
+    for (let tile = 0; tile < TILE_COUNT; tile++) {
+      const pose = isPlaying ? SIGNAL_LEVEL.solids[tile]!.getPose(courseTime, state) : SIGNAL_LEVEL.solids[tile]!.getPose(-1, state);
+      if (!pose || !isTileUsed(tile, state.groupSize)) {
+        this.tiles.setMatrixAt(tile, nothing);
+        this.floats.setMatrixAt(tile, nothing);
+        continue;
+      }
+      const shake = warning > 0 && !isTileRight(tile, call, state) ? Math.sin(time * 60 + tile) * 0.05 * warning : 0;
+      matrix.makeTranslation(pose.position.x + shake, pose.position.y + Math.sin(time * 1.4 + tile) * 0.012, pose.position.z);
+      this.tiles.setMatrixAt(tile, matrix);
+      this.floats.setMatrixAt(tile, matrix);
+      const sign = signs[tile]!;
+      const isRight = sign === called;
+      color.copy(areVisible || (isCalled && courseTime > call.fallsAt) ? SIGN_COLORS[sign]! : COVER_COLOR);
+      if ((tile + Math.floor(tile / FIELD_SIDE)) % 2 && !areVisible) color.multiplyScalar(0.86);
+      if (warning > 0 && !isRight) color.lerp(WARNING_COLOR, warning * (0.5 + 0.5 * Math.sin(time * 34)) * 0.7);
+      this.tiles.setColorAt(tile, color);
+      if (!areVisible) continue;
+      const picture = this.pictures[sign]!;
+      picture.setMatrixAt(picture.count++, lifted.makeTranslation(pose.position.x + shake, pose.position.y + 0.365, pose.position.z));
+    }
+    for (const mesh of [this.tiles, this.floats, ...this.pictures]) mesh.instanceMatrix.needsUpdate = true;
+    this.tiles.instanceColor!.needsUpdate = true;
+
+    this.cube.position.set(0, CUBE_HEIGHT + Math.sin(time * 0.8) * 0.25, 0);
+    this.cube.rotation.y = Math.sin(time * 0.3) * 0.12;
+    for (const screen of this.screens) screen.material = isCalled ? this.screenMaterials[called]! : this.darkScreen;
+  }
+}
+
+const clampShare = (share: number): number => Math.min(1, Math.max(0, share));

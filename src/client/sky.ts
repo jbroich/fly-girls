@@ -33,6 +33,13 @@ export const MORNING: Weather = {
   cloudLight: '#fffaf2', cloudShade: '#7ea9ec', cloudGlow: '#ffb396', stars: 0,
 };
 
+/** Midday: a deep blue sky and white clouds, the brightest of all weathers. */
+export const NOON: Weather = {
+  high: '#0b5fd0', middle: '#45b2f2', low: '#cdeeff', glow: '#ffe9a8',
+  sunDirection: [-0.5, 0.86, 0.36], sunColor: '#fff6df', sunStrength: 4.2, ambience: 1.4,
+  cloudLight: '#f4faff', cloudShade: '#6fa2ea', cloudGlow: '#ffe0b4', stars: 0,
+};
+
 /** The sun stands low, everything glows in apricot and the clouds turn violet in the shade. */
 export const EVENING: Weather = {
   high: '#3f47b4', middle: '#e07fae', low: '#ffcf8f', glow: '#ff7436',

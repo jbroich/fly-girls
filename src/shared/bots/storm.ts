@@ -1,4 +1,4 @@
-import { RUN_SPEED } from '../body.ts';
+import { RUN_SPEED, canShove } from '../body.ts';
 import type { Neighbor } from '../body.ts';
 import { hasSomebodyInFront } from '../bot.ts';
 import type { Aim, Situation } from '../bot.ts';
@@ -22,11 +22,11 @@ export function steerInStorm(situation: Situation): Aim {
   const here = findMat(position);
   const isHereSafe = isMatSafe(here, situation);
   const isTargetSafe = bot.target >= 0 && isMatSafe(bot.target, situation);
-  if (!isTargetSafe || (isHereSafe && bot.random() < 0.012)) bot.target = chooseMat(situation, here, isHereSafe);
+  if (!isTargetSafe || (isHereSafe && bot.random() < 0.036)) bot.target = chooseMat(situation, here, isHereSafe);
 
   const rival = isHereSafe && body.isGrounded ? findVictim(situation) : null;
   if (rival) {
-    return { x: rival.position.x, z: rival.position.z, mayStop: false, mayJumpOff: false, shove: hasSomebodyInFront(body, neighbors) && bot.random() < 0.12 };
+    return { x: rival.position.x, z: rival.position.z, mayStop: false, mayJumpOff: false, shove: hasSomebodyInFront(body, neighbors) && bot.random() < 0.3 };
   }
   const target = MATS[bot.target];
   // Nothing left: she jumps and glides as long as she can.
@@ -62,7 +62,7 @@ function chooseMat(situation: Situation, here: number, isHereSafe: boolean): num
 
 /** Somebody close to an edge or on a marked mat is a tempting sight. */
 function findVictim({ bot, body, state, courseTime, neighbors }: Situation): Neighbor | null {
-  if (body.secondsSinceShove < 1.2 || bot.cheek < 0.3 || courseTime < 5) return null;
+  if (!canShove(body, courseTime) || bot.cheek < 0.3 || courseTime < 5) return null;
   const { position } = body;
   for (const neighbor of neighbors) {
     if (neighbor.action !== 'move' || Math.abs(neighbor.position.y - position.y) > 1) continue;

@@ -2,7 +2,7 @@ import type { RoomView } from '../shared/protocol.ts';
 import type { Participant, SessionResult } from './hub.ts';
 
 /**
- * Everybody plays for herself, so all feathers of the evening decide. Whoever has as many as another shares the place.
+ * Everybody plays for herself, so all points of the evening decide. Whoever has as many as another shares the place.
  * `pilotIds` leads from the player of the hub to the pilot, players who never came have none.
  */
 export function createResult(participants: readonly Participant[], pilotIds: ReadonlyMap<string, number>, playedIds: ReadonlySet<string>, room: RoomView): SessionResult {

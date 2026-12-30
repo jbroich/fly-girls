@@ -75,3 +75,31 @@ export function createLacquer(options: THREE.MeshPhysicalMaterialParameters = {}
   material.customProgramCacheKey = () => (isPainted ? 'painted' : 'plain');
   return material;
 }
+
+/** Turns the slot of a vertex and the look of an instance into a color. The slots are those of `DYES` in figure.ts. */
+const DYE_CODE = `#include <color_vertex>
+  int slot = int(tint + 0.5);
+  bool isGolden = look.w > 0.5;
+  if (slot == 1 || (slot == 7 && !isGolden)) vColor.rgb = dyes[int(look.x)];
+  else if (slot == 2) vColor.rgb = dyes[12 + int(look.x)];
+  else if (slot == 3) vColor.rgb = dyes[24 + int(look.x)];
+  else if (slot == 4) vColor.rgb = dyes[36 + int(look.y)];
+  else if (slot == 5) vColor.rgb = dyes[42 + int(look.z)];
+  else if (slot == 6) vColor.rgb = dyes[isGolden ? 48 : 47];
+  else if (slot == 7) vColor.rgb = dyes[49];`;
+
+/** For many figures at once: every instance has its own colors. `dyes` are all colors there are. */
+export function createDyedLacquer(dyes: readonly THREE.Color[]): THREE.MeshPhysicalMaterial {
+  const material = createLacquer({}, true);
+  const compilePainted = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    compilePainted.call(material, shader, renderer);
+    shader.uniforms.dyes = { value: dyes };
+    shader.vertexShader = shader.vertexShader
+      .replace('attribute vec4 finish;', `attribute vec4 finish;\nattribute float tint;\nattribute vec4 look;\nuniform vec3 dyes[${dyes.length}];`)
+      .replace('#include <color_vertex>', DYE_CODE)
+      .replace('vFinish = finish;', 'vFinish = slot > 5 && isGolden ? vec4(0.24, 0.5, 0.75, 0.06) : finish;');
+  };
+  material.customProgramCacheKey = () => 'dyed';
+  return material;
+}

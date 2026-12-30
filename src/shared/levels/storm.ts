@@ -1,6 +1,6 @@
 import { NO_ROTATION, clamp, combineRotations, createVector, hashNumber, mix, rotateAroundX, rotateAroundZ, rotateVector, smoothStep, wrap } from '../math.ts';
 import type { Pose, Quaternion, Vec3 } from '../math.ts';
-import { createLevelState } from '../level.ts';
+import { ONLY_START, createLevelState, getRingPlace } from '../level.ts';
 import type { Level, LevelState, Tilt } from '../level.ts';
 import { SolidList } from '../solid.ts';
 import type { Solid } from '../solid.ts';
@@ -32,17 +32,24 @@ export interface Mat {
   row: number;
 }
 
-/** 37 mats in the shape of a circle. Small groups only get the inner 21. */
-export const MATS: readonly Mat[] = Array.from({ length: 49 }, (_, index) => ({ column: (index % 7) - 3, row: Math.floor(index / 7) - 3 }))
-  .filter(({ column, row }) => column ** 2 + row ** 2 <= 10.5)
+/** Sizes of the raft: for how many pilots, how many mats from the middle to the edge, and which mats belong to it. */
+const SIZES = [{ group: 8, reach: 2.5, limit: 5 }, { group: 36, reach: 3.5, limit: 10.5 }, { group: Infinity, reach: 4.6, limit: 20.5 }] as const;
+
+function findSize(groupSize: number): (typeof SIZES)[number] {
+  return SIZES.find((size) => groupSize <= size.group)!;
+}
+
+/** All mats of the biggest raft in the shape of a circle. */
+export const MATS: readonly Mat[] = Array.from({ length: 81 }, (_, index) => ({ column: (index % 9) - 4, row: Math.floor(index / 9) - 4 }))
+  .filter(({ column, row }) => column ** 2 + row ** 2 <= SIZES[2].limit)
   .map(({ column, row }) => ({ column, row, x: column * MAT_SIZE, z: row * MAT_SIZE }));
 
 export function isMatUsed(mat: Mat, groupSize: number): boolean {
-  return groupSize > 8 || mat.column ** 2 + mat.row ** 2 <= 5;
+  return mat.column ** 2 + mat.row ** 2 <= findSize(groupSize).limit;
 }
 
 export function getRaftRadius(groupSize: number): number {
-  return (groupSize > 8 ? 3.5 : 2.5) * MAT_SIZE;
+  return findSize(groupSize).reach * MAT_SIZE;
 }
 
 // ---------------------------------------------------------------- Lightning
@@ -52,24 +59,24 @@ export interface Strike {
   at: number;
 }
 
-let plannedFor = '';
+let plannedFor = NaN;
 let plannedStrikes: readonly Strike[] = [];
 let strikeTimes: readonly number[] = [];
 
 /** All flashes of a round. Rather from the outside to the inside, faster and faster, until nothing is left. */
 export function getStrikes(state: LevelState): readonly Strike[] {
-  const key = `${state.seed} ${state.groupSize > 8}`;
+  const key = state.seed * SIZES.length + SIZES.indexOf(findSize(state.groupSize));
   if (key === plannedFor) return plannedStrikes;
   plannedFor = key;
   const order = MATS
-    .map((mat, index) => ({ mat, index, rank: (Math.hypot(mat.column, mat.row) / 3.5) * 0.62 + hashNumber(state.seed * 13 + index * 7) * 0.7 }))
+    .map((mat, index) => ({ mat, index, rank: (Math.hypot(mat.column, mat.row) / findSize(state.groupSize).reach) * 0.62 + hashNumber(state.seed * 13 + index * 7) * 0.7 }))
     .filter(({ mat }) => isMatUsed(mat, state.groupSize))
     .sort((first, second) => second.rank - first.rank);
-  const isSmall = order.length < 30;
+  const [firstPause, lastPause] = order.length < 30 ? [3.6, 1.9] : order.length < 40 ? [3, 1.15] : [1.7, 0.75];
   let at = FIRST_STRIKE;
   plannedStrikes = order.map(({ index }, count) => {
     const strike = { mat: index, at };
-    at += mix(isSmall ? 3.6 : 3, isSmall ? 1.9 : 1.15, count / order.length);
+    at += mix(firstPause!, lastPause!, count / order.length);
     return strike;
   });
   const times = MATS.map(() => Infinity);
@@ -155,12 +162,13 @@ export function getStormGust(courseTime: number, state: LevelState): { x: number
 
 /** Whoever fell off circles the raft, all of them at the same distance from each other. */
 export function getRiderAngle(place: number, courseTime: number): number {
-  return ((place * 5) % 24) / 24 * Math.PI * 2 + courseTime * 0.1;
+  // The golden angle spreads any number of them evenly.
+  return place * 2.39996 + courseTime * 0.1;
 }
 
 /** The more pilots blow, the longer each one has to catch her breath. */
 export function getPuffPause(riderCount: number): number {
-  return 2.2 + riderCount * 0.3;
+  return Math.min(9, 2.2 + riderCount * 0.3);
 }
 
 export function getRiderPosition(angle: number): Vec3 {
@@ -207,8 +215,8 @@ MATS.forEach((_, mat) => list.add({
 
 const neighborsOfCell = new Map<number, Solid[]>();
 const getCell = (column: number, row: number): number => column * 100 + row;
-for (let column = -5; column <= 5; column++) {
-  for (let row = -5; row <= 5; row++) {
+for (let column = -6; column <= 6; column++) {
+  for (let row = -6; row <= 6; row++) {
     neighborsOfCell.set(getCell(column, row), list.solids.filter((_, mat) => Math.abs(MATS[mat]!.column - column) <= 1 && Math.abs(MATS[mat]!.row - row) <= 1));
   }
 }
@@ -222,35 +230,28 @@ export function findMat(point: Vec3): number {
   return MATS.findIndex((mat) => mat.column === column && mat.row === row);
 }
 
-function getSpawnAngle(place: number, state: LevelState): number {
-  const count = Math.min(state.groupSize, 12);
-  return ((place % 12) / count + (place >= 12 ? 0.5 / count : 0)) * Math.PI * 2;
-}
+const getStart = (place: number, state: LevelState): ReturnType<typeof getRingPlace> => getRingPlace(place, getRaftRadius(state.groupSize) * 0.74);
 
 export const STORM_LEVEL: Level = {
   id: 'storm',
   name: 'Gewitternacht',
-  task: 'Wer bleibt am längsten oben?',
+  task: 'Bleib auf dem Floß, bis alle anderen unten sind',
+  hint: 'Runter von den Matten, die aufleuchten',
   seconds: 110,
   fallHeight: -9,
-  checkpoints: [{ distance: 0, height: 0, name: 'Floß' }],
+  checkpoints: ONLY_START,
   slide: 15,
-  isKnockout: true,
+  course: null,
+  viewReach: 33,
+  touchables: [],
   solids: list.solids,
   createState: (seed, groupSize) => createLevelState(seed, groupSize),
-  getSpawn(_, place, state, courseTime = -1) {
-    if (courseTime > 0) {
-      // Back onto one of the mats that stay for longest.
-      const last = getStrikes(state).filter((strike) => strike.at > courseTime + WARNING_SECONDS + 1.5).slice(-6);
-      const mat = MATS[last[place % Math.max(1, last.length)]?.mat ?? MATS.findIndex(({ x, z }) => x === 0 && z === 0)]!;
-      return createVector(mat.x, 0, mat.z);
-    }
-    const angle = getSpawnAngle(place, state);
-    const radius = place >= 12 ? 3.4 : getRaftRadius(state.groupSize) * 0.68;
-    return createVector(Math.sin(angle) * radius, 0.12, Math.cos(angle) * radius);
+  getSpawn(_, place, state) {
+    const { x, z } = getStart(place, state);
+    return createVector(x, 0.12, z);
   },
   // Everybody looks to the middle.
-  getFacing: (place, state) => getSpawnAngle(place, state),
+  getFacing: (place, state) => getStart(place, state).angle,
   findSolidsNear,
   getWind,
   getBlast(point, courseTime, seconds, state) {

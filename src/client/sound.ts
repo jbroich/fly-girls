@@ -3,7 +3,7 @@ import type { Scene } from './party.ts';
 
 /* All sounds and the music are made here, there are no recordings. */
 
-type Effect = 'jump' | 'land' | 'hit' | 'glide' | 'dive' | 'fall' | 'bounce' | 'bump' | 'spring' | 'shove' | 'shoved' | 'respawn' | 'checkpoint' | 'finish' | 'tick' | 'go' | 'click' | 'win' | 'lose' | 'grab' | 'deliver' | 'lost' | 'out' | 'puff' | 'warn' | 'thunder';
+type Effect = 'jump' | 'land' | 'hit' | 'glide' | 'dive' | 'fall' | 'bounce' | 'bump' | 'spring' | 'shove' | 'shoved' | 'respawn' | 'checkpoint' | 'finish' | 'tick' | 'go' | 'click' | 'win' | 'lose' | 'out' | 'puff' | 'warn' | 'thunder' | 'door' | 'stamp' | 'signal' | 'drop' | 'ready' | 'switch';
 
 const PLAN_AHEAD_SECONDS = 0.22;
 
@@ -116,9 +116,19 @@ export class Sound {
       case 'tick': return playNotes([0], 0, 0.28);
       case 'go': return playNotes([12, 12], 0.02, 0.3);
       case 'click': return this.playTone('sine', 520, 760, 0.07, 0.16);
-      case 'grab': return playNotes([7, 12], 0.05, 0.16);
-      case 'deliver': return playNotes([12, 16, 19, 24], 0.06, 0.2);
-      case 'lost': return playNotes([7, 3, -2], 0.09, 0.2);
+      case 'switch': return this.playTone('sine', 760, 620, 0.06, 0.12);
+      case 'ready': return this.playTone('sine', 880, 1180, 0.09, 0.1);
+      case 'door':
+        this.playNoise(2600, 500, 0.18, 0.45);
+        this.playTone('triangle', 190, 70, 0.2, 0.4);
+        return this.playTone('sine', 95, 55, 0.25, 0.35, 0.2);
+      case 'stamp':
+        this.playTone('sine', 130, 34, 0.32, 0.7);
+        return this.playNoise(600, 140, 0.14, 0.4);
+      case 'signal': return playNotes([12, 19, 12, 19], 0.075, 0.2);
+      case 'drop':
+        this.playNoise(900, 120, 0.5, 0.4);
+        return this.playTone('sine', 300, 60, 0.5, 0.35);
       case 'out': return playNotes([12, 7, 3, -5], 0.13, 0.2);
       case 'puff': return this.playNoise(300, 1300, 0.55, 0.4);
       case 'warn':

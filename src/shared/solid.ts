@@ -12,7 +12,8 @@ export type SolidLook =
   | 'runway' | 'deck' | 'checkpoint' | 'finish' | 'rail' | 'barrier'
   | 'propeller' | 'hub' | 'belt' | 'suitcase' | 'hatch'
   | 'cushion' | 'bridge' | 'beam' | 'windbreak' | 'ramp' | 'tyre' | 'post' | 'spring' | 'mailbag'
-  | 'square' | 'pier' | 'drum' | 'lighthouse' | 'mailbox' | 'raft';
+  | 'wall' | 'door' | 'stamp' | 'raft'
+  | 'disc' | 'rotor' | 'tower' | 'roller' | 'bumper' | 'tile' | 'crate';
 
 export interface Solid {
   index: number;
@@ -27,6 +28,10 @@ export interface Solid {
   knock: number;
   /** Throws up whoever steps on it, and forward if `forward` is not 0. */
   launch: { up: number; forward: number } | null;
+  /** Pushes back whoever runs against it, in meters per second. */
+  bounce: number;
+  /** Its number among the things of a level that react to a touch, or -1. */
+  touchable: number;
   /** Variant for the look, for example the color of a suitcase. */
   variant: number;
   /** Where it is, or `null` while it is not there. */
@@ -41,7 +46,7 @@ export class SolidList {
     const reach = shape.kind === 'box'
       ? Math.hypot(shape.half.x, shape.half.y, shape.half.z)
       : Math.hypot(shape.radius, shape.halfHeight);
-    this.solids.push({ moves: false, beltSpeed: 0, knock: 0, launch: null, variant: 0, ...solid, reach, index: this.solids.length });
+    this.solids.push({ moves: false, beltSpeed: 0, knock: 0, launch: null, bounce: 0, touchable: -1, variant: 0, ...solid, reach, index: this.solids.length });
   }
 
   addStatic(look: SolidLook, shape: Shape, position: Vec3, extra: Partial<Solid> = {}, rotation: Quaternion = NO_ROTATION): void {

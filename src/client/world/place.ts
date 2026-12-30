@@ -8,7 +8,7 @@ import type { Effects } from '../effects.ts';
 import { createLacquer } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
 import type { PilotPose } from '../pilot.ts';
-import { join, paint, place } from '../shapes.ts';
+import { ball, createIsland, dome, join, paint, pill, place, ring } from '../shapes.ts';
 import { addHaze } from '../sky.ts';
 import type { CloudPlan, Raft, Weather } from '../sky.ts';
 import { createArrows, createBanner, createBulges, createStripes, createTiles } from '../textures.ts';
@@ -26,8 +26,10 @@ export interface Moment {
   /** Counts the beats of the music. */
   beat: number;
   excitement: number;
-  /** The own pilot, or where the group stands. */
+  /** The pilot in the middle of the picture, or where the group stands. */
   focus: Vec3;
+  /** Where the camera is. */
+  eye: THREE.Vector3;
   poses: ReadonlyMap<number, PilotPose>;
   ownId: number;
   effects: Effects;
@@ -115,7 +117,7 @@ export function fadeAlongY(geometry: THREE.BufferGeometry, getStrength: (share: 
 
 const materials = new Map<SolidLook, THREE.Material>();
 
-function createMaterial(look: SolidLook): THREE.Material {
+export function createMaterial(look: SolidLook): THREE.Material {
   const createMat = (base: string, second: string, line: string): THREE.Material => {
     const bulges = createBulges();
     return createLacquer({ map: createTiles(base, second, line), normalMap: bulges, clearcoatNormalMap: bulges, roughness: 0.52, clearcoat: 0.85, clearcoatRoughness: 0.2 });
@@ -127,8 +129,7 @@ function createMaterial(look: SolidLook): THREE.Material {
     case 'finish': return createMat('#ffb91f', '#ffcd52', '#fffaf0');
     case 'ramp': return createMat('#ff7b4f', '#ff936c', '#ffe9d4');
     case 'beam': return createMat('#35b6d6', '#5accec', '#f2fdff');
-    case 'square': return createMat('#a78be0', '#bba3ec', '#f3ebff');
-    case 'pier': return createMat('#1f9fb5', '#3cb9cb', '#e6fbff');
+    case 'wall': return createMat('#2f7fe0', '#4c98f0', '#e8f3ff');
     case 'raft': return createMat('#ffffff', '#e9ecff', '#ffffff');
     case 'rail': case 'post': return createLacquer({ map: createStripes(PALETTE.coral, PALETTE.cream) });
     case 'barrier': return createLacquer({ map: createStripes(PALETTE.ink, PALETTE.sun) });
@@ -156,7 +157,9 @@ interface GullPlace {
 }
 
 /** Looks that are never merged into the standing parts, because every piece moves or has its own picture. */
-const SINGLE_LOOKS: readonly SolidLook[] = ['belt', 'barrier', 'spring', 'drum'];
+const SINGLE_LOOKS: readonly SolidLook[] = ['belt', 'barrier', 'spring'];
+/** Moving things that a place draws itself, all of a kind together or in a way of its own. */
+const OWN_LOOKS: readonly SolidLook[] = ['raft', 'tile', 'crate', 'disc', 'stamp', 'wall'];
 
 export abstract class Place {
   abstract readonly weather: Weather;
@@ -193,6 +196,7 @@ export abstract class Place {
     const still = new Map<THREE.Material, THREE.BufferGeometry[]>();
     const state = this.level.createState(1, 2);
     for (const solid of this.level.solids) {
+      if (OWN_LOOKS.includes(solid.look)) continue;
       if (solid.moves || SINGLE_LOOKS.includes(solid.look)) {
         this.createMover(solid);
         continue;
@@ -230,6 +234,32 @@ export abstract class Place {
     mesh.castShadow = mesh.receiveShadow = true;
     parent.add(mesh);
     return mesh;
+  }
+
+  /** Many of the same thing in one draw call. */
+  protected addInstances(geometry: THREE.BufferGeometry, material: THREE.Material, count: number): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(geometry, material, count);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    this.group.add(mesh);
+    return mesh;
+  }
+
+  /** An island in front of a round place, where everybody meets after the round. The camera has the back wall behind them. */
+  protected createStage({ x, y, z }: Vec3, colors: { wall: string; rays: string; frame: string }): void {
+    const parts = [createIsland(13.5, 9.5, 13, 9, { at: [x, y - 1.25, z + 3] }), dome(9.2, Math.PI / 2, colors.wall, { at: [x, y - 0.6, z + 12.6], scale: [1.15, 0.92, 0.5] }, 36)];
+    for (let ray = 0; ray < 14; ray++) {
+      parts.push(paint(place(new THREE.CircleGeometry(8.4, 6, (ray / 14) * Math.PI, Math.PI / 14), { at: [x, y - 0.5, z + 9.3], turn: [0, Math.PI, 0], scale: [1.15, 0.92, 1] }), ray % 2 ? colors.rays : colors.wall, 'cloth'));
+    }
+    parts.push(place(ring(8.7, 0.46, colors.frame, {}, Math.PI), { at: [x, y - 0.5, z + 9.3], scale: [1.15, 0.92, 1] }));
+    parts.push(ball(1.15, PALETTE.sun, { at: [x, y + 5.1, z + 9.1], scale: [1, 1, 0.3] }, 26), ball(0.5, PALETTE.coral, { at: [x, y + 5.1, z + 8.75], scale: [1, 1, 0.5] }));
+    for (const side of [-1, 1]) {
+      for (const [feather, length] of [3, 2.3, 1.5].entries()) {
+        parts.push(pill(0.29, length, PALETTE.cream, { at: [x + side * (1 + length / 2), y + 5.5 - feather * 0.56, z + 9.1], turn: [0, 0, side * (Math.PI / 2 + 0.16 - feather * 0.1)], scale: [1, 1, 0.5] }));
+      }
+    }
+    this.addMesh(join(parts));
+    this.addMesh(createShell({ shape: { kind: 'box', half: { x: 10.5, y: 0.4, z: 7 } } }, 4), getMaterial('runway')).position.set(x, y - 0.4, z + 3.4);
   }
 
   protected addSpinner(object: THREE.Object3D, axis: 'x' | 'y' | 'z', speed: number): void {
@@ -306,4 +336,12 @@ export abstract class Place {
 
   /** A pilot was thrown up here. */
   releaseSpring(_position: Vec3): void {}
+
+  /** Whether somebody can stand here in the picture after the round. */
+  hasRoomAt(_position: Vec3, _state: LevelState): boolean {
+    return true;
+  }
+
+  /** Keeps the camera on this side of the walls. */
+  keepInside(_camera: THREE.Vector3): void {}
 }

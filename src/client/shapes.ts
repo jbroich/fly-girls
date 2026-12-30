@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from './palette.ts';
 
@@ -55,21 +56,50 @@ export function place(geometry: THREE.BufferGeometry, { at = [0, 0, 0], turn = [
   return geometry;
 }
 
+/** 1 for the full shape, less for one that is only seen from far away. */
+let fineness = 1;
+const TINY_RADIUS = 0.05;
+
+/** Whatever is built inside has fewer corners, and tiny parts are left out. */
+export function buildCoarse<Result>(share: number, build: () => Result): Result {
+  fineness = share;
+  try {
+    return build();
+  } finally {
+    fineness = 1;
+  }
+}
+
+/** Number of corners for the current fineness, but never fewer than `least`. */
+const cut = (count: number, least: number): number => Math.max(least, Math.round(count * fineness));
+
 export function join(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  return mergeGeometries(parts)!;
+  const isBigEnough = (part: THREE.BufferGeometry): boolean => {
+    part.computeBoundingSphere();
+    return part.boundingSphere!.radius > TINY_RADIUS;
+  };
+  return mergeGeometries(fineness < 1 ? parts.filter(isBigEnough) : parts)!;
 }
 
 export const ball = (radius: number, color: string, placement: Placement = {}, detail = 18): THREE.BufferGeometry =>
-  paint(place(new THREE.SphereGeometry(radius, detail, Math.round(detail * 0.7)), placement), color, placement.finish);
+  paint(place(new THREE.SphereGeometry(radius, cut(detail, 6), cut(detail * 0.7, 4)), placement), color, placement.finish);
+
+/** The upper part of a ball, open below. `opening` is the angle from the top to its edge. */
+export const dome = (radius: number, opening: number, color: string, placement: Placement = {}, detail = 26): THREE.BufferGeometry =>
+  paint(place(new THREE.SphereGeometry(radius, cut(detail, 8), cut(detail * 0.6, 4), 0, Math.PI * 2, 0, opening), placement), color, placement.finish);
 
 export const pill = (radius: number, length: number, color: string, placement: Placement = {}): THREE.BufferGeometry =>
-  paint(place(new THREE.CapsuleGeometry(radius, length, 5, 12), placement), color, placement.finish);
+  paint(place(new THREE.CapsuleGeometry(radius, length, cut(5, 2), cut(12, 5)), placement), color, placement.finish);
 
 export const ring = (radius: number, thickness: number, color: string, placement: Placement = {}, arc = Math.PI * 2): THREE.BufferGeometry =>
-  paint(place(new THREE.TorusGeometry(radius, thickness, 10, 26, arc), placement), color, placement.finish);
+  paint(place(new THREE.TorusGeometry(radius, thickness, cut(10, 4), cut(26, 8), arc), placement), color, placement.finish);
 
 export const tube = (top: number, bottom: number, height: number, color: string, placement: Placement = {}, segments = 20): THREE.BufferGeometry =>
-  paint(place(new THREE.CylinderGeometry(top, bottom, height, segments), placement), color, placement.finish);
+  paint(place(new THREE.CylinderGeometry(top, bottom, height, cut(segments, 6)), placement), color, placement.finish);
+
+/** A box with soft edges. */
+export const block = (width: number, height: number, depth: number, softness: number, color: string, placement: Placement = {}, corners = 3): THREE.BufferGeometry =>
+  paint(place(fineness < 1 ? new THREE.BoxGeometry(width, height, depth) : new RoundedBoxGeometry(width, height, depth, corners, softness), placement), color, placement.finish);
 
 /** An island that floats: a soft green top that hangs over the edge, and below it earth and rock in layers. */
 export function createIsland(width: number, depth: number, height: number, seed: number, { at = [0, 0, 0] }: Placement = {}): THREE.BufferGeometry {

@@ -1,5 +1,5 @@
 import type { Controls } from '../shared/body.ts';
-import { clamp } from '../shared/math.ts';
+import { clamp, turnTowards } from '../shared/math.ts';
 
 const KEYS: Record<string, 'left' | 'right' | 'forward' | 'back' | 'jump' | 'dive' | 'shove'> = {
   KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyW: 'forward', ArrowUp: 'forward',
@@ -22,6 +22,10 @@ export class Input {
   private lookPointer: number | null = null;
   private lookFrom = { x: 0, y: 0 };
   private isActive = false;
+  /** Only looks around, without catching the mouse. */
+  private isWatching = false;
+  /** Called with a direction when somebody who watches wants to see another pilot. */
+  onSwitch: (direction: 1 | -1) => void = () => {};
   private secondsSinceLook = 10;
   private readonly stage: HTMLElement;
 
@@ -31,6 +35,8 @@ export class Input {
       if (event.target instanceof HTMLInputElement || !KEYS[event.code]) return;
       if (this.isActive) event.preventDefault();
       this.held.add(event.code);
+      const action = KEYS[event.code];
+      if (this.isWatching && !event.repeat && (action === 'left' || action === 'right')) this.onSwitch(action === 'right' ? 1 : -1);
     });
     addEventListener('keyup', (event) => this.held.delete(event.code));
     addEventListener('blur', () => this.release());
@@ -45,14 +51,20 @@ export class Input {
     this.connectTouch();
   }
 
-  setActive(isActive: boolean): void {
-    if (isActive === this.isActive) return;
+  setActive(isActive: boolean, isWatching = false): void {
+    if (isActive === this.isActive && isWatching === this.isWatching) return;
     this.isActive = isActive;
-    document.body.classList.toggle('playing', isActive);
-    if (!isActive) {
-      this.release();
-      if (document.pointerLockElement) document.exitPointerLock();
-    }
+    this.isWatching = isWatching;
+    document.body.classList.toggle('playing', isActive && !isWatching);
+    if (isActive && !isWatching) return;
+    this.release();
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  /** Turns the view back by itself while nobody moves it. */
+  easeYaw(target: number, seconds: number): void {
+    if (this.secondsSinceLook < 2.5) return;
+    this.yaw = turnTowards(this.yaw, target, 1 - Math.exp(-1.8 * seconds));
   }
 
   private release(): void {
@@ -64,7 +76,7 @@ export class Input {
 
   private startLooking(event: PointerEvent): void {
     if (!this.isActive) return;
-    if (event.pointerType === 'mouse') {
+    if (event.pointerType === 'mouse' && !this.isWatching) {
       // The first click only catches the mouse, from then on a click shoves.
       if (document.pointerLockElement) this.isMouseShoving = true;
       // Refused in some frames, dragging works there as well.

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ACTIONS, STEP, createBody, stepBody } from '../src/shared/body.ts';
 import type { Body } from '../src/shared/body.ts';
-import { hasFloor } from '../src/shared/level.ts';
 import type { LevelState } from '../src/shared/level.ts';
 import { MATS, STORM_LEVEL, WARNING_SECONDS, getLean, getPuffPause, getRiderAngle, getStrikes, isMatUsed, lean } from '../src/shared/levels/storm.ts';
 import type { Motion } from '../src/shared/protocol.ts';
@@ -20,27 +19,20 @@ function simulate(body: Body, state: LevelState, from: number, seconds: number):
   return events;
 }
 
-function placeOnMat(state: LevelState, mat: number, spares = 0): Body {
-  const body = createBody(STORM_LEVEL, state, 0, spares);
+function placeOnMat(state: LevelState, mat: number): Body {
+  const body = createBody(STORM_LEVEL, state, 0);
   body.position = { x: MATS[mat]!.x + 0.3, y: 0.05, z: MATS[mat]!.z };
   return body;
 }
 
-test('everybody starts on the raft, in every group size', () => {
-  for (const groupSize of [1, 2, 8, 9, 24]) {
-    const state = STORM_LEVEL.createState(5, groupSize);
-    for (let place = 0; place < groupSize; place++) assert.ok(hasFloor(STORM_LEVEL, STORM_LEVEL.getSpawn(0, place, state), 0, state), `place ${place} of ${groupSize}`);
-  }
-});
-
 test('lightning takes every mat once, with more and more haste, and the last pilot has nothing left', () => {
-  for (const groupSize of [6, 20]) {
+  for (const groupSize of [6, 20, 60]) {
     const state = STORM_LEVEL.createState(11, groupSize);
     const strikes = getStrikes(state);
     assert.equal(new Set(strikes.map((strike) => strike.mat)).size, MATS.filter((mat) => isMatUsed(mat, groupSize)).length);
     assert.ok(strikes[0]!.at - WARNING_SECONDS > 3);
     const pauses = strikes.slice(1).map((strike, index) => strike.at - strikes[index]!.at);
-    assert.ok(pauses[0]! > pauses.at(-1)! + 1);
+    assert.ok(pauses[0]! > pauses.at(-1)! * 1.7);
     assert.ok(strikes.at(-1)!.at < STORM_LEVEL.seconds - 5);
   }
 });
@@ -54,19 +46,13 @@ test('whoever stands where lightning strikes is thrown off her feet, beside it n
   assert.ok(!simulate(safe, state, at - 0.5, 1).includes('hit'));
 });
 
-test('a fall is the end, except with a spare parachute', () => {
+test('a fall is the end', () => {
   const state = STORM_LEVEL.createState(3, 20);
   const { mat, at } = getStrikes(state)[0]!;
-  const fallOff = (spares: number): Body => {
-    const body = placeOnMat(state, mat, spares);
-    body.position.y = -3;
-    simulate(body, state, at + 2, 4);
-    return body;
-  };
-  assert.ok(fallOff(0).isOut);
-  const saved = fallOff(1);
-  assert.ok(!saved.isOut);
-  assert.ok(saved.isGrounded && Math.abs(saved.position.y) < 1);
+  const body = placeOnMat(state, mat);
+  body.position.y = -3;
+  assert.ok(simulate(body, state, at + 2, 4).includes('out'));
+  assert.ok(body.isOut);
 });
 
 test('the raft leans to where most pilots stand, but never too far', () => {
@@ -136,10 +122,11 @@ test('the last pilot on the raft wins, the others rank by how long they stayed',
   assert.equal(stage.room.getPhase(), 'results');
   const ranks = new Map(stage.room.createView().pilots.map((pilot) => [pilot.id, pilot.rank]));
   assert.equal(ranks.get(people[0]!), 1);
-  assert.equal(ranks.get(people[1]!), 2);
+  assert.equal(ranks.get(people[2]!), 2);
+  assert.equal(ranks.get(people[1]!), 3);
 });
 
-for (const crowd of [2, 7, 24]) {
+for (const crowd of [2, 7, 36]) {
   test(`the storm always ends with ${crowd} bots`, () => {
     const stage = createStage({ plan: 'storm', crowd }, { seed: crowd + 1 });
     const mia = stage.addPerson('Mia', true);

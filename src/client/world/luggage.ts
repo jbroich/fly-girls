@@ -1,0 +1,103 @@
+import * as THREE from 'three';
+import {
+  COLUMN_COUNT, COLUMN_WIDTH, CRATE_HALF_DEPTH, FIELD_HALF, HIGH_HEIGHT, LOW_HEIGHT, LUGGAGE_LEVEL, SCANNER_Z, WALL_SLOTS, getWall, getWallSpeed,
+} from '../../shared/levels/luggage.ts';
+import { PALETTE } from '../palette.ts';
+import { ball, block, createIsland, join, paint, pill, place, ring, tube } from '../shapes.ts';
+import { EVENING } from '../sky.ts';
+import type { Weather } from '../sky.ts';
+import { ArenaPlace } from './arena.ts';
+import { createGlow, painted } from './place.ts';
+import type { Moment } from './place.ts';
+import { createSuitcase } from './toys.ts';
+
+/** Late afternoon, warm and golden. */
+const AFTERNOON: Weather = {
+  ...EVENING, high: '#3c6fd0', middle: '#8fb6ee', low: '#ffe2b0', glow: '#ff9a4a', sunDirection: [-0.66, 0.55, 0.5], sunColor: '#ffd39a', sunStrength: 4,
+  ambience: 1.3, cloudLight: '#ffeed8', cloudShade: '#8b8fdc', cloudGlow: '#ff9f6a', stars: 0,
+};
+
+const KIND_COUNT = 3;
+
+export class LuggagePlace extends ArenaPlace {
+  readonly weather = AFTERNOON;
+  private readonly lows: THREE.InstancedMesh[];
+  private readonly highs: THREE.InstancedMesh[];
+  private readonly strips: THREE.Mesh[] = [];
+
+  constructor() {
+    super(LUGGAGE_LEVEL, { seatsAt: 23, islandsAt: 38, height: 1.6, podium: { x: 0, y: 0, z: 42 }, feet: [{ x: 0, y: -10, z: -5 }, { x: 0, y: -10, z: 5 }] });
+    this.createSolids();
+    const most = COLUMN_COUNT * WALL_SLOTS;
+    const half = { x: COLUMN_WIDTH / 2 - 0.05, z: CRATE_HALF_DEPTH };
+    this.lows = Array.from({ length: KIND_COUNT }, (_, kind) => this.addInstances(createSuitcase({ x: half.x, y: LOW_HEIGHT / 2, z: half.z }, kind), painted, most));
+    this.highs = Array.from({ length: KIND_COUNT }, (_, kind) => this.addInstances(createTrunk(half.x, HIGH_HEIGHT / 2, half.z, kind), painted, most));
+    this.addMesh(join([createIsland(9.6, 14, 13, 7, { at: [0, -1.3, 0] })]));
+    this.createScanner();
+    this.createStage(this.podium, { wall: '#e0644a', rays: '#f07f62', frame: PALETTE.cream });
+    this.createSurroundings();
+  }
+
+  /** The machine that spits out the walls, with rubber strips that swing when one comes. */
+  private createScanner(): void {
+    const z = SCANNER_Z - 1.2;
+    const width = FIELD_HALF.x * 2;
+    this.addMesh(join([
+      block(width + 3, 1.6, 4, 0.5, PALETTE.petrol, { at: [0, 4.6, z] }), block(width + 3.6, 0.5, 4.5, 0.2, PALETTE.sun, { at: [0, 5.5, z] }),
+      ...[-1, 1].flatMap((side) => [
+        block(1.3, 7.4, 4, 0.45, PALETTE.petrol, { at: [side * (FIELD_HALF.x + 0.95), 1.2, z] }),
+        ...[0, 1, 2].map((lamp) => ball(0.26, [PALETTE.coral, PALETTE.sun, PALETTE.mint][lamp]!, { at: [side * (FIELD_HALF.x + 0.95), 3.6 - lamp * 0.8, z + 2.05], scale: [1, 1, 0.5] }, 14)),
+        ring(1, 0.18, PALETTE.steel, { at: [side * 4.6, 6.6, z], turn: [0, side * 0.5, 0] }), tube(0.14, 0.2, 1.4, PALETTE.steel, { at: [side * 4.6, 6.1, z] }),
+      ]),
+    ]));
+    this.addBanner('SPERRGEPÄCK', 9.4, { x: 0, y: 4.6, z: z + 1.95 }, PALETTE.coral);
+    const inside = new THREE.Mesh(new THREE.PlaneGeometry(width + 0.4, 4), createGlow('#1c2b36', 1));
+    inside.position.set(0, 2, SCANNER_Z + 0.3);
+    this.group.add(inside);
+    for (let strip = 0; strip < COLUMN_COUNT * 2; strip++) {
+      const mesh = this.addMesh(block(COLUMN_WIDTH / 2 - 0.08, 3.7, 0.07, 0.03, strip % 2 ? '#ffb23c' : '#ff8a3c', { at: [0, -1.85, 0], finish: 'rubber' }));
+      mesh.position.set((strip - (COLUMN_COUNT * 2 - 1) / 2) * (COLUMN_WIDTH / 2), 3.9, SCANNER_Z + 0.55);
+      this.strips.push(mesh);
+    }
+  }
+
+  override update(moment: Moment): void {
+    super.update(moment);
+    const { courseTime, state, time, effects } = moment;
+    const matrix = new THREE.Matrix4();
+    for (const mesh of [...this.lows, ...this.highs]) mesh.count = 0;
+    for (const solid of LUGGAGE_LEVEL.solids) {
+      if (solid.look !== 'crate') continue;
+      const pose = solid.getPose(courseTime, state);
+      if (!pose) continue;
+      const wall = getWall(Math.floor(solid.variant / 2 / COLUMN_COUNT), courseTime)!;
+      const kind = (wall.number * 2 + Math.floor(solid.variant / 2)) % KIND_COUNT;
+      const mesh = (solid.variant % 2 ? this.highs : this.lows)[kind]!;
+      // Heavy pieces rumble along.
+      const rumble = Math.abs(Math.sin(time * 9 + solid.variant)) * 0.03;
+      mesh.setMatrixAt(mesh.count++, matrix.makeTranslation(pose.position.x, pose.position.y + rumble, pose.position.z));
+      if (Math.random() < 0.03 && wall.z < FIELD_HALF.z) effects.addDust({ x: pose.position.x, y: 0, z: pose.position.z + CRATE_HALF_DEPTH }, 1, 0.8);
+    }
+    for (const mesh of [...this.lows, ...this.highs]) mesh.instanceMatrix.needsUpdate = true;
+
+    // Pushed aside by whatever comes through right now
+    const passing = Array.from({ length: WALL_SLOTS }, (_, slot) => getWall(slot, courseTime)?.z ?? -100).find((wallZ) => wallZ > SCANNER_Z - 1.4 && wallZ < SCANNER_Z + 2.6);
+    this.strips.forEach((strip, index) => {
+      const swing = passing === undefined ? Math.sin(time * 1.6 + index) * 0.06 : -1.15 * Math.sin(((passing - SCANNER_Z + 1.4) / 4) * Math.PI) * Math.min(1.2, getWallSpeed(courseTime) / 4);
+      strip.rotation.x += (swing - strip.rotation.x) * 0.25;
+    });
+  }
+}
+
+/** A wardrobe trunk that nobody jumps over. */
+function createTrunk(halfWidth: number, halfHeight: number, halfDepth: number, kind: number): THREE.BufferGeometry {
+  const color = ['#3b62e8', '#e8365d', '#7a4fd8'][kind]!;
+  return join([
+    block(halfWidth * 2, halfHeight * 2, halfDepth * 2, 0.18, color),
+    ...[-0.62, 0.62].map((share) => block(halfWidth * 2 + 0.05, 0.24, halfDepth * 2 + 0.05, 0.05, PALETTE.wood, { at: [0, halfHeight * share, 0] })),
+    ...[-1, 1].map((side) => block(0.2, halfHeight * 2 + 0.05, halfDepth * 2 + 0.06, 0.05, PALETTE.sun, { at: [side * halfWidth * 0.55, 0, 0] })),
+    ring(0.24, 0.06, PALETTE.ink, { at: [0, 0.1, halfDepth + 0.05] }), ball(0.36, PALETTE.cream, { at: [0, -halfHeight * 0.3, halfDepth], scale: [1.3, 1, 0.14] }),
+    paint(place(new THREE.CircleGeometry(0.3, 20), { at: [halfWidth * 0.1, halfHeight * 0.8, halfDepth + 0.03] }), PALETTE.mint),
+    pill(0.07, 0.4, PALETTE.steel, { at: [0, halfHeight + 0.05, 0], turn: [0, 0, Math.PI / 2] }),
+  ]);
+}

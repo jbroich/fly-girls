@@ -8,8 +8,6 @@ export interface Pilot {
   view: PilotView;
   motion: Motion;
   motionAt: number;
-  /** Course time from which she can take a parcel again. */
-  handsFreeAt: number;
   /** Course time of her last puff. */
   puffedAt: number;
   /** Server time since when she is gone. */
@@ -23,11 +21,13 @@ export interface Round {
   state: LevelState;
   courseTime: number;
   now: number;
+  quota: number;
+  /** Everybody, also those who only watch. */
   pilots: readonly Pilot[];
+  /** Everybody who started into this round. */
+  flying: readonly Pilot[];
   random(): number;
   announce(message: ServerMessage): void;
-  /** Tells everybody that something about the pilots has changed. */
-  announceRoom(): void;
   /** Ends the round after so many seconds at the latest. */
   endWithin(seconds: number): void;
 }

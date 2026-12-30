@@ -1,0 +1,61 @@
+import type { Level, LevelState } from '../shared/level.ts';
+import { STAMPS, getStampHeight } from '../shared/levels/morning.ts';
+import { DROP_WARNING, RING_RADII, getOuterRing, getRingAge } from '../shared/levels/rotor.ts';
+import { CALLS } from '../shared/levels/signal.ts';
+import { MATS, WARNING_SECONDS, getStrikes } from '../shared/levels/storm.ts';
+import { clamp } from '../shared/math.ts';
+import type { Vec3 } from '../shared/math.ts';
+import type { Sound } from './sound.ts';
+
+/* What a place sounds like. Everything follows the course time, so nothing has to be sent for it. */
+
+export interface Ears {
+  level: Level;
+  state: LevelState;
+  /** Everything after `from` and up to `to` is new. */
+  from: number;
+  to: number;
+  /** Where the camera looks. */
+  focus: Vec3;
+  sound: Sound;
+  shakeBy(strength: number): void;
+}
+
+export function playPlace({ level, state, from, to, focus, sound, shakeBy }: Ears): void {
+  const isNow = (at: number): boolean => at > from && at <= to;
+  switch (level.id) {
+    case 'morning': {
+      const isDown = (time: number, stamp: (typeof STAMPS)[number]): boolean => getStampHeight(stamp, time) < 0.05;
+      const nearest = Math.min(...STAMPS.filter((stamp) => isDown(to, stamp) && !isDown(from, stamp)).map((stamp) => Math.abs(focus.z + stamp.distance)));
+      if (nearest > 16) return;
+      sound.play('stamp');
+      return shakeBy(clamp(0.32 - nearest * 0.018, 0.05, 0.3));
+    }
+    case 'rotor':
+      for (let ring = 1; ring <= getOuterRing(state.groupSize) && ring < RING_RADII.length; ring++) {
+        const dropsAt = to - getRingAge(ring, to, state);
+        if (isNow(dropsAt - DROP_WARNING)) sound.play('warn');
+        if (!isNow(dropsAt)) continue;
+        sound.play('drop');
+        shakeBy(0.3);
+      }
+      return;
+    case 'signal':
+      for (const call of CALLS) {
+        if (isNow(call.calledAt)) sound.play('signal');
+        if (isNow(call.fallsAt)) sound.play('drop');
+      }
+      return;
+    case 'storm':
+      // Crackling before lightning strikes, and thunder afterwards
+      for (const strike of getStrikes(state)) {
+        if (isNow(strike.at - WARNING_SECONDS)) sound.play('warn');
+        if (!isNow(strike.at)) continue;
+        sound.play('thunder');
+        const { x, z } = MATS[strike.mat]!;
+        shakeBy(clamp(0.6 - Math.hypot(focus.x - x, focus.z - z) * 0.045, 0.15, 0.5));
+      }
+      return;
+    default:
+  }
+}

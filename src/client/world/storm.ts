@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
-  MATS, MAT_SIZE, RIDER_RADIUS, STORM_LEVEL, WARNING_SECONDS, getMatAge, getPuffWay, getRiderPosition, getStormGust, getStrikes,
+  MATS, MAT_SIZE, RIDER_RADIUS, STORM_LEVEL, WARNING_SECONDS, getMatAge, getPuffWay, getRiderPosition, getStormGust, getStrikes, isMatUsed,
 } from '../../shared/levels/storm.ts';
+import { findFloor } from '../../shared/level.ts';
+import type { LevelState } from '../../shared/level.ts';
 import { clamp, hashNumber, smoothStep } from '../../shared/math.ts';
 import type { Vec3 } from '../../shared/math.ts';
+import { MAX_PILOTS } from '../../shared/protocol.ts';
 import { PALETTE } from '../palette.ts';
 import { ball, createIsland, join, paint, pill, place, ring } from '../shapes.ts';
 import { STORM } from '../sky.ts';
@@ -16,14 +19,14 @@ const SHIP_HEIGHT = 20;
 const ROPE_TOP = SHIP_HEIGHT - 6.2;
 const MAT_COLORS = ['#7be8b8', '#ff8a66', '#58c4ea'].map((color) => new THREE.Color(color));
 const WARNING_COLOR = new THREE.Color(5, 4.2, 1.6);
-const MOST_RIDERS = 24;
-const MOST_PUFFS = 14;
+const MOST_RIDERS = MAX_PILOTS;
+const MOST_PUFFS = 40;
 const BOLT_SECONDS = 0.34;
 const DROP_COUNT = 420;
 
 const RAFTS: readonly Raft[] = Array.from({ length: 6 }, (_, index) => {
   const angle = (index / 6) * Math.PI * 2 + 0.5;
-  return { x: Math.sin(angle) * 24, y: 1.6, z: Math.cos(angle) * 24, turn: angle + Math.PI / 2 };
+  return { x: Math.sin(angle) * 26, y: 1.6, z: Math.cos(angle) * 26, turn: angle + Math.PI / 2 };
 });
 
 const ROCKS: readonly Vec3[] = Array.from({ length: 7 }, (_, index) => {
@@ -66,14 +69,6 @@ export class StormPlace extends Place {
     this.createRain();
   }
 
-  private addInstances(geometry: THREE.BufferGeometry, material: THREE.Material, count: number): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(geometry, material, count);
-    mesh.castShadow = mesh.receiveShadow = true;
-    mesh.frustumCulled = false;
-    this.group.add(mesh);
-    return mesh;
-  }
-
   /** The airship that carries the raft: a striped hull with fins, gondola and lamps. */
   private createShip(): void {
     const hull: THREE.BufferGeometry[] = [];
@@ -110,7 +105,7 @@ export class StormPlace extends Place {
 
   private createRopes(): void {
     MATS.forEach(({ column, row }, mat) => {
-      const isOuter = [[3, 1], [1, 3], [2, 1], [1, 2]].some(([first, second]) => Math.abs(column) === first && Math.abs(row) === second);
+      const isOuter = [[4, 2], [2, 4], [3, 1], [1, 3], [2, 1], [1, 2]].some(([first, second]) => Math.abs(column) === first && Math.abs(row) === second);
       if (!isOuter) return;
       const mesh = this.addMesh(paint(new THREE.CylinderGeometry(0.032, 0.032, 1, 8).translate(0, 0.5, 0), '#a9aed0', 'cloth'));
       const corner = new THREE.Vector3(Math.sign(column) * 1.02, 0.32, Math.sign(row) * 1.02);
@@ -227,7 +222,11 @@ export class StormPlace extends Place {
     }
   }
 
-  private updateMats({ courseTime, state }: Moment): void {
+  override hasRoomAt(position: Vec3, state: LevelState): boolean {
+    return findFloor(STORM_LEVEL, { ...position, y: 0.5 }, -1, state) !== null;
+  }
+
+  private updateMats({ courseTime, state, eye }: Moment): void {
     const matrix = new THREE.Matrix4();
     const color = new THREE.Color();
     const nothing = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -254,9 +253,10 @@ export class StormPlace extends Place {
       const pose = STORM_LEVEL.solids[mat]!.getPose(courseTime, state);
       const { column, row } = MATS[mat]!;
       // Every size of the raft hangs on its outer mats.
-      const isHolding = pose !== null && getMatAge(mat, courseTime, state) < 0 && (state.groupSize > 8) === (column ** 2 + row ** 2 > 5);
-      mesh.visible = isHolding;
-      if (!isHolding) continue;
+      const isHolding = pose !== null && getMatAge(mat, courseTime, state) < 0 && isMatUsed(MATS[mat]!, state.groupSize) && !isMatUsed({ ...MATS[mat]!, column: column + Math.sign(column), row: row + Math.sign(row) }, state.groupSize);
+      // Right in front of the camera, a rope would only be a thick bar across the picture.
+      mesh.visible = isHolding && Math.hypot(eye.x - pose.position.x, eye.z - pose.position.z) > 4.5;
+      if (!mesh.visible || !pose) continue;
       const end = corner.clone().applyQuaternion(new THREE.Quaternion(...pose.rotation)).add(new THREE.Vector3(pose.position.x, pose.position.y, pose.position.z));
       const way = top.clone().sub(end);
       mesh.position.copy(end);

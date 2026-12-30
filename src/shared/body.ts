@@ -22,7 +22,10 @@ const DIVE_SPEED = 9;
 const DIVE_REST_SECONDS = 0.95;
 /** The arms push during the first part, then she has to catch her balance. */
 const SHOVE_SECONDS = 0.45;
-const SHOVE_PAUSE_SECONDS = 1.1;
+/** After a shove, the arms need so long until they can push again. */
+export const SHOVE_COOLDOWN = 4;
+/** On the start grid everybody stands within reach, so nobody can shove in the first moment. */
+export const FIRST_SHOVE = 3;
 const SHOVE_REACH = 1.75;
 const SHOVE_PUSH = 8;
 const STAGGER_SECONDS = 0.6;
@@ -38,7 +41,7 @@ export const BODY_RADIUS = 0.42;
 const BALL_HEIGHTS = [0.42, 0.8, 1.15];
 export const BODY_HEIGHT = 1.57;
 
-/** `ride`: she has fallen off for good and sits on a cloud. */
+/** `ride`: she no longer takes part, because she has fallen off or arrived. */
 export type Action = 'move' | 'glide' | 'dive' | 'tumble' | 'respawn' | 'shove' | 'stagger' | 'ride';
 export const ACTIONS: readonly Action[] = ['move', 'glide', 'dive', 'tumble', 'respawn', 'shove', 'stagger', 'ride'];
 
@@ -82,17 +85,14 @@ export interface Body {
   hasDived: boolean;
   checkpointIndex: number;
   place: number;
-  /** Share of the usual speed, for example with a parcel in her arms. */
-  pace: number;
-  /** How often she comes back in a level where a fall is the end. */
-  spares: number;
+  /** Has fallen off where a fall is the end, or has arrived. She does not move anymore. */
   isOut: boolean;
   events: BodyEvent[];
-  /** Cushions that were touched for the first time since the last step. */
-  touchedCushions: number[];
+  /** Touchable things that have reacted to her in the last step. */
+  touched: number[];
 }
 
-export function createBody(level: Level, state: LevelState, place: number, spares = 0): Body {
+export function createBody(level: Level, state: LevelState, place: number): Body {
   return {
     position: { ...level.getSpawn(0, place, state) },
     velocity: { x: 0, y: 0, z: 0 },
@@ -108,17 +108,20 @@ export function createBody(level: Level, state: LevelState, place: number, spare
     wasJumpHeld: false,
     wasDiveHeld: false,
     wasShoveHeld: false,
-    secondsSinceShove: 10,
+    secondsSinceShove: SHOVE_COOLDOWN,
     secondsSinceShoved: 10,
     hasDived: false,
     checkpointIndex: 0,
     place,
-    pace: 1,
-    spares,
     isOut: false,
     events: [],
-    touchedCushions: [],
+    touched: [],
   };
+}
+
+/** Whether her arms are ready to push. */
+export function canShove(body: Body, courseTime: number): boolean {
+  return courseTime >= FIRST_SHOVE && body.secondsSinceShove >= SHOVE_COOLDOWN;
 }
 
 function setAction(body: Body, action: Action): void {
@@ -164,12 +167,20 @@ function findContact(center: Vec3, solid: Solid, pose: Pose): Contact | null {
     nearest.y = clamp(local.y, -shape.halfHeight, shape.halfHeight);
     isInside = fromAxis <= shape.radius && nearest.y === local.y;
   }
-  if (isInside) return findWayOut(local, solid, pose);
+  if (isInside) return flatten(findWayOut(local, solid, pose), solid);
   const away = { x: local.x - nearest.x, y: local.y - nearest.y, z: local.z - nearest.z };
   const distance = Math.hypot(away.x, away.y, away.z);
   if (distance >= BODY_RADIUS || distance === 0) return null;
   const normal = rotateVector({ x: away.x / distance, y: away.y / distance, z: away.z / distance }, pose.rotation);
-  return { normal, depth: BODY_RADIUS - distance };
+  return flatten({ normal, depth: BODY_RADIUS - distance }, solid);
+}
+
+/** Whatever sweeps across a floor must push to the side. Downwards, it would press her through the floor. */
+function flatten(contact: Contact, solid: Solid): Contact {
+  const { normal, depth } = contact;
+  if (solid.knock === 0 || normal.y >= 0) return contact;
+  const length = Math.hypot(normal.x, normal.z);
+  return { normal: length > 0.01 ? { x: normal.x / length, y: 0, z: normal.z / length } : { x: 1, y: 0, z: 0 }, depth };
 }
 
 /** The center is inside the solid: leave it through the closest side. */
@@ -181,7 +192,7 @@ function findWayOut(local: Vec3, solid: Solid, pose: Pose): Contact {
   const exits: { normal: Vec3; depth: number }[] = [];
   if (shape.kind === 'box') {
     exits.push({ normal: { x: sideX, y: 0, z: 0 }, depth: shape.half.x - Math.abs(local.x) });
-    exits.push({ normal: { x: 0, y: sideY, z: 0 }, depth: shape.half.y - Math.abs(local.y) });
+    if (sideY > 0 || solid.knock === 0) exits.push({ normal: { x: 0, y: sideY, z: 0 }, depth: shape.half.y - Math.abs(local.y) });
     exits.push({ normal: { x: 0, y: 0, z: sideZ }, depth: shape.half.z - Math.abs(local.z) });
   } else {
     const fromAxis = Math.hypot(local.x, local.z) || 1;
@@ -192,8 +203,8 @@ function findWayOut(local: Vec3, solid: Solid, pose: Pose): Contact {
   return { normal: rotateVector(nearestExit.normal, pose.rotation), depth: nearestExit.depth + BODY_RADIUS };
 }
 
-function respawn(level: Level, body: Body, courseTime: number, state: LevelState): void {
-  const spawn = level.getSpawn(body.checkpointIndex, body.place, state, courseTime);
+function respawn(level: Level, body: Body, state: LevelState): void {
+  const spawn = level.getSpawn(body.checkpointIndex, body.place, state);
   body.position = { x: spawn.x, y: spawn.y + 5, z: spawn.z };
   body.velocity = { x: 0, y: 0, z: 0 };
   body.facing = level.getFacing(body.place, state);
@@ -215,7 +226,7 @@ export function knockOver(body: Body, push: Vec3): void {
 
 export function stepBody(level: Level, body: Body, controls: Controls, courseTime: number, state: LevelState, neighbors: readonly Neighbor[]): void {
   body.events.length = 0;
-  body.touchedCushions.length = 0;
+  body.touched.length = 0;
   if (body.isOut) return;
   body.actionSeconds += STEP;
   body.secondsSinceShove += STEP;
@@ -240,8 +251,11 @@ export function stepBody(level: Level, body: Body, controls: Controls, courseTim
       carrierX = carrier.x;
       carrierZ = carrier.z;
     }
-    carrierX += body.groundNormal.x * level.slide;
-    carrierZ += body.groundNormal.z * level.slide;
+    // Before the start signal nobody can hold on to anything, so nothing slips yet.
+    if (courseTime >= 0) {
+      carrierX += body.groundNormal.x * level.slide;
+      carrierZ += body.groundNormal.z * level.slide;
+    }
   }
 
   const blast = body.action === 'respawn' ? null : level.getBlast?.(body.position, courseTime, STEP, state);
@@ -252,10 +266,10 @@ export function stepBody(level: Level, body: Body, controls: Controls, courseTim
   // Running
   const length = Math.hypot(controls.moveX, controls.moveZ);
   // On the parachute she can only steer a little, so that nobody lands beside the platform.
-  const scale = (length > 1 ? 1 / length : 1) * RUN_SPEED * body.pace * (body.action === 'respawn' ? 0.2 : 1);
+  const scale = (length > 1 ? 1 / length : 1) * RUN_SPEED * (body.action === 'respawn' ? 0.2 : 1);
   if (canSteer) {
     const isBraking = (velocity.x - carrierX) * controls.moveX + (velocity.z - carrierZ) * controls.moveZ <= 0
-      || Math.hypot(velocity.x - carrierX, velocity.z - carrierZ) > length * RUN_SPEED * body.pace;
+      || Math.hypot(velocity.x - carrierX, velocity.z - carrierZ) > length * RUN_SPEED;
     const acceleration = body.isGrounded ? (isBraking ? BRAKE_ACCELERATION : GROUND_ACCELERATION) : AIR_ACCELERATION;
     velocity.x = moveTowards(velocity.x, controls.moveX * scale + carrierX + wind.x, acceleration * STEP);
     velocity.z = moveTowards(velocity.z, controls.moveZ * scale + carrierZ + wind.z, acceleration * STEP);
@@ -287,8 +301,7 @@ export function stepBody(level: Level, body: Body, controls: Controls, courseTim
   }
 
   // Shoving: a step forward with both arms. Whoever stands there notices it herself, see `collideWithNeighbors`.
-  // Whoever carries something has no hand free.
-  if (body.action === 'move' && controls.shove && body.pace === 1 && !body.wasShoveHeld && body.secondsSinceShove > SHOVE_PAUSE_SECONDS) {
+  if (body.action === 'move' && controls.shove && !body.wasShoveHeld && canShove(body, courseTime)) {
     velocity.x -= Math.sin(body.facing) * 3;
     velocity.z -= Math.cos(body.facing) * 3;
     body.secondsSinceShove = 0;
@@ -313,7 +326,11 @@ export function stepBody(level: Level, body: Body, controls: Controls, courseTim
   if (body.isGrounded && body.groundNormal.y < 0.999) {
     // Follow the slope instead of hopping down it.
     const { groundNormal } = body;
-    velocity.y = -(groundNormal.x * velocity.x + groundNormal.z * velocity.z) / groundNormal.y - 1;
+    velocity.y = -(groundNormal.x * velocity.x + groundNormal.z * velocity.z) / groundNormal.y;
+    // Only the place is pressed onto the slope. As a speed, it would push her down the hill.
+    body.position.x -= groundNormal.x * STEP;
+    body.position.y -= groundNormal.y * STEP;
+    body.position.z -= groundNormal.z * STEP;
   }
 
   body.position.x += velocity.x * STEP;
@@ -338,12 +355,12 @@ export function stepBody(level: Level, body: Body, controls: Controls, courseTim
 
   if (body.position.y < level.fallHeight) {
     body.events.push('fall');
-    if (level.isKnockout && --body.spares < 0) {
+    if (!level.course) {
       body.isOut = true;
       body.events.push('out');
       return;
     }
-    respawn(level, body, courseTime, state);
+    respawn(level, body, state);
   }
   const next = level.checkpoints[body.checkpointIndex + 1];
   if (next && body.isGrounded && hasReached(body.position, next)) body.checkpointIndex++;
@@ -368,18 +385,26 @@ function collideWithCourse(level: Level, body: Body, courseTime: number, state: 
         const center = { x: position.x, y: position.y + height, z: position.z };
         const contact = findContact(center, solid, pose);
         if (!contact) continue;
-        hasContact = true;
+        const touchable = level.touchables[solid.touchable];
+        // A door that bursts open does not stop her.
+        if (touchable && !touchable.isFloor && touchable.isReady(courseTime, state)) {
+          noteTouch(body, solid.touchable, courseTime, state);
+          break;
+        }
         const { normal, depth } = contact;
-        position.x += normal.x * depth;
-        position.y += normal.y * depth;
-        position.z += normal.z * depth;
         const contactPoint = {
-          x: center.x - normal.x * BODY_RADIUS, y: center.y - normal.y * BODY_RADIUS, z: center.z - normal.z * BODY_RADIUS,
+          x: center.x + normal.x * (depth - BODY_RADIUS), y: center.y + normal.y * (depth - BODY_RADIUS), z: center.z + normal.z * (depth - BODY_RADIUS),
         };
         const solidVelocity = getSolidVelocity(solid, pose, contactPoint, courseTime, state);
         const isStanding = normal.y > 0.6;
         const pushSpeed = solidVelocity.x * normal.x + solidVelocity.y * normal.y + solidVelocity.z * normal.z;
-        if (solid.knock > 0 && !isStanding && pushSpeed > 2 && body.action !== 'tumble' && body.action !== 'respawn') {
+        // Once she has been thrown over, it passes above her instead of sweeping her along.
+        if (solid.knock > 0 && body.action === 'tumble' && pushSpeed > 2) break;
+        hasContact = true;
+        position.x += normal.x * depth;
+        position.y += normal.y * depth;
+        position.z += normal.z * depth;
+        if (solid.knock > 0 && !isStanding && pushSpeed > 2 && body.action !== 'respawn') {
           const flat = Math.hypot(normal.x, normal.z) || 1;
           const strength = solid.knock + pushSpeed * 0.4;
           knockOver(body, { x: (normal.x / flat) * strength, y: 6, z: (normal.z / flat) * strength });
@@ -390,6 +415,12 @@ function collideWithCourse(level: Level, body: Body, courseTime: number, state: 
           velocity.x -= normal.x * towards;
           velocity.y -= normal.y * towards;
           velocity.z -= normal.z * towards;
+        }
+        if (touchable && isStanding && touchable.isReady(courseTime, state)) noteTouch(body, solid.touchable, courseTime, state);
+        if (solid.bounce > 0 && !isStanding && towards < -2) {
+          velocity.x += normal.x * solid.bounce;
+          velocity.z += normal.z * solid.bounce;
+          body.events.push('bump');
         }
         if (isStanding && velocity.y < 4) {
           body.isGrounded = true;
@@ -406,12 +437,16 @@ function collideWithCourse(level: Level, body: Body, courseTime: number, state: 
             body.events.push('spring');
             return;
           }
-          if (level.touch?.(solid, courseTime, state)) body.touchedCushions.push(solid.variant);
         }
       }
     }
     if (!hasContact) return;
   }
+}
+
+function noteTouch(body: Body, touchable: number, courseTime: number, state: LevelState): void {
+  state.touches[touchable] = courseTime;
+  body.touched.push(touchable);
 }
 
 function collideWithNeighbors(body: Body, neighbors: readonly Neighbor[], controls: Controls): void {
@@ -475,5 +510,5 @@ function getShoved(body: Body, direction: number): void {
 }
 
 export function hasReached(position: Vec3, checkpoint: Checkpoint): boolean {
-  return -position.z >= checkpoint.distance - 2.5 && position.y > checkpoint.height - 0.8 && Math.abs(position.x) < 9;
+  return -position.z >= checkpoint.distance - 2.5 && position.y > checkpoint.height - 0.8 && Math.abs(position.x) < 10;
 }

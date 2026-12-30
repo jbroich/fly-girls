@@ -3,21 +3,27 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { findFloor } from '../../shared/level.ts';
 import type { LevelId } from '../../shared/level.ts';
 import type { Vec3 } from '../../shared/math.ts';
+import { MAX_PILOTS } from '../../shared/protocol.ts';
 import { createLacquer, setAmbience } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
 import { Sky } from '../sky.ts';
 import { createBanner } from '../textures.ts';
-import { EveningPlace } from './evening.ts';
+import { LuggagePlace } from './luggage.ts';
 import { MorningPlace } from './morning.ts';
 import type { Moment, Place } from './place.ts';
+import { RollersPlace } from './rollers.ts';
+import { RotorPlace } from './rotor.ts';
+import { SignalPlace } from './signal.ts';
 import { StormPlace } from './storm.ts';
 
 /** Half the width of the area around the own pilot that has shadows, in meters. */
 const SHADOW_RANGE = 25;
 const SHADOW_PIXELS = 2048;
-const MOST_CONTACTS = 26;
+const MOST_CONTACTS = MAX_PILOTS;
 
-const PLACES: Record<LevelId, new () => Place> = { morning: MorningPlace, evening: EveningPlace, storm: StormPlace };
+const PLACES: Record<LevelId, new () => Place> = {
+  morning: MorningPlace, rotor: RotorPlace, rollers: RollersPlace, signal: SignalPlace, luggage: LuggagePlace, storm: StormPlace,
+};
 
 /** The scene with sky and light, and in it the place of the current level. */
 export class World {
@@ -121,9 +127,8 @@ export class World {
     this.steps.position.set(x, y, z);
   }
 
-  /** `eye` is the camera. */
-  update(moment: Moment, eye: THREE.Vector3): void {
-    this.sky.update(moment.time, eye);
+  update(moment: Moment): void {
+    this.sky.update(moment.time, moment.eye);
     this.updateSun(moment.focus);
     this.updateContacts(moment);
     this.place.update(moment);

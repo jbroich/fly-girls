@@ -7,7 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
 import { readClientMessage } from '../shared/protocol.ts';
+import type { ServerMessage } from '../shared/protocol.ts';
 import { DEFAULT_SETTINGS, Room } from '../shared/room.ts';
+import { encodeMotions } from '../shared/wire.ts';
 import { HubConnection } from './hub.ts';
 import type { Participant } from './hub.ts';
 import { createResult } from './result.ts';
@@ -43,6 +45,13 @@ const playedIds = new Set<string>();
 const playerSessions = new Map<string, string>();
 const sockets = new Map<number, WebSocket>();
 
+/** The same message goes to everybody, so it is only encoded for the first one. */
+let lastSent: { message: ServerMessage; content: string | Uint8Array } | null = null;
+function encodeMessage(message: ServerMessage): string | Uint8Array {
+  if (lastSent?.message !== message) lastSent = { message, content: message.type === 'motions' ? encodeMotions(message) : JSON.stringify(message) };
+  return lastSent.content;
+}
+
 const room = new Room({
   now: () => Date.now(),
   random: Math.random,
@@ -53,7 +62,7 @@ const room = new Room({
     const socket = sockets.get(pilotId);
     // A line that cannot keep up gets fewer movements instead of an ever longer queue.
     if (socket?.readyState !== 1 || (message.type === 'motions' && socket.bufferedAmount > 30_000)) return;
-    socket.send(JSON.stringify(message));
+    socket.send(encodeMessage(message));
   },
   onClose: () => void endSession(),
 });

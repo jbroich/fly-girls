@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Vec3 } from '../../shared/math.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, join, paint, pill, place, ring, tube } from '../shapes.ts';
+import { ball, block, dome, join, paint, pill, place, ring, tube } from '../shapes.ts';
 
 /* The movable things of the levels, built from code. */
 
@@ -117,5 +117,62 @@ export function createBiplane(variant: number): THREE.BufferGeometry {
     paint(place(new RoundedBoxGeometry(2, 0.12, 0.6, 2, 0.06), { at: [0, 0.15, 1.6] }), PALETTE.cream),
     paint(place(new RoundedBoxGeometry(0.12, 0.9, 0.6, 2, 0.06), { at: [0, 0.6, 1.65] }), color),
     ball(0.28, '#f2b98c', { at: [0, 0.62, 0.15] }), ball(0.3, PALETTE.petrol, { at: [0, 0.7, 0.2] }),
+  ]);
+}
+
+/** Fills one opening of a wall. The real ones and the painted ones look the same, that is the joke. */
+export function createDoor(half: Vec3): THREE.BufferGeometry {
+  const [width, height] = [half.x * 2, half.y * 2];
+  return join([
+    block(width, height, 0.2, 0.09, PALETTE.coral),
+    ...[-1, 1].flatMap((side) => [
+      block(width * 0.4, height * 0.4, 0.3, 0.07, PALETTE.cream, { at: [side * width * 0.225, -height * 0.24, 0] }),
+      ring(0.13, 0.05, PALETTE.sun, { at: [side * 0.16, -0.02, side * 0.17] }),
+    ]),
+    ring(0.42, 0.09, PALETTE.sun, { at: [0, height * 0.24, 0] }), tube(0.4, 0.4, 0.26, '#8fe0ee', { at: [0, height * 0.24, 0], turn: [Math.PI / 2, 0, 0], finish: 'glass' }),
+  ]);
+}
+
+/** A rubber stamp that hangs on its handle. Its origin is the middle of the rubber below. */
+export function createStamp(half: number): THREE.BufferGeometry {
+  const size = half * 2;
+  return join([
+    block(size, 0.5, size, 0.16, '#c93a4e', { at: [0, 0.25, 0] }),
+    block(size * 1.06, 1.1, size * 1.06, 0.3, PALETTE.wood, { at: [0, 1, 0] }),
+    block(size * 0.8, 0.5, size * 0.8, 0.2, PALETTE.sun, { at: [0, 1.75, 0] }),
+    tube(0.55, 0.95, 1.3, PALETTE.wood, { at: [0, 2.5, 0] }), ball(1.05, PALETTE.coral, { at: [0, 3.5, 0], scale: [1, 0.82, 1] }, 24),
+    tube(0.3, 0.3, 9, PALETTE.steel, { at: [0, 8, 0] }),
+  ]);
+}
+
+/** A blade that is as long as the whole platform is wide, striped like a barrier. */
+export function createLongBlade(halfLength: number, halfHeight: number, halfDepth: number, colors: readonly [string, string]): THREE.BufferGeometry {
+  const count = 10;
+  const length = halfLength / count;
+  return join([-1, 1].flatMap((side) => Array.from({ length: count }, (_, part) => (
+    block(length * 1.02, halfHeight * 2, halfDepth * 2, 0.14, colors[part % 2]!, { at: [side * (part + 0.5) * length, 0, 0] })
+  ))));
+}
+
+/** A roller around the y axis, with stripes so that everybody sees how it turns. */
+export function createRoller(radius: number, halfHeight: number, colors: readonly [string, string]): THREE.BufferGeometry {
+  const panels = 20;
+  return join([
+    ...Array.from({ length: panels }, (_, panel) => paint(
+      new THREE.CylinderGeometry(radius, radius, halfHeight * 2, 3, 1, true, (panel / panels) * Math.PI * 2, (Math.PI * 2) / panels + 0.002), colors[panel % 2]!, 'cloth',
+    )),
+    ...[-1, 1].flatMap((side) => [
+      ring(radius - 0.1, 0.18, PALETTE.cream, { at: [0, side * (halfHeight - 0.1), 0], turn: [Math.PI / 2, 0, 0] }),
+      tube(radius - 0.2, radius - 0.2, 0.06, PALETTE.petrol, { at: [0, side * (halfHeight - 0.12), 0] }, 40),
+    ]),
+  ]);
+}
+
+/** The hub that turns a big airscrew lying on its back. */
+export function createTower(radius: number, halfHeight: number): THREE.BufferGeometry {
+  return join([
+    tube(radius * 0.8, radius, halfHeight * 2, PALETTE.petrol, {}, 30),
+    ...[-0.8, 0, 0.8].map((share) => ring(radius * 0.9, 0.12, PALETTE.sun, { at: [0, share * halfHeight, 0], turn: [Math.PI / 2, 0, 0] })),
+    dome(radius * 0.92, Math.PI / 2, PALETTE.coral, { at: [0, halfHeight, 0] }, 28), ball(0.3, PALETTE.sun, { at: [0, halfHeight + radius * 0.95, 0] }),
   ]);
 }

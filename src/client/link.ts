@@ -1,5 +1,6 @@
 import type { ClientMessage, ServerMessage } from '../shared/protocol.ts';
 import { DEFAULT_SETTINGS, Room } from '../shared/room.ts';
+import { decodeMotions } from '../shared/wire.ts';
 
 export interface Link {
   send(message: ClientMessage): void;
@@ -33,12 +34,16 @@ export function openServer(receive: (message: ServerMessage) => void, onStatus: 
     address.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     address.hash = '';
     const next = new WebSocket(address);
+    next.binaryType = 'arraybuffer';
     socket = next;
     next.onopen = () => {
       attempts = 0;
       onStatus('open');
     };
-    next.onmessage = (event) => receive(JSON.parse(event.data as string) as ServerMessage);
+    next.onmessage = (event) => {
+      const content = event.data as string | ArrayBuffer;
+      receive(typeof content === 'string' ? (JSON.parse(content) as ServerMessage) : decodeMotions(content));
+    };
     next.onclose = (event) => {
       if (event.code === 4001) return onStatus('replaced');
       attempts++;

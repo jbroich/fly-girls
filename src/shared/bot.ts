@@ -1,12 +1,19 @@
-import { BODY_RADIUS, RUN_SPEED, STEP } from './body.ts';
+import { BODY_RADIUS, RUN_SPEED, STEP, canShove } from './body.ts';
 import type { Body, Controls, Neighbor } from './body.ts';
-import { steerInEvening } from './bots/evening.ts';
+import { steerInLuggage } from './bots/luggage.ts';
 import { steerInMorning } from './bots/morning.ts';
+import { steerOnRollers } from './bots/rollers.ts';
+import { steerAroundRotor } from './bots/rotor.ts';
+import { steerBySignal } from './bots/signal.ts';
 import { steerInStorm } from './bots/storm.ts';
 import { hasFloor } from './level.ts';
-import type { Level, LevelState } from './level.ts';
+import type { Level, LevelId, LevelState } from './level.ts';
 import { clamp, toLocal } from './math.ts';
 import type { Vec3 } from './math.ts';
+
+/** Every bot decides anew after so many steps of the physics. */
+export const STEPS_PER_THOUGHT = 3;
+const THOUGHT_SECONDS = STEP * STEPS_PER_THOUGHT;
 
 /* A pilot without a person. She sees the same obstacles as everybody, but reacts late or not at all now and then. */
 
@@ -18,11 +25,18 @@ export interface Bot {
   laneX: number;
   /** What she has set her mind on, its meaning depends on the level. */
   target: number;
+  /** For which part of the level that is, for example for which wall. */
+  stage: number;
+  /** What did not work there, one bit each. */
+  tried: number;
   jumpSeconds: number;
   /** Until then she overlooks obstacles. */
   dreamsUntil: number;
   nextThought: number;
   random: () => number;
+  /** Steps since the start and what she has decided last. */
+  steps: number;
+  controls: Controls;
 }
 
 /** Everything a bot knows when she decides. */
@@ -45,6 +59,10 @@ export interface Aim {
   mayStop: boolean;
   /** Whether she jumps where the floor ends. Otherwise she stops there. */
   mayJumpOff?: boolean;
+  /** Whether she opens her wings as soon as she falls. */
+  mayGlide?: boolean;
+  /** Set where the level itself knows best when to jump. */
+  jump?: boolean;
   shove?: boolean;
 }
 
@@ -52,25 +70,31 @@ export function createBot(random: () => number): Bot {
   return {
     skill: 0.35 + random() * 0.65,
     cheek: random(),
-    laneX: (random() - 0.5) * 6,
+    laneX: (random() - 0.5) * 6.8,
     target: -1,
+    stage: -1,
+    tried: 0,
     jumpSeconds: 0,
     dreamsUntil: 0,
     nextThought: 0,
     random,
+    steps: 0,
+    controls: { moveX: 0, moveZ: 0, jump: false, dive: false, shove: false },
   };
 }
 
-const STEERING = { morning: steerInMorning, evening: steerInEvening, storm: steerInStorm };
+const STEERING: Record<LevelId, (situation: Situation) => Aim> = {
+  morning: steerInMorning, rotor: steerAroundRotor, rollers: steerOnRollers, signal: steerBySignal, luggage: steerInLuggage, storm: steerInStorm,
+};
 
 export function steerBot(situation: Situation): Controls {
   const { level, state, bot, body, courseTime, neighbors } = situation;
-  bot.jumpSeconds = Math.max(0, bot.jumpSeconds - STEP);
+  bot.jumpSeconds = Math.max(0, bot.jumpSeconds - THOUGHT_SECONDS);
   // Lets go of the button after landing, otherwise the next press would not be one.
   if (body.isGrounded) bot.jumpSeconds = 0;
   if (courseTime > bot.nextThought) {
     bot.nextThought = courseTime + 0.8 + bot.random() * 1.4;
-    if (bot.random() > 0.72 + bot.skill * 0.26) bot.dreamsUntil = courseTime + 0.7;
+    if (bot.random() > 0.8 + bot.skill * 0.19) bot.dreamsUntil = courseTime + 0.7;
     bot.laneX = clamp(bot.laneX + (bot.random() - 0.5) * 2.4, -3.4, 3.4);
   }
   const aim = STEERING[level.id](situation);
@@ -95,9 +119,11 @@ export function steerBot(situation: Situation): Controls {
     const isAtEdge = isMoving && !hasFloor(level, ahead, courseTime + 0.05, state);
     if (isAtEdge && aim.mayJumpOff === false) moveX = moveZ = 0;
     else if (isAtEdge) bot.jumpSeconds = 1.3;
+    else if (aim.jump !== undefined) bot.jumpSeconds = aim.jump ? 0.35 : 0;
     else if (courseTime > bot.dreamsUntil && isObstacleComing(situation, moveX, moveZ)) bot.jumpSeconds = 0.35;
   }
-  return { moveX, moveZ, jump: bot.jumpSeconds > 0, dive: false, shove: aim.shove ?? isTemptedToShove(bot, body, neighbors) };
+  const isOpeningWings = aim.mayGlide === true && !body.isGrounded && body.velocity.y < 0;
+  return { moveX, moveZ, jump: bot.jumpSeconds > 0 || isOpeningWings, dive: false, shove: canShove(body, courseTime) && (aim.shove ?? isTemptedToShove(bot, body, neighbors)) };
 }
 
 /** Whether somebody stands right in front of her arms. */
@@ -112,7 +138,7 @@ export function hasSomebodyInFront(body: Body, neighbors: readonly Neighbor[]): 
 
 function isTemptedToShove(bot: Bot, body: Body, neighbors: readonly Neighbor[]): boolean {
   // Everybody against everybody, but a crowd that only shoves would never get anywhere.
-  return bot.random() < 0.004 + bot.cheek * 0.012 && hasSomebodyInFront(body, neighbors);
+  return bot.random() < 0.002 + bot.cheek * 0.012 && hasSomebodyInFront(body, neighbors);
 }
 
 /** Looks a moment ahead: would something that throws or blocks touch her then? */

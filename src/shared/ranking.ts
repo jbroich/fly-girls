@@ -1,7 +1,21 @@
-import type { LevelId } from './level.ts';
+import type { Level } from './level.ts';
 import type { PilotView } from './protocol.ts';
 
-/* Who is ahead, during a round and at its end. Used by the room and by the display. */
+/* Who is ahead and who gets further. Used by the room and by the display. */
+
+/** Which part of the pilots gets further after each round of a flight day. */
+const PASSING_SHARES = [0.6, 0.6, 0.55];
+/** A race on its own is over once so many have arrived. */
+const RACE_SHARE = 0.6;
+
+/** How many get further. In the last round there is only one winner, unless it is a race. */
+export function getQuota(level: Level, round: number, rounds: number, groupSize: number): number {
+  const isLast = round >= rounds - 1;
+  if (isLast && !level.course) return 1;
+  const share = isLast ? RACE_SHARE : (PASSING_SHARES[round] ?? RACE_SHARE);
+  // A flight day must not be over before the last round.
+  return Math.min(groupSize, Math.max(2, Math.ceil(groupSize * share)));
+}
 
 export interface Standing {
   view: PilotView;
@@ -9,36 +23,20 @@ export interface Standing {
   distance: number;
 }
 
-/** Negative if the first one is ahead, 0 if both share a place. */
-function compareStandings(level: LevelId, first: Standing, second: Standing): number {
-  const [one, two] = [first.view, second.view];
-  switch (level) {
-    case 'morning':
-      if (one.finishedAfter !== null || two.finishedAfter !== null) return (one.finishedAfter ?? 1e6) - (two.finishedAfter ?? 1e6);
-      return two.checkpointIndex - one.checkpointIndex || second.distance - first.distance;
-    case 'evening':
-      return two.score - one.score;
-    case 'storm':
-      return (two.outAfter ?? 1e6) - (one.outAfter ?? 1e6);
-  }
+/** Smaller is better, the same number shares a place. */
+function getOrder({ view, distance }: Standing, isRace: boolean): number {
+  if (!isRace) return view.outAfter === null ? 0 : view.rank;
+  return view.finishedAfter !== null ? view.rank - 1e6 : -distance;
 }
 
-/** The place of every pilot, starting with 1. Pilots who are equally good share one. */
-export function rankPilots(level: LevelId, standings: readonly Standing[]): Map<number, number> {
-  return new Map(standings.map((standing) => [
-    standing.view.id, 1 + standings.filter((other) => compareStandings(level, other, standing) < 0).length,
-  ]));
-}
-
-const FEATHERS = [20, 17, 15, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 4, 3, 3, 2, 2];
-/** The last round of a flight day counts more, so that nobody has won or lost before. */
-export const FINAL_FACTOR = 2;
-
-export function getFeathers(rank: number, isFinal: boolean): number {
-  return rank < 1 ? 0 : (FEATHERS[rank - 1] ?? 1) * (isFinal ? FINAL_FACTOR : 1);
-}
-
-/** How many pilots begin the final with a spare parachute. */
-export function countSpares(groupSize: number): number {
-  return Math.max(1, Math.round(groupSize / 8));
+/** The place of every pilot, starting with 1. */
+export function rankPilots(isRace: boolean, standings: readonly Standing[]): Map<number, number> {
+  const sorted = standings.map((standing) => ({ id: standing.view.id, order: getOrder(standing, isRace) })).sort((first, second) => first.order - second.order);
+  const ranks = new Map<number, number>();
+  let rank = 1;
+  sorted.forEach(({ id, order }, index) => {
+    if (index > 0 && order !== sorted[index - 1]!.order) rank = index + 1;
+    ranks.set(id, rank);
+  });
+  return ranks;
 }
