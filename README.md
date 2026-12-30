@@ -61,11 +61,9 @@ Everybody who opens http://localhost:8080, or the address of this computer in th
 
 With the environment variables of the hub, the server follows the Game Contract v1: one container per group.
 
-To bring out a new version:
+Every push to `main` brings out a new image as `latest`: the workflow runs the tests, plays a session in the finished image against the mock hub and publishes it for both platforms. If an admin has turned on automatic updates for the game, the next session uses it.
 
-1. Raise `version` and the tag of `image` in `manifest.json`, and `version` in `package.json`.
-2. Push to `main`. The workflow runs the tests, plays a session in the finished image against the mock hub and publishes the image for both platforms.
-3. Submit `manifest.json` in the hub under "My games". An admin approves it.
+Submit `manifest.json` in the hub under "My games" when something in it changes, such as the number of players, and raise `version` there and in `package.json` before. Without automatic updates, every new image needs that, and an admin approves it.
 
 The package has to be public, because the hub pulls images without credentials.
 
