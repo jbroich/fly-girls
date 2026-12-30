@@ -50,6 +50,10 @@ output { width: 28px; text-align: center; font-size: 20px; font-variant-numeric:
 #crew li.away { opacity: .5; }
 #crew i { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--jacket); }
 #crew.ranking { display: grid; gap: 4px; font-size: 16px; max-height: 40vh; overflow-y: auto; }
+/* The list gives way, so that the button never covers the own place at its end. */
+#panel:has(.ranking) { display: flex; flex-direction: column; }
+#panel:has(.ranking) > * { flex: none; }
+#panel:has(.ranking) > #crew { flex: 0 1 auto; min-height: 72px; }
 #crew.ranking li { border-radius: 12px; padding: 7px 12px; }
 #crew.ranking li.own { background: var(--cream); color: var(--ink); }
 #crew span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -67,7 +71,7 @@ output { width: 28px; text-align: center; font-size: 20px; font-variant-numeric:
 #outcome h2 { margin: 0; font: 800 25px/1.1 var(--title); }
 #outcome p { margin: 0; }
 #keys, #waiting, #next { margin: 0; font-size: 14px; }
-#next { font-weight: 650; font-size: 16px; color: var(--sun); }
+#next { font-weight: 650; font-size: 16px; color: var(--sun); min-height: 1.5em; }
 #panel a, #notice a { color: var(--sun); font-weight: 650; }
 
 /* In the run */
@@ -129,6 +133,7 @@ output { width: 28px; text-align: center; font-size: 20px; font-variant-numeric:
   #actions { bottom: -16px; margin: 0 -18px -16px; padding: 8px 18px 20px; }
   #start { min-height: 50px; }
   h1 { font-size: 26px; }
+  #panel:has(.ranking) header { display: none; }
   .choice { grid-template-columns: repeat(12, 1fr); gap: 5px; }
 }
 @media (prefers-reduced-motion: reduce) {
