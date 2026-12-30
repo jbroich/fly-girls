@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { JACKETS, PALETTE } from './palette.ts';
+import { addHaze } from './sky.ts';
 
 interface Particle {
   position: THREE.Vector3;
@@ -68,12 +69,27 @@ export class Effects {
     }
   }
 
-  addWind(position: THREE.Vector3Like, direction: number): void {
+  /** A streak that flies along with the wind. */
+  addWind(position: THREE.Vector3Like, directionX: number, directionZ = 0): void {
+    const speed = 15 + Math.random() * 6;
     this.puffs.add('#ffffff', {
       position: new THREE.Vector3(position.x, position.y, position.z),
-      velocity: new THREE.Vector3(direction * (15 + Math.random() * 6), 0, 0),
+      velocity: new THREE.Vector3(directionX * speed, 0, directionZ * speed),
       age: 0, life: 0.75, size: 0.07 + Math.random() * 0.05, gravity: 0, drag: 0, spin: -1,
     });
+  }
+
+  /** Sparks where lightning has hit or metal glows. */
+  addSparks(position: THREE.Vector3Like, count: number): void {
+    for (let index = 0; index < count; index++) {
+      const angle = Math.random() * Math.PI * 2;
+      const force = 3 + Math.random() * 8;
+      this.flakes.add(index % 3 ? '#fff7c2' : '#9fd0ff', {
+        position: new THREE.Vector3(position.x, position.y + 0.2, position.z),
+        velocity: new THREE.Vector3(Math.cos(angle) * force, 2 + Math.random() * 9, Math.sin(angle) * force),
+        age: 0, life: 0.4 + Math.random() * 0.5, size: 0.1 + Math.random() * 0.08, gravity: 16, drag: 1.5, spin: 16,
+      });
+    }
   }
 
   update(seconds: number): void {
@@ -83,6 +99,7 @@ export class Effects {
 }
 
 function createPool(geometry: THREE.BufferGeometry, material: THREE.Material) {
+  material.onBeforeCompile = addHaze;
   const mesh = new THREE.InstancedMesh(geometry, material, CAPACITY);
   mesh.frustumCulled = false;
   mesh.count = 0;
@@ -120,7 +137,7 @@ function createPool(geometry: THREE.BufferGeometry, material: THREE.Material) {
         // A negative spin marks streaks, which are long instead of turning.
         if (particle.spin < 0) scale.set(size * 13, size * 0.17, size * 0.17);
         else scale.setScalar(size);
-        rotation.setFromEuler(particle.spin < 0 ? euler.set(0, 0, 0) : euler);
+        rotation.setFromEuler(particle.spin < 0 ? euler.set(0, Math.atan2(-particle.velocity.z, particle.velocity.x), 0) : euler);
         mesh.setMatrixAt(index, matrix.compose(particle.position, rotation, scale));
         mesh.setColorAt(index, colors[index]!);
       });

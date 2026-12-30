@@ -1,0 +1,309 @@
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { Level, LevelState } from '../../shared/level.ts';
+import type { Vec3 } from '../../shared/math.ts';
+import type { Solid, SolidLook } from '../../shared/solid.ts';
+import type { Effects } from '../effects.ts';
+import { createLacquer } from '../materials.ts';
+import { PALETTE } from '../palette.ts';
+import type { PilotPose } from '../pilot.ts';
+import { join, paint, place } from '../shapes.ts';
+import { addHaze } from '../sky.ts';
+import type { CloudPlan, Raft, Weather } from '../sky.ts';
+import { createArrows, createBanner, createBulges, createStripes, createTiles } from '../textures.ts';
+import { createGull, createMailbag, createPropeller, createSuitcase, createTyre } from './toys.ts';
+
+/* What the places of all levels have in common. */
+
+/** Everything a place needs to know to move. */
+export interface Moment {
+  courseTime: number;
+  state: LevelState;
+  seconds: number;
+  /** Runs all the time, also between the rounds. */
+  time: number;
+  /** Counts the beats of the music. */
+  beat: number;
+  excitement: number;
+  /** The own pilot, or where the group stands. */
+  focus: Vec3;
+  poses: ReadonlyMap<number, PilotPose>;
+  ownId: number;
+  effects: Effects;
+}
+
+export function createSequence(seed: number): () => number {
+  let state = seed * 7919;
+  return () => {
+    state = (state * 16807) % 2147483647;
+    return state / 2147483647;
+  };
+}
+
+/** Texture coordinates in meters, so that patterns have the same size on every block. */
+function mapInMeters(geometry: THREE.BufferGeometry, tileSize: number): THREE.BufferGeometry {
+  const position = geometry.getAttribute('position');
+  const normal = geometry.getAttribute('normal');
+  const uv = new Float32Array(position.count * 2);
+  for (let vertex = 0; vertex < position.count; vertex++) {
+    const [x, y, z] = [position.getX(vertex), position.getY(vertex), position.getZ(vertex)];
+    const [nx, ny, nz] = [Math.abs(normal.getX(vertex)), Math.abs(normal.getY(vertex)), Math.abs(normal.getZ(vertex))];
+    const [u, v] = ny >= nx && ny >= nz ? [x, -z] : nx >= nz ? [z, y] : [x, y];
+    uv.set([u / tileSize, v / tileSize], vertex * 2);
+  }
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return geometry;
+}
+
+export function createShell(solid: Pick<Solid, 'shape'>, tileSize: number): THREE.BufferGeometry {
+  const { shape } = solid;
+  if (shape.kind === 'cylinder') {
+    const edge = Math.min(0.16, shape.halfHeight * 0.8, shape.radius * 0.4);
+    const profile = [new THREE.Vector2(0, -shape.halfHeight)];
+    for (const [centerY, from] of [[-shape.halfHeight + edge, -Math.PI / 2], [shape.halfHeight - edge, 0]] as const) {
+      for (let step = 0; step <= 5; step++) {
+        const angle = from + (step / 5) * (Math.PI / 2);
+        profile.push(new THREE.Vector2(shape.radius - edge + Math.cos(angle) * edge, centerY + Math.sin(angle) * edge));
+      }
+    }
+    profile.push(new THREE.Vector2(0, shape.halfHeight));
+    return new THREE.LatheGeometry(profile, 36);
+  }
+  const { x, y, z } = shape.half;
+  return mapInMeters(new RoundedBoxGeometry(x * 2, y * 2, z * 2, 4, Math.min(0.28, x * 0.8, y * 0.8, z * 0.8)), tileSize);
+}
+
+/** One material for everything that is painted, whatever it is made of. */
+export const painted = createLacquer({}, true);
+
+/** Lamps, windows and lightning. A strength above 1 makes them glow. */
+export function createGlow(color: string, strength = 1, options: THREE.MeshBasicMaterialParameters = {}): THREE.MeshBasicMaterial {
+  const material = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength), ...options });
+  material.onBeforeCompile = addHaze;
+  return material;
+}
+
+const DIMMED = 0.1;
+const halos: THREE.MeshBasicMaterial[] = [];
+let areHalosDimmed = false;
+
+/** Light in the air: only adds brightness and hides nothing. */
+export function createHalo(color: string, strength = 1): THREE.MeshBasicMaterial {
+  const halo = createGlow(color, strength, { vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+  if (areHalosDimmed) halo.color.multiplyScalar(DIMMED);
+  halos.push(halo);
+  return halo;
+}
+
+/** Without the glow, light is added to finished colors, where the same amount looks much brighter. */
+export function dimHalos(): void {
+  if (areHalosDimmed) return;
+  areHalosDimmed = true;
+  for (const halo of halos) halo.color.multiplyScalar(DIMMED);
+}
+
+/** Lets a geometry fade out along its y axis, for halos. */
+export function fadeAlongY(geometry: THREE.BufferGeometry, getStrength: (share: number) => number): THREE.BufferGeometry {
+  geometry.computeBoundingBox();
+  const { min, max } = geometry.boundingBox!;
+  const position = geometry.getAttribute('position');
+  const colors = Float32Array.from({ length: position.count * 3 }, (_, index) => getStrength((position.getY(Math.floor(index / 3)) - min.y) / (max.y - min.y)));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geometry;
+}
+
+const materials = new Map<SolidLook, THREE.Material>();
+
+function createMaterial(look: SolidLook): THREE.Material {
+  const createMat = (base: string, second: string, line: string): THREE.Material => {
+    const bulges = createBulges();
+    return createLacquer({ map: createTiles(base, second, line), normalMap: bulges, clearcoatNormalMap: bulges, roughness: 0.52, clearcoat: 0.85, clearcoatRoughness: 0.2 });
+  };
+  switch (look) {
+    case 'runway': return createMat('#ff9470', '#ffae8f', '#fff0e2');
+    case 'deck': return createMat('#ffbe42', '#ffcf6d', '#fff6dc');
+    case 'checkpoint': return createMat('#1fb883', '#3fcd99', '#dcfff2');
+    case 'finish': return createMat('#ffb91f', '#ffcd52', '#fffaf0');
+    case 'ramp': return createMat('#ff7b4f', '#ff936c', '#ffe9d4');
+    case 'beam': return createMat('#35b6d6', '#5accec', '#f2fdff');
+    case 'square': return createMat('#a78be0', '#bba3ec', '#f3ebff');
+    case 'pier': return createMat('#1f9fb5', '#3cb9cb', '#e6fbff');
+    case 'raft': return createMat('#ffffff', '#e9ecff', '#ffffff');
+    case 'rail': case 'post': return createLacquer({ map: createStripes(PALETTE.coral, PALETTE.cream) });
+    case 'barrier': return createLacquer({ map: createStripes(PALETTE.ink, PALETTE.sun) });
+    case 'windbreak': return createLacquer({ map: createStripes(PALETTE.cobalt, PALETTE.cream) });
+    case 'hatch': return createLacquer({ map: createStripes(PALETTE.petrol, '#1b7f95') });
+    case 'bridge': return createLacquer({ map: createStripes('#d9995c', '#c98650'), clearcoat: 0.6, clearcoatRoughness: 0.25 });
+    case 'hub': return createLacquer({ color: PALETTE.petrol });
+    default: return painted;
+  }
+}
+
+export function getMaterial(look: SolidLook): THREE.Material {
+  const material = materials.get(look) ?? createMaterial(look);
+  materials.set(look, material);
+  return material;
+}
+
+interface GullPlace {
+  x: number;
+  y: number;
+  z: number;
+  turn: number;
+  size: number;
+  phase: number;
+}
+
+/** Looks that are never merged into the standing parts, because every piece moves or has its own picture. */
+const SINGLE_LOOKS: readonly SolidLook[] = ['belt', 'barrier', 'spring', 'drum'];
+
+export abstract class Place {
+  abstract readonly weather: Weather;
+  abstract readonly clouds: CloudPlan;
+  /** Where the winners stand afterwards. The camera looks at them from negative z. */
+  abstract readonly podium: Vec3;
+  readonly group = new THREE.Group();
+  readonly level: Level;
+  protected readonly movers: { solid: Solid; object: THREE.Object3D }[] = [];
+  private readonly beltTextures: { texture: THREE.Texture; speed: number }[] = [];
+  private readonly spinners: { object: THREE.Object3D; axis: 'x' | 'y' | 'z'; speed: number }[] = [];
+  private readonly gullPlaces: GullPlace[] = [];
+  private gulls: THREE.InstancedMesh | null = null;
+
+  constructor(level: Level) {
+    this.level = level;
+    this.group.visible = false;
+  }
+
+  /** Looks of a level that are more than their shape. Returns `null` for all others. */
+  protected createSpecial(solid: Solid): THREE.BufferGeometry | null {
+    const { shape, look, variant } = solid;
+    if (look === 'suitcase' && shape.kind === 'box') return createSuitcase(shape.half, variant);
+    if (look === 'tyre' && shape.kind === 'cylinder') return createTyre(shape.radius, shape.halfHeight);
+    if (look === 'propeller' && shape.kind === 'box') return createPropeller(shape.half.x);
+    if (look === 'mailbag' && shape.kind === 'cylinder') return createMailbag(shape.radius, shape.halfHeight, this.ropeLength);
+    return null;
+  }
+
+  protected readonly ropeLength: number = 0;
+
+  /** Everything that stands still becomes one mesh per material, everything else its own object. */
+  protected createSolids(): void {
+    const still = new Map<THREE.Material, THREE.BufferGeometry[]>();
+    const state = this.level.createState(1, 2);
+    for (const solid of this.level.solids) {
+      if (solid.moves || SINGLE_LOOKS.includes(solid.look)) {
+        this.createMover(solid);
+        continue;
+      }
+      const pose = solid.getPose(0, state)!;
+      const special = this.createSpecial(solid);
+      const geometry = special ?? createShell(solid, solid.look === 'rail' || solid.look === 'post' ? 1.1 : 4);
+      const plain = geometry.index ? geometry.toNonIndexed() : geometry;
+      plain.applyMatrix4(new THREE.Matrix4().compose(
+        new THREE.Vector3(pose.position.x, pose.position.y, pose.position.z), new THREE.Quaternion(...pose.rotation), new THREE.Vector3(1, 1, 1),
+      ));
+      const material = special ? painted : getMaterial(solid.look);
+      still.set(material, [...(still.get(material) ?? []), plain]);
+    }
+    for (const [material, geometries] of still) this.addMesh(mergeGeometries(geometries)!, material);
+  }
+
+  protected createMover(solid: Solid): THREE.Object3D {
+    const group = new THREE.Group();
+    const special = this.createSpecial(solid);
+    if (special) this.addMesh(special, painted, group);
+    else if (solid.look === 'belt') {
+      const texture = createArrows('#3c5a66', '#ffc22e');
+      texture.repeat.x = Math.sign(solid.beltSpeed);
+      this.addMesh(createShell(solid, 2.1), createLacquer({ map: texture, roughness: 0.6, clearcoat: 0.4, clearcoatRoughness: 0.3 }), group);
+      this.beltTextures.push({ texture, speed: solid.beltSpeed });
+    } else this.addMesh(createShell(solid, 1.6), getMaterial(solid.look), group);
+    this.group.add(group);
+    this.movers.push({ solid, object: group });
+    return group;
+  }
+
+  protected addMesh(geometry: THREE.BufferGeometry, material: THREE.Material = painted, parent: THREE.Object3D = this.group): THREE.Mesh {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+  }
+
+  protected addSpinner(object: THREE.Object3D, axis: 'x' | 'y' | 'z', speed: number): void {
+    this.spinners.push({ object, axis, speed });
+  }
+
+  protected addBanner(text: string, width: number, position: Vec3, background: string, turn = 0): void {
+    const side = createLacquer({ color: background });
+    const front = createLacquer({ map: createBanner(text, background, PALETTE.cream) });
+    const banner = new THREE.Mesh(new RoundedBoxGeometry(width, 1.5, 0.35, 3, 0.15), [0, 1, 2, 3].map(() => side).concat([front, front]));
+    banner.position.set(position.x, position.y, position.z);
+    banner.rotation.y = turn;
+    banner.castShadow = true;
+    this.group.add(banner);
+  }
+
+  /** Seagulls with flying caps on little rafts. They cheer in time with the music. `turn` leads from the seats to the course. */
+  protected createAudience(rafts: readonly Raft[]): void {
+    const random = createSequence(23);
+    const benches: THREE.BufferGeometry[] = [];
+    for (const raft of rafts) {
+      const [away, along] = [new THREE.Vector2(-Math.cos(raft.turn), Math.sin(raft.turn)), new THREE.Vector2(Math.sin(raft.turn), Math.cos(raft.turn))];
+      for (const row of [0, 1]) {
+        const [x, y, z] = [raft.x + away.x * (row * 1.6 - 1), raft.y + row * 1.1, raft.z + away.y * (row * 1.6 - 1)];
+        benches.push(paint(place(new RoundedBoxGeometry(1.7, 0.5, 8, 3, 0.2), { at: [x, y - 0.25, z], turn: [0, raft.turn, 0] }), row ? PALETTE.sun : PALETTE.coral));
+        for (let seat = 0; seat < 6; seat++) {
+          const place = (seat - 2.5) * 1.28 + (random() - 0.5) * 0.4;
+          this.gullPlaces.push({
+            x: x + along.x * place + away.x * (random() - 0.5) * 0.4, y, z: z + along.y * place + away.y * (random() - 0.5) * 0.4,
+            turn: raft.turn - Math.PI / 2 + (random() - 0.5) * 0.7, size: 0.85 + random() * 0.4, phase: Math.floor(random() * 2),
+          });
+        }
+      }
+    }
+    this.addMesh(join(benches));
+    this.gulls = new THREE.InstancedMesh(createGull(), painted, this.gullPlaces.length);
+    this.gulls.frustumCulled = false;
+    this.group.add(this.gulls);
+  }
+
+  private updateAudience({ beat, excitement }: Moment): void {
+    if (!this.gulls) return;
+    const matrix = new THREE.Matrix4();
+    const rotation = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    this.gullPlaces.forEach((gull, index) => {
+      const hop = Math.abs(Math.sin((beat + gull.phase * 0.5) * Math.PI)) * excitement;
+      rotation.setFromAxisAngle(up, gull.turn + Math.sin(beat * Math.PI * 0.5 + index) * 0.25 * excitement);
+      const stretch = 0.9 + hop * 0.22;
+      matrix.compose(new THREE.Vector3(gull.x, gull.y + hop * 0.55, gull.z), rotation, new THREE.Vector3(gull.size / Math.sqrt(stretch), gull.size * stretch, gull.size / Math.sqrt(stretch)));
+      this.gulls!.setMatrixAt(index, matrix);
+    });
+    this.gulls.instanceMatrix.needsUpdate = true;
+  }
+
+  update(moment: Moment): void {
+    const { courseTime, state, seconds } = moment;
+    this.updateAudience(moment);
+    for (const { solid, object } of this.movers) {
+      const pose = solid.getPose(courseTime, state);
+      object.visible = pose !== null;
+      if (!pose) continue;
+      object.position.set(pose.position.x, pose.position.y, pose.position.z);
+      object.quaternion.set(...pose.rotation);
+    }
+    for (const { texture, speed } of this.beltTextures) texture.offset.x = -((Math.abs(speed) * courseTime) / 2.1) % 1;
+    for (const { object, axis, speed } of this.spinners) object.rotation[axis] += speed * seconds;
+  }
+
+  /** How bright lightning is right now, from 0 to 1. */
+  getFlash(_moment: Moment): number {
+    return 0;
+  }
+
+  /** A pilot was thrown up here. */
+  releaseSpring(_position: Vec3): void {}
+}

@@ -90,9 +90,9 @@ export const createChecks = (first: string, second: string): THREE.CanvasTexture
   context.fillRect(size / 2, size / 2, size / 2, size / 2);
 });
 
-export function createBanner(text: string, background: string, color: string): THREE.CanvasTexture {
+export function createBanner(text: string, background: string, color: string, width = 1024): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
+  canvas.width = width;
   canvas.height = 160;
   const context = canvas.getContext('2d')!;
   context.fillStyle = background;

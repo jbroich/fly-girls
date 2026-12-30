@@ -1,6 +1,8 @@
-import { CHECKPOINTS, COURSE_NAME, FINISH_DISTANCE, SECTIONS } from '../shared/course.ts';
+import { FLIGHT_DAY, LEVELS } from '../shared/levels/index.ts';
+import { getMailboxSecondsLeft } from '../shared/levels/evening.ts';
+import { FINISH_DISTANCE, SECTIONS } from '../shared/levels/morning.ts';
 import { COLOR_COUNT, HAIR_COUNT, MAX_PILOTS, SKIN_COUNT } from '../shared/protocol.ts';
-import type { ClientMessage, PilotLook, PilotView, RoomView } from '../shared/protocol.ts';
+import type { ClientMessage, PilotLook, PilotView, Plan, RoomView } from '../shared/protocol.ts';
 import { JACKETS } from './palette.ts';
 
 function find<Type extends HTMLElement>(selector: string): Type {
@@ -13,17 +15,43 @@ export function formatSeconds(seconds: number): string {
 }
 
 /** Names come from other people, so they only ever get into the page as text. */
-function createEntry(pilot: PilotView, texts: string[], classes: string[]): HTMLLIElement {
+function createEntry(pilot: PilotView, name: string, facts: string[], classes: string[]): HTMLLIElement {
   const entry = document.createElement('li');
   entry.className = classes.filter(Boolean).join(' ');
   const dot = document.createElement('i');
   dot.style.setProperty('--jacket', JACKETS[pilot.look.color]!);
-  entry.append(dot, ...texts.map((text, index) => {
-    const element = document.createElement(index === 0 ? 'span' : 'em');
-    element.textContent = text;
+  const title = document.createElement('span');
+  title.textContent = name;
+  entry.append(dot, title, ...facts.map((fact, index) => {
+    const element = document.createElement('em');
+    element.textContent = fact;
+    if (index === 2) element.className = 'total';
     return element;
   }));
   return entry;
+}
+
+const formatDecimal = (amount: number): string => amount.toFixed(1).replace('.', ',');
+
+/** What a pilot has achieved in the round that is over. */
+function describeRound(room: RoomView, pilot: PilotView): string {
+  if (pilot.rank === 0) return 'nicht dabei';
+  switch (room.level) {
+    case 'morning': return pilot.finishedAfter === null ? 'unterwegs' : `${formatDecimal(pilot.finishedAfter)} s`;
+    case 'evening': return pilot.score === 1 ? '1 Punkt' : `${pilot.score} Punkte`;
+    case 'storm': return pilot.outAfter === null ? 'oben' : `${formatDecimal(pilot.outAfter)} s`;
+  }
+}
+
+/** Results that are those of a whole flight day and not only of one round. */
+export function isDayResult(room: RoomView): boolean {
+  return room.isDayOver && room.rounds > 1;
+}
+
+/** The best first. After a flight day the feathers count, otherwise the round. */
+export function sortByResult(room: RoomView): PilotView[] {
+  const last = (rank: number): number => rank || 1000;
+  return [...room.pilots].sort((first, second) => (isDayResult(room) ? second.feathers - first.feathers : 0) || last(first.rank) - last(second.rank));
 }
 
 export interface UiActions {
@@ -33,12 +61,25 @@ export interface UiActions {
   toggleMute(): boolean;
 }
 
+/** What the display shows during a round. */
+export interface RunFacts {
+  secondsLeft: number;
+  courseTime: number;
+  distances: ReadonlyMap<number, number>;
+  ranks: ReadonlyMap<number, number>;
+  isCarrying: boolean;
+  /** Seconds until the next puff from the cloud, `null` for whoever still flies along. */
+  puffWait: number | null;
+}
+
 export class Ui {
   private room: RoomView | null = null;
   private pilotId = 0;
   private readonly actions: UiActions;
   private readonly dots = new Map<number, HTMLElement>();
+  private readonly planButtons = [...document.querySelectorAll<HTMLButtonElement>('#plans button')];
   private nameTimer = 0;
+  private shownTitle = '';
 
   constructor(actions: UiActions, isTouch: boolean) {
     this.actions = actions;
@@ -58,12 +99,16 @@ export class Ui {
       });
       find('#colors').append(button);
     });
+    for (const button of this.planButtons) {
+      button.addEventListener('click', () => {
+        actions.click();
+        this.changeSettings({ plan: button.dataset.plan as Plan });
+      });
+    }
     press('#hair', () => this.changeLook({ hair: ((this.getOwn()?.look.hair ?? 0) + 1) % HAIR_COUNT }));
     press('#skin', () => this.changeLook({ skin: ((this.getOwn()?.look.skin ?? 0) + 1) % SKIN_COUNT }));
-    press('#squad-mode', () => this.changeSettings({ mode: 'squad' }));
-    press('#race-mode', () => this.changeSettings({ mode: 'race' }));
-    press('#fewer', () => this.changeSettings({ bots: Math.max(0, (this.room?.settings.bots ?? 0) - 1) }));
-    press('#more', () => this.changeSettings({ bots: Math.min(MAX_PILOTS - 1, (this.room?.settings.bots ?? 0) + 1) }));
+    press('#fewer', () => this.changeSettings({ crowd: this.getCrowd(-1) }));
+    press('#more', () => this.changeSettings({ crowd: this.getCrowd(1) }));
     press('#start', () => actions.send({ type: 'start' }));
     press('#close', () => actions.send({ type: 'close' }));
     find('#mute').addEventListener('click', (event) => {
@@ -81,7 +126,7 @@ export class Ui {
     find('#keys').textContent = isTouch
       ? 'Links laufen, rechts springen, hechten und schubsen. In der Luft halten zum Gleiten.'
       : 'WASD laufen, Leertaste springen (halten: gleiten), E oder Mausklick schubsen, Umschalt hechten, Maus umsehen.';
-    for (const checkpoint of CHECKPOINTS.slice(1)) {
+    for (const checkpoint of LEVELS.morning.checkpoints.slice(1)) {
       const mark = document.createElement('b');
       mark.style.left = `${(checkpoint.distance / FINISH_DISTANCE) * 100}%`;
       find('#track').append(mark);
@@ -90,6 +135,16 @@ export class Ui {
 
   private getOwn(): PilotView | undefined {
     return this.room?.pilots.find((pilot) => pilot.id === this.pilotId);
+  }
+
+  private countPeople(): number {
+    return this.room?.pilots.filter((pilot) => !pilot.isBot).length ?? 1;
+  }
+
+  /** The next number of pilots in steps of two. Below the number of people, it changes nothing. */
+  private getCrowd(direction: 1 | -1): number {
+    const crowd = Math.max(this.countPeople(), this.room?.settings.crowd ?? 0);
+    return Math.min(MAX_PILOTS, Math.max(this.countPeople(), direction > 0 ? crowd + 2 - (crowd % 2) : crowd - 2 + (crowd % 2)));
   }
 
   private changeLook(change: Partial<PilotLook>): void {
@@ -107,6 +162,7 @@ export class Ui {
   }
 
   showRoom(room: RoomView, pilotId: number): void {
+    if (room.phase !== this.room?.phase) find('#panel').scrollTop = 0;
     this.room = room;
     this.pilotId = pilotId;
     const own = this.getOwn();
@@ -117,33 +173,36 @@ export class Ui {
     find('#hud').hidden = !isRunning;
     if (isRunning || !own) return;
 
+    const isResult = room.phase === 'results' || isOver;
+    // Between two days, everything can be changed. During a day only the next round is near.
+    const isBreak = isResult && !room.isDayOver;
     const nameInput = find<HTMLInputElement>('#name');
     if (document.activeElement !== nameInput) nameInput.value = own.name;
     find('#name-field').hidden = room.hasHub;
-    find('#claim').textContent = room.phase === 'lobby' ? `Level „${COURSE_NAME}“: ein Hindernisflug über den Wolken` : '';
+    find('#claim').textContent = isResult ? '' : 'Drei Runden über den Wolken, jede gegen jede';
     [...find('#colors').children].forEach((button, color) => (button.ariaPressed = String(color === own.look.color)));
-    const isResult = room.phase === 'results' || isOver;
     find('#wardrobe').hidden = isResult;
-    find('#rules').hidden = isResult;
-    find('#squad-mode').ariaPressed = String(room.settings.mode === 'squad');
-    find('#race-mode').ariaPressed = String(room.settings.mode === 'race');
-    find('#bots').textContent = String(room.settings.bots);
-    const people = room.pilots.filter((pilot) => !pilot.isBot).length;
-    find('#bots-label').textContent = `Bots (${room.pilots.length} von ${MAX_PILOTS} am Start)`;
+    find('#rules').hidden = isBreak || isOver;
+    for (const button of this.planButtons) button.ariaPressed = String(button.dataset.plan === room.settings.plan);
+    const crowd = Math.max(this.countPeople(), room.settings.crowd);
+    find('#crowd').textContent = String(crowd);
+    const bots = room.pilots.filter((pilot) => pilot.isBot).length;
+    find('#crowd-label').textContent = `Am Start${bots ? `, davon ${bots} ${bots === 1 ? 'Bot' : 'Bots'}` : ''}`;
     for (const button of document.querySelectorAll<HTMLButtonElement>('#rules button')) button.disabled = !isHost;
-    find<HTMLButtonElement>('#more').disabled = !isHost || room.settings.bots >= MAX_PILOTS - people;
-    find<HTMLButtonElement>('#fewer').disabled = !isHost || room.settings.bots === 0;
+    find<HTMLButtonElement>('#more').disabled = !isHost || crowd >= MAX_PILOTS;
+    find<HTMLButtonElement>('#fewer').disabled = !isHost || crowd <= this.countPeople();
 
-    find('#start').textContent = isResult ? 'Nochmal' : 'Abheben';
+    find('#start').textContent = isBreak ? 'Weiter' : isResult ? 'Nochmal' : 'Abheben';
     find('#start').hidden = !isHost || isOver;
     find('#close').hidden = !isHost || !room.hasHub || room.phase !== 'results';
     const host = room.pilots.find((pilot) => pilot.isHost);
-    find('#waiting').hidden = isHost || isOver;
+    find('#waiting').hidden = isHost || isOver || isBreak;
     find('#waiting').textContent = `${host?.name ?? 'Die Leitung'} startet den Flug.`;
     const returnLink = find<HTMLAnchorElement>('#return');
     returnLink.hidden = !isOver || !room.returnUrl;
     if (room.returnUrl) returnLink.href = room.returnUrl;
     find('#keys').hidden = isResult;
+    find('#next').hidden = !isBreak || isOver;
     this.showOutcome(room, isResult);
     this.showCrew(room, isResult);
   }
@@ -152,45 +211,77 @@ export class Ui {
     const outcome = find('#outcome');
     outcome.hidden = !isResult;
     if (!isResult) return;
-    const arrived = room.pilots.filter((pilot) => pilot.finishedAfter !== null).length;
-    const flying = room.pilots.filter((pilot) => pilot.isOnline || pilot.finishedAfter !== null).length;
     const title = document.createElement('h2');
     const text = document.createElement('p');
-    if (room.settings.mode === 'squad') {
-      title.textContent = arrived === flying ? 'Volle Staffel!' : arrived >= room.goal ? 'Level bestanden!' : 'Knapp verfehlt';
-      text.textContent = `${arrived} von ${flying} sind angekommen, nötig waren ${room.goal}.`;
-    } else {
-      const winner = room.pilots.filter((pilot) => pilot.finishedAfter !== null).sort((first, second) => first.finishedAfter! - second.finishedAfter!)[0];
-      title.textContent = winner ? `${winner.name} gewinnt!` : 'Niemand im Ziel';
-      text.textContent = `${arrived} von ${flying} sind angekommen.`;
-    }
+    const best = sortByResult(room)[0];
+    const winner = best?.id === this.pilotId ? 'Du gewinnst' : `${best?.name ?? 'Niemand'} gewinnt`;
+    title.textContent = isDayResult(room) ? `${winner} den Flugtag!` : `${winner}!`;
+    const name = LEVELS[room.level].name;
+    if (isDayResult(room)) text.textContent = 'Goldene Flügel für den ersten Platz. Rechts stehen die Federn aus dem Finale und aus allen Runden.';
+    else if (room.rounds > 1) text.textContent = `${name}, Runde ${room.round + 1} von ${room.rounds}. Rechts stehen die Federn aus dieser Runde und zusammen.`;
+    else text.textContent = name;
     outcome.replaceChildren(title, text);
   }
 
   private showCrew(room: RoomView, isResult: boolean): void {
     const list = find('#crew');
     list.classList.toggle('ranking', isResult);
-    const pilots = isResult
-      ? [...room.pilots].sort((first, second) => (first.finishedAfter ?? 1000 - first.checkpointIndex) - (second.finishedAfter ?? 1000 - second.checkpointIndex))
-      : room.pilots;
-    list.replaceChildren(...pilots.map((pilot, index) => createEntry(
-      pilot,
-      isResult
-        ? [`${index + 1}. ${pilot.name}`, pilot.finishedAfter === null ? 'unterwegs' : `${pilot.finishedAfter.toFixed(1).replace('.', ',')} s`, ...(room.settings.mode === 'race' ? [`${pilot.points} P.`] : [])]
-        : [pilot.name + (pilot.isHost && !room.pilots.every((other) => other.isBot || other === pilot) ? ' (Leitung)' : '')],
-      [pilot.isOnline ? '' : 'away', pilot.id === this.pilotId ? 'own' : ''],
-    )));
+    const isDay = isDayResult(room);
+    const pilots = isResult ? sortByResult(room) : room.pilots.filter((pilot) => !pilot.isBot);
+    // Among bots only, a list of one name says nothing.
+    list.hidden = !isResult && pilots.length < 2;
+    list.replaceChildren(...pilots.map((pilot) => {
+      const place = isDay ? 1 + room.pilots.filter((other) => other.feathers > pilot.feathers).length : pilot.rank;
+      const name = isResult ? `${place || '–'}. ${pilot.name}` : pilot.name + (pilot.isHost ? ' (Leitung)' : '');
+      const facts = isResult ? [describeRound(room, pilot), ...(room.rounds > 1 ? [`+${pilot.gained}`, String(pilot.feathers)] : [])] : [];
+      return createEntry(pilot, name, facts, [pilot.isOnline ? '' : 'away', pilot.id === this.pilotId ? 'own' : '']);
+    }));
+    if (isResult) {
+      const own = list.querySelector<HTMLElement>('.own');
+      if (own) list.scrollTop = own.offsetTop - list.offsetTop - list.clientHeight / 2;
+    }
   }
 
-  /** Called every frame of a run. */
-  showRun(room: RoomView, secondsLeft: number, distances: ReadonlyMap<number, number>, ownDistance: number, courseTime: number): void {
+  /** Called every frame between two rounds. */
+  showBreak(room: RoomView, secondsLeft: number): void {
+    const next = LEVELS[FLIGHT_DAY[room.round + 1] ?? 'morning'];
+    const text = `${next.name} startet in ${Math.max(0, Math.ceil(secondsLeft))} s`;
+    if (find('#next').textContent !== text) find('#next').textContent = text;
+  }
+
+  /** The name of the level while the camera flies over it. */
+  showTitle(room: RoomView, isVisible: boolean): void {
+    const title = isVisible ? `${room.round} ${room.level}` : '';
+    if (title === this.shownTitle) return;
+    this.shownTitle = title;
+    find('#title').hidden = !isVisible;
+    const level = LEVELS[room.level];
+    const isFinal = room.rounds > 1 && room.round === room.rounds - 1;
+    find('#title-round').hidden = room.rounds === 1;
+    find('#title-round').textContent = isFinal ? 'Finale, Federn zählen doppelt' : `Runde ${room.round + 1} von ${room.rounds}`;
+    find('#title h2').textContent = level.name;
+    find('#title-task').textContent = level.task;
+  }
+
+  /** Called every frame of a round. */
+  showRun(room: RoomView, facts: RunFacts): void {
+    const { secondsLeft, courseTime, distances, ranks } = facts;
+    const own = this.getOwn();
+    const flying = room.pilots.filter((pilot) => pilot.isOnline || pilot.finishedAfter !== null);
     find('#timer').textContent = formatSeconds(secondsLeft);
-    find('#timer').classList.toggle('short', secondsLeft < 31);
-    const arrived = room.pilots.filter((pilot) => pilot.finishedAfter !== null).length;
-    const flying = room.pilots.filter((pilot) => pilot.isOnline || pilot.finishedAfter !== null).length;
-    find('#squad').textContent = room.settings.mode === 'squad' ? `${arrived} im Ziel, ${room.goal} nötig` : `${arrived} von ${flying} im Ziel`;
-    const section = SECTIONS.find((candidate) => ownDistance > candidate.from - 6 && ownDistance < candidate.from + 9);
-    find('#hint').textContent = section && courseTime > 0 ? section.hint : '';
+    find('#timer').classList.toggle('short', secondsLeft < 16);
+    // The storm ends with the last pilot, not with the clock.
+    find('#timer').hidden = room.level === 'storm';
+    const isStillFlying = room.level === 'storm' && own?.outAfter === null;
+    const isUndecided = room.level === 'evening' && flying.every((pilot) => pilot.score === 0);
+    find('#place').textContent = courseTime < 0 || isStillFlying || isUndecided ? '' : `Platz ${ranks.get(this.pilotId) ?? '–'} von ${flying.length}`;
+    find('#extra').textContent = this.describeExtra(room, flying, own);
+    find('#hint').textContent = courseTime > 0 ? this.describeHint(room, facts, own) : '';
+    document.body.classList.toggle('riding', facts.puffWait !== null);
+    find('#jump').textContent = facts.puffWait === null ? 'Sprung' : 'Pusten';
+
+    find('#track').hidden = room.level !== 'morning';
+    if (room.level !== 'morning') return;
     for (const pilot of room.pilots) {
       let dot = this.dots.get(pilot.id);
       if (!dot) {
@@ -207,6 +298,35 @@ export class Ui {
       dot.remove();
       this.dots.delete(id);
     }
+  }
+
+  private describeExtra(room: RoomView, flying: readonly PilotView[], own: PilotView | undefined): string {
+    switch (room.level) {
+      case 'morning': {
+        const arrived = flying.filter((pilot) => pilot.finishedAfter !== null).length;
+        return arrived ? `${arrived} im Ziel` : '';
+      }
+      case 'evening': return own?.score === 1 ? '1 Punkt' : `${own?.score ?? 0} Punkte`;
+      case 'storm': {
+        const remaining = flying.filter((pilot) => pilot.outAfter === null).length;
+        return `Noch ${remaining} oben${own?.outAfter === null && own.spares > 0 ? ', du hast einen Fallschirm' : ''}`;
+      }
+    }
+  }
+
+  private describeHint(room: RoomView, { distances, courseTime, isCarrying, puffWait }: RunFacts, own: PilotView | undefined): string {
+    if (own?.finishedAfter !== null && room.level === 'morning') return '';
+    if (room.level === 'morning') {
+      const distance = distances.get(this.pilotId) ?? 0;
+      return SECTIONS.find((candidate) => distance > candidate.from - 6 && distance < candidate.from + 9)?.hint ?? '';
+    }
+    if (room.level === 'evening') {
+      const left = Math.ceil(getMailboxSecondsLeft(courseTime));
+      if (isCarrying) return left <= 4 ? `Der Briefkasten schließt in ${left} s` : 'Zum grünen Licht damit';
+      return courseTime < 12 ? 'Schnapp dir ein Paket oder schubs eine, die eins trägt' : '';
+    }
+    if (puffWait !== null) return puffWait > 0 ? `Luft holen, noch ${Math.ceil(puffWait)} s` : 'Puste die anderen vom Floß';
+    return courseTime < 8 ? 'Runter von den Matten, die aufleuchten' : '';
   }
 
   showToast(text: string): void {

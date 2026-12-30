@@ -4,7 +4,7 @@ import cloudAtlasUrl from './assets/clouds.webp';
 
 /*
  * Everything above and below the course: sky, sun, haze, the sea of clouds and the clouds that rise from it.
- * A weather describes the colors, so that another level can have another time of day with the same code.
+ * A weather describes the colors, so that every level has its own time of day with the same code.
  */
 
 export interface Weather {
@@ -23,12 +23,28 @@ export interface Weather {
   cloudLight: string;
   cloudShade: string;
   cloudGlow: string;
+  /** How many stars shine, from 0 to 1 */
+  stars: number;
 }
 
 export const MORNING: Weather = {
   high: '#1479cf', middle: '#6fcbf3', low: '#dcf1fa', glow: '#ffb487',
   sunDirection: [0.72, 0.62, 0.2], sunColor: '#ffefcf', sunStrength: 4.1, ambience: 1.5,
-  cloudLight: '#fffaf2', cloudShade: '#7ea9ec', cloudGlow: '#ffb396',
+  cloudLight: '#fffaf2', cloudShade: '#7ea9ec', cloudGlow: '#ffb396', stars: 0,
+};
+
+/** The sun stands low, everything glows in apricot and the clouds turn violet in the shade. */
+export const EVENING: Weather = {
+  high: '#3f47b4', middle: '#e07fae', low: '#ffcf8f', glow: '#ff7436',
+  sunDirection: [-0.62, 0.4, -0.62], sunColor: '#ffbe78', sunStrength: 3.9, ambience: 1.1,
+  cloudLight: '#ffd2b4', cloudShade: '#7c69c4', cloudGlow: '#ff7f52', stars: 0.25,
+};
+
+/** Moonlight between dark towers of clouds. */
+export const STORM: Weather = {
+  high: '#070c2c', middle: '#17235f', low: '#33468f', glow: '#5a78f0',
+  sunDirection: [0.45, 0.62, 0.55], sunColor: '#c9d8ff', sunStrength: 2.7, ambience: 0.82,
+  cloudLight: '#8296dc', cloudShade: '#161f56', cloudGlow: '#5f68c8', stars: 1,
 };
 
 /** Middle and height of the sea of clouds in meters. The highest billows end below the platforms. */
@@ -38,28 +54,42 @@ const SEA_HEIGHT = 27;
 const SEA_TILE = 230;
 const SEA_DRIFT = [0.55, 0.2] as const;
 
-const createShaderColor = (color: string): string => {
-  const { r, g, b } = new THREE.Color(color);
-  return `vec3(${[r, g, b].map((part) => part.toFixed(5)).join(', ')})`;
+/** Shared by all shaders, so that a weather can change or lightning can flash without compiling anything again. */
+const skyUniforms = {
+  SKY_HIGH: { value: new THREE.Color() },
+  SKY_MIDDLE: { value: new THREE.Color() },
+  SKY_LOW: { value: new THREE.Color() },
+  SKY_GLOW: { value: new THREE.Color() },
+  SUN_COLOR: { value: new THREE.Color() },
+  CLOUD_LIGHT: { value: new THREE.Color() },
+  CLOUD_SHADE: { value: new THREE.Color() },
+  CLOUD_GLOW: { value: new THREE.Color() },
+  SUN_DIRECTION: { value: new THREE.Vector3() },
+  CLOUD_SUN: { value: new THREE.Vector3() },
 };
 
-const createShaderVector = (vector: THREE.Vector3): string => `vec3(${vector.toArray().map((part) => part.toFixed(5)).join(', ')})`;
+/** `flash` from 0 to 1 is lightning that lights up the sky and the clouds. */
+function setSkyColors(weather: Weather, flash: number): void {
+  const flashColor = new THREE.Color('#dfe6ff');
+  const setColor = (uniform: { value: THREE.Color }, color: string, share: number, strength = 1): void => {
+    uniform.value.set(color).lerp(flashColor, share * flash).multiplyScalar(1 + (strength - 1) * flash);
+  };
+  setColor(skyUniforms.SKY_HIGH, weather.high, 0.3);
+  setColor(skyUniforms.SKY_MIDDLE, weather.middle, 0.45);
+  setColor(skyUniforms.SKY_LOW, weather.low, 0.55);
+  setColor(skyUniforms.SKY_GLOW, weather.glow, 0.2);
+  setColor(skyUniforms.SUN_COLOR, weather.sunColor, 0);
+  setColor(skyUniforms.CLOUD_LIGHT, weather.cloudLight, 0.85, 1.25);
+  setColor(skyUniforms.CLOUD_SHADE, weather.cloudShade, 0.4);
+  setColor(skyUniforms.CLOUD_GLOW, weather.cloudGlow, 0.5);
+  const sun = skyUniforms.SUN_DIRECTION.value.set(...weather.sunDirection).normalize();
+  // Clouds look best in low light, which draws long soft shadows across the billows.
+  skyUniforms.CLOUD_SUN.value.copy(sun).setY(sun.y * 0.62).normalize();
+}
 
 /** The colors and the function that all shaders share, so that sky, haze and clouds fit together without a seam. */
-function createSkyCode(weather: Weather): string {
-  const sun = new THREE.Vector3(...weather.sunDirection).normalize();
-  return `
-    const vec3 SKY_HIGH = ${createShaderColor(weather.high)};
-    const vec3 SKY_MIDDLE = ${createShaderColor(weather.middle)};
-    const vec3 SKY_LOW = ${createShaderColor(weather.low)};
-    const vec3 SKY_GLOW = ${createShaderColor(weather.glow)};
-    const vec3 SUN_COLOR = ${createShaderColor(weather.sunColor)};
-    const vec3 CLOUD_LIGHT = ${createShaderColor(weather.cloudLight)};
-    const vec3 CLOUD_SHADE = ${createShaderColor(weather.cloudShade)};
-    const vec3 CLOUD_GLOW = ${createShaderColor(weather.cloudGlow)};
-    const vec3 SUN_DIRECTION = ${createShaderVector(sun)};
-    // Clouds look best in low light, which draws long soft shadows across the billows.
-    const vec3 CLOUD_SUN = ${createShaderVector(sun.clone().setY(sun.y * 0.62).normalize())};
+const SKY_CODE = `
+    ${Object.keys(skyUniforms).map((name) => `uniform vec3 ${name};`).join('\n    ')}
     vec3 getSkyColor(vec3 view) {
       vec3 color = mix(SKY_LOW, SKY_MIDDLE, smoothstep(-0.04, 0.2, view.y));
       color = mix(color, SKY_HIGH, smoothstep(0.08, 0.7, view.y));
@@ -69,13 +99,12 @@ function createSkyCode(weather: Weather): string {
       color = mix(color, SKY_GLOW, 0.55 * belowSun * belowSun * belowSun * exp(-abs(view.y) * 7.0));
       return color + SKY_GLOW * (0.16 * pow(nearSun, 8.0) + 0.35 * pow(nearSun, 60.0));
     }`;
-}
 
 /**
  * Replaces the fog of three.js for all materials: things far away take on the color of the sky behind
  * them, and things that sink into the sea of clouds become white.
  */
-function installHaze(weather: Weather): void {
+function installHaze(): void {
   THREE.ShaderChunk.fog_pars_vertex = `
     #ifdef USE_FOG
       varying float vFogDepth;
@@ -93,7 +122,7 @@ function installHaze(weather: Weather): void {
       uniform float fogFar;
       varying float vFogDepth;
       varying vec3 vFogRay;
-      ${createSkyCode(weather)}
+      ${SKY_CODE}
     #endif`;
   THREE.ShaderChunk.fog_fragment = `
     #ifdef USE_FOG
@@ -109,6 +138,11 @@ function installHaze(weather: Weather): void {
       haze = linearToOutputTexel(vec4(haze, 1.0)).rgb;
       gl_FragColor.rgb = mix(gl_FragColor.rgb, haze, fogFactor);
     #endif`;
+}
+
+/** Has to be applied to every material that fades into the distance. */
+export function addHaze(shader: { uniforms: Record<string, THREE.IUniform> }): void {
+  Object.assign(shader.uniforms, skyUniforms);
 }
 
 const FULL_SCREEN = 'varying vec2 place; void main(){ place = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -217,6 +251,8 @@ interface Cloud {
   drift: number;
 }
 
+const MOST_CLOUDS = 200;
+
 function createSequence(seed: number): () => number {
   let state = seed * 7919;
   return () => {
@@ -225,8 +261,21 @@ function createSequence(seed: number): () => number {
   };
 }
 
-/** `feet` are places where islands sink into the haze and get some mist around them. `rafts` lie on a cloud. */
-function placeClouds(feet: readonly Vec3[], rafts: readonly Vec3[]): Cloud[] {
+/** Seats that lie on a cloud. They stretch along z, turned around the y axis by `turn`. */
+export interface Raft extends Vec3 {
+  turn: number;
+}
+
+/** Where a level needs clouds. */
+export interface CloudPlan {
+  /** Courses run into the distance, towns and rafts have clouds all around them. */
+  isRound: boolean;
+  /** Places where islands sink into the haze and get some mist around them. */
+  feet: readonly Vec3[];
+  rafts: readonly Raft[];
+}
+
+function placeClouds({ isRound, feet, rafts }: CloudPlan): Cloud[] {
   const random = createSequence(17);
   const clouds: Cloud[] = [];
   const add = (cloud: Omit<Cloud, 'isMirrored' | 'opacity' | 'drift'> & Partial<Cloud>): void => {
@@ -237,18 +286,22 @@ function placeClouds(feet: readonly Vec3[], rafts: readonly Vec3[]): Cloud[] {
     const angle = (index / 26) * Math.PI * 2 + random() * 0.18;
     const distance = 250 + random() * 190;
     const isAhead = Math.cos(angle) > 0.5;
-    add({ x: Math.sin(angle) * distance, y: SEA_BOTTOM + SEA_HEIGHT * 0.35, z: -70 - Math.cos(angle) * distance, size: (isAhead ? 74 : 58) + random() * 58, kind: Math.floor(random() * 3) });
+    add({ x: Math.sin(angle) * distance, y: SEA_BOTTOM + SEA_HEIGHT * 0.35, z: (isRound ? 0 : -70) - Math.cos(angle) * distance, size: (isAhead || isRound ? 74 : 58) + random() * 58, kind: Math.floor(random() * 3) });
   }
   // Smaller ones that rise out of the sea on both sides of the course
   for (let index = 0; index < 60; index++) {
     const side = index % 2 ? 1 : -1;
     const away = random();
-    add({ x: side * (30 + away * 130), y: SEA_BOTTOM + SEA_HEIGHT * 0.35 + random() * 4, z: 50 - index * 5.4 - random() * 9, size: 17 + away * 20 + random() * 12, kind: Math.floor(random() * 6) });
+    const angle = index * 2.4;
+    const [x, z] = isRound ? [Math.sin(angle) * (40 + away * 130), Math.cos(angle) * (40 + away * 130)] : [side * (30 + away * 130), 50 - index * 5.4 - random() * 9];
+    add({ x, z, y: SEA_BOTTOM + SEA_HEIGHT * 0.35 + random() * 4, size: 17 + away * 20 + random() * 12, kind: Math.floor(random() * 6) });
   }
   // Free clouds in the air
   for (let index = 0; index < 20; index++) {
     const side = index % 2 ? 1 : -1;
-    add({ x: side * (34 + random() * 85), y: 3 + random() * 30, z: 30 - index * 15 - random() * 12, size: 9 + random() * 15, kind: 3 + Math.floor(random() * 4), drift: 5 + random() * 7 });
+    const away = random();
+    const [x, z] = isRound ? [Math.sin(index * 2.4) * (44 + away * 85), Math.cos(index * 2.4) * (44 + away * 85)] : [side * (34 + away * 85), 30 - index * 15 - random() * 12];
+    add({ x, z, y: 3 + random() * 30, size: 9 + random() * 15, kind: 3 + Math.floor(random() * 4), drift: 5 + random() * 7 });
   }
   // Mist around the feet of the islands
   for (const foot of feet) {
@@ -258,7 +311,7 @@ function placeClouds(feet: readonly Vec3[], rafts: readonly Vec3[]): Cloud[] {
   }
   for (const raft of rafts) {
     for (const [along, size, kind] of [[4.4, 9.4, 3], [0, 10.5, 5], [-3.6, 9.8, 5]] as const) {
-      add({ x: raft.x + Math.sign(raft.x) * 0.3, y: raft.y - 0.3 - size * (kind === 3 ? 0.33 : 0.25), z: raft.z + along, size, kind, drift: 0 });
+      add({ x: raft.x - Math.cos(raft.turn) * 0.3 + Math.sin(raft.turn) * along, y: raft.y - 0.3 - size * (kind === 3 ? 0.33 : 0.25), z: raft.z + Math.sin(raft.turn) * 0.3 + Math.cos(raft.turn) * along, size, kind, drift: 0 });
     }
   }
   return clouds;
@@ -266,34 +319,59 @@ function placeClouds(feet: readonly Vec3[], rafts: readonly Vec3[]): Cloud[] {
 
 export class Sky {
   readonly group = new THREE.Group();
-  readonly sunDirection: THREE.Vector3;
+  readonly sunDirection = new THREE.Vector3();
+  weather: Weather = MORNING;
   private readonly time = { value: 0 };
-  private readonly clouds: Cloud[];
-  private readonly places: THREE.InstancedBufferAttribute;
-  private readonly kinds: THREE.InstancedBufferAttribute;
-  private readonly weather: Weather;
+  private readonly stars = { value: 0 };
+  private clouds: Cloud[] = [];
+  private readonly cloudMesh: THREE.Mesh<THREE.InstancedBufferGeometry>;
+  private readonly places = new THREE.InstancedBufferAttribute(new Float32Array(MOST_CLOUDS * 4), 4);
+  private readonly kinds = new THREE.InstancedBufferAttribute(new Float32Array(MOST_CLOUDS * 4), 4);
+  private readonly reflections = new Map<Weather, THREE.Texture>();
+  private readonly renderer: THREE.WebGLRenderer;
 
   /** Has to be created before anything is drawn, because it changes the haze of all materials. */
-  constructor(renderer: THREE.WebGLRenderer, weather: Weather, feet: readonly Vec3[], rafts: readonly Vec3[]) {
-    this.weather = weather;
-    this.sunDirection = new THREE.Vector3(...weather.sunDirection).normalize();
-    installHaze(weather);
+  constructor(renderer: THREE.WebGLRenderer) {
+    this.renderer = renderer;
+    installHaze();
     const billows = createBillows(renderer);
-    this.clouds = placeClouds(feet, rafts);
-    this.places = new THREE.InstancedBufferAttribute(new Float32Array(this.clouds.length * 4), 4);
-    this.kinds = new THREE.InstancedBufferAttribute(new Float32Array(this.clouds.length * 4), 4);
-    this.group.add(this.createDome(billows), this.createSea(billows), this.createClouds());
+    this.cloudMesh = this.createClouds();
+    this.group.add(this.createDome(billows), this.createSea(billows), this.cloudMesh);
+  }
+
+  show(weather: Weather, plan: CloudPlan): void {
+    this.weather = weather;
+    this.clouds = placeClouds(plan).slice(0, MOST_CLOUDS);
+    this.cloudMesh.geometry.instanceCount = this.clouds.length;
+    this.stars.value = weather.stars;
+    this.setFlash(0);
+    this.sunDirection.copy(skyUniforms.SUN_DIRECTION.value);
+  }
+
+  setFlash(flash: number): void {
+    setSkyColors(this.weather, flash);
+  }
+
+  getReflections(weather: Weather): THREE.Texture {
+    let reflections = this.reflections.get(weather);
+    if (!reflections) {
+      setSkyColors(weather, 0);
+      reflections = this.createReflections();
+      setSkyColors(this.weather, 0);
+      this.reflections.set(weather, reflections);
+    }
+    return reflections;
   }
 
   /** The surroundings that lacquer and metal reflect: this sky, white clouds below and a few big soft lamps. */
-  createReflections(renderer: THREE.WebGLRenderer): THREE.Texture {
+  private createReflections(): THREE.Texture {
     const studio = new THREE.Scene();
     studio.add(new THREE.Mesh(new THREE.SphereGeometry(10, 64, 40), new THREE.ShaderMaterial({
-      side: THREE.BackSide,
+      side: THREE.BackSide, uniforms: skyUniforms,
       vertexShader: 'varying vec3 direction; void main(){ direction = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `
         varying vec3 direction;
-        ${createSkyCode(this.weather)}
+        ${SKY_CODE}
         float getLamp(vec3 view, vec3 middle, vec2 size) {
           vec3 side = normalize(cross(vec3(0.0, 1.0, 0.01), middle));
           vec2 away = abs(vec2(dot(view, side), dot(view, cross(middle, side)))) / size;
@@ -311,7 +389,7 @@ export class Sky {
           gl_FragColor = vec4(color, 1.0);
         }`,
     })));
-    const generator = new THREE.PMREMGenerator(renderer);
+    const generator = new THREE.PMREMGenerator(this.renderer);
     const reflections = generator.fromScene(studio, 0.012).texture;
     generator.dispose();
     return reflections;
@@ -320,17 +398,25 @@ export class Sky {
   private createDome(billows: THREE.Texture): THREE.Mesh {
     const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { billows: { value: billows }, time: this.time },
+      uniforms: { billows: { value: billows }, time: this.time, stars: this.stars, ...skyUniforms },
       // Only turns with the camera and always lies behind everything, however far the camera jumps.
       vertexShader: 'varying vec3 direction; void main(){ direction = position; gl_Position = (projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0)).xyww; }',
       fragmentShader: `
         varying vec3 direction;
         uniform sampler2D billows;
         uniform float time;
-        ${createSkyCode(this.weather)}
+        uniform float stars;
+        ${SKY_CODE}
         void main() {
           vec3 view = normalize(direction);
           vec3 color = getSkyColor(view);
+          if (stars > 0.0 && view.y > 0.0) {
+            vec3 cell = floor(view * 90.0);
+            vec3 random = fract(sin(vec3(dot(cell, vec3(12.99, 78.23, 37.72)), dot(cell, vec3(39.35, 11.14, 83.16)), dot(cell, vec3(73.16, 52.24, 9.15)))) * 43758.55);
+            vec3 away = fract(view * 90.0) - 0.2 - 0.6 * random;
+            float twinkle = 0.7 + 0.3 * sin(time * 2.0 + random.x * 40.0);
+            color += CLOUD_LIGHT * stars * step(0.955, random.z) * smoothstep(0.022, 0.0, dot(away, away)) * twinkle * 2.2 * smoothstep(0.05, 0.4, view.y);
+          }
           float nearSun = max(dot(view, SUN_DIRECTION), 0.0);
           // Fine ice clouds, drawn out by the wind high above
           if (view.y > 0.02) {
@@ -340,7 +426,7 @@ export class Sky {
             float veil = smoothstep(0.42, 0.85, strands) * smoothstep(0.05, 0.3, view.y);
             color = mix(color, CLOUD_LIGHT + SKY_GLOW * pow(nearSun, 6.0) * 0.4, veil * 0.42);
           }
-          color += SUN_COLOR * (6.0 * smoothstep(0.99925, 0.9996, nearSun) + 0.5 * pow(nearSun, 700.0));
+          color += SUN_COLOR * (6.0 * smoothstep(0.99925 - 0.0018 * step(0.9, stars), 0.9996 - 0.0018 * step(0.9, stars), nearSun) + 0.5 * pow(nearSun, 700.0));
           gl_FragColor = vec4(color, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -360,7 +446,7 @@ export class Sky {
       vec2 getSeaPlace(vec2 ground) { return (ground - time * vec2(${SEA_DRIFT.join(', ')})) / ${SEA_TILE.toFixed(1)}; }`;
     const sea = new THREE.Mesh(createSeaGeometry(), new THREE.ShaderMaterial({
       fog: false,
-      uniforms: { billows: { value: billows }, time: this.time },
+      uniforms: { billows: { value: billows }, time: this.time, ...skyUniforms },
       vertexShader: `
         varying vec3 ground;
         ${shared}
@@ -372,7 +458,7 @@ export class Sky {
       fragmentShader: `
         varying vec3 ground;
         ${shared}
-        ${createSkyCode(this.weather)}
+        ${SKY_CODE}
         void main() {
           vec2 uv = getSeaPlace(ground.xz);
           vec4 billow = texture2D(billows, uv);
@@ -413,19 +499,18 @@ export class Sky {
     return sea;
   }
 
-  private createClouds(): THREE.Mesh {
+  private createClouds(): THREE.Mesh<THREE.InstancedBufferGeometry> {
     const geometry = new THREE.InstancedBufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]), 3));
     geometry.setIndex([0, 1, 2, 0, 2, 3]);
     geometry.setAttribute('cloudPlace', this.places);
     geometry.setAttribute('cloudKind', this.kinds);
-    geometry.instanceCount = this.clouds.length;
     const atlas = new THREE.TextureLoader().load(cloudAtlasUrl);
     atlas.anisotropy = 4;
     const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, premultipliedAlpha: true,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      uniforms: { atlas: { value: atlas } },
+      uniforms: { atlas: { value: atlas }, ...skyUniforms },
       vertexShader: `
         attribute vec4 cloudPlace;
         attribute vec4 cloudKind;
@@ -433,7 +518,7 @@ export class Sky {
         varying vec3 sunSide;
         varying vec3 ground;
         varying float strength;
-        ${createSkyCode(this.weather)}
+        ${SKY_CODE}
         void main() {
           vec3 toEye = normalize(cameraPosition - cloudPlace.xyz);
           vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toEye));
@@ -454,7 +539,7 @@ export class Sky {
         varying vec3 sunSide;
         varying vec3 ground;
         varying float strength;
-        ${createSkyCode(this.weather)}
+        ${SKY_CODE}
         void main() {
           vec4 first = texture2D(atlas, atlasPlace);
           float alpha = first.a * strength * smoothstep(${(SEA_BOTTOM + SEA_HEIGHT * 0.42).toFixed(1)}, ${(SEA_BOTTOM + SEA_HEIGHT * 0.75).toFixed(1)}, ground.y);

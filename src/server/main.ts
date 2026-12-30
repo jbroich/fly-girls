@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
 import { readClientMessage } from '../shared/protocol.ts';
-import { Room } from '../shared/room.ts';
+import { DEFAULT_SETTINGS, Room } from '../shared/room.ts';
 import { HubConnection } from './hub.ts';
 import type { Participant } from './hub.ts';
 import { createResult } from './result.ts';
@@ -48,7 +48,7 @@ const room = new Room({
   random: Math.random,
   hasHub: hub !== null,
   returnUrl,
-  settings: { mode: 'squad', bots: 0 },
+  settings: DEFAULT_SETTINGS,
   send(pilotId, message) {
     const socket = sockets.get(pilotId);
     // A line that cannot keep up gets fewer movements instead of an ever longer queue.

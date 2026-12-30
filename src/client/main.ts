@@ -3,13 +3,15 @@ import '@fontsource-variable/figtree/wght.css';
 import * as THREE from 'three';
 import { ACTIONS, STEP, createBody, stepBody } from '../shared/body.ts';
 import type { Body } from '../shared/body.ts';
-import {
-  CHECKPOINTS, FINISH_DISTANCE, START_LINE, RAMP_END, RAMP_HEIGHT, createCourseState, getBridgeProgress, getRampHeight, getSpawn,
-} from '../shared/course.ts';
-import type { CourseState } from '../shared/course.ts';
+import type { Level, LevelState } from '../shared/level.ts';
+import { LIGHTHOUSE_RADIUS, getPace } from '../shared/levels/evening.ts';
+import { FLIGHT_DAY, LEVELS } from '../shared/levels/index.ts';
+import { FINISH_DISTANCE, RAMP_END, RAMP_HEIGHT, START_LINE, getRampHeight } from '../shared/levels/morning.ts';
+import { WARNING_SECONDS, MATS, getPuffPause, getRiderAngle, getRiderPosition, getStrikes } from '../shared/levels/storm.ts';
 import { clamp, mix, smoothStep, turnTowards } from '../shared/math.ts';
 import type { Vec3 } from '../shared/math.ts';
-import type { ClientMessage, Motion, PilotLook, RoomView, ServerMessage } from '../shared/protocol.ts';
+import type { ClientMessage, Motion, PilotLook, PilotView, RoomView, ServerMessage } from '../shared/protocol.ts';
+import { rankPilots } from '../shared/ranking.ts';
 import { createMotion } from '../shared/room.ts';
 import { Effects } from './effects.ts';
 import { Input } from './input.ts';
@@ -17,20 +19,23 @@ import { openPractice, openServer } from './link.ts';
 import type { Link } from './link.ts';
 import { STEP_SECONDS } from './party.ts';
 import { Picture } from './picture.ts';
-import { PilotFigure } from './pilot.ts';
+import { PilotFigure, createPose } from './pilot.ts';
 import type { PilotPose } from './pilot.ts';
 import { Sound } from './sound.ts';
 import './style.css';
-import { Ui } from './ui.ts';
-import { World } from './world.ts';
+import { Ui, sortByResult } from './ui.ts';
+import { dimHalos } from './world/place.ts';
+import type { Moment } from './world/place.ts';
+import { STEPS, World } from './world/world.ts';
 
 declare const __SOLO__: boolean;
 
 /** Others are shown this much later, so that there is always a next movement to go to. */
 const VIEW_DELAY = 110;
 const SEND_EVERY = 50;
-/** Where everybody stands together after the run. */
-const PODIUM = FINISH_DISTANCE + 5.6;
+/** Further away than this, a pilot is shown without small parts and without her name. */
+const DETAIL_REACH = 19;
+const LABEL_REACH = 26;
 const PROFILE_KEY = 'fly-girls-profile';
 
 interface Sample {
@@ -88,7 +93,14 @@ async function start(): Promise<void> {
   let room: RoomView | null = null;
   let pilotId = 0;
   let body: Body | null = null;
-  let course: CourseState = createCourseState();
+  let level: Level = LEVELS.morning;
+  let state: LevelState = level.createState(1, 2);
+  /** The level as it looks when nobody plays in it. */
+  let calmState: LevelState = state;
+  let puffedAt = -100;
+  let wasPuffHeld = false;
+  let deliveredAt = 0;
+  let heardUntil = 0;
   let clockOffset = 0;
   let bestDelay = Infinity;
   let leftOver = 0;
@@ -102,7 +114,10 @@ async function start(): Promise<void> {
   const cameraPosition = new THREE.Vector3(0, 5, 12);
 
   const getServerNow = (): number => performance.now() + clockOffset;
-  const getCourseTime = (): number => (room && room.phase !== 'lobby' ? (getServerNow() - room.startsAt) / 1000 : performance.now() / 1000 - 10_000);
+  const isFlying = (): boolean => room?.phase === 'countdown' || room?.phase === 'running';
+  /** Between the rounds the time is far before any start signal. */
+  const getCourseTime = (): number => (room && isFlying() ? (getServerNow() - room.startsAt) / 1000 : performance.now() / 1000 - 10_000);
+  const findView = (id: number): PilotView | undefined => room?.pilots.find((view) => view.id === id);
 
   const send = (message: ClientMessage): void => link?.send(message);
   const ui = new Ui({
@@ -137,7 +152,7 @@ async function start(): Promise<void> {
         clockOffset = message.now - performance.now();
         bestDelay = Infinity;
         body = null;
-        course = createCourseState();
+        room = null;
         showRoom(message.room);
         if (profile.look) send({ type: 'profile', name: profile.name, look: profile.look });
         for (let count = 0; count < 5; count++) setTimeout(() => send({ type: 'ping', sentAt: performance.now() }), count * 250);
@@ -153,28 +168,21 @@ async function start(): Promise<void> {
         }
         break;
       case 'cushion':
-        course.cushionTouches[message.index] = message.courseTime;
+        state.cushionTouches[message.index] = message.courseTime;
         break;
-      case 'bridge': {
-        const wasOut = getBridgeProgress(course.bridge, message.bridge.since) >= 1;
-        course.bridge = message.bridge;
-        if (!wasOut && message.bridge.progress >= 1 && room?.phase === 'running') {
-          ui.showToast('Die Brücke steht');
-          sound.play('checkpoint');
+      case 'state': {
+        const wasCarrying = isCarrying(pilotId);
+        Object.assign(state, message.change);
+        if (!wasCarrying && isCarrying(pilotId)) sound.play('grab');
+        if (wasCarrying && !isCarrying(pilotId) && performance.now() - deliveredAt > 400) {
+          sound.play('lost');
+          ui.showToast('Paket verloren!');
         }
         break;
       }
-      case 'finish': {
-        const pilot = room?.pilots.find((candidate) => candidate.id === message.pilotId);
-        const onScreen = pilots.get(message.pilotId);
-        if (onScreen) effects.addConfetti(onScreen.pose.position, message.pilotId === pilotId ? 130 : 45);
-        if (message.pilotId === pilotId) {
-          sound.play('finish');
-          ui.showBig(`Platz ${message.rank}`);
-          setTimeout(() => ui.showBig(''), 1600);
-        } else if (pilot) ui.showToast(`${pilot.name} ist im Ziel`);
+      case 'news':
+        showNews(message.about, message.pilotId, message.worth);
         break;
-      }
       case 'pong': {
         const delay = performance.now() - message.sentAt;
         if (delay < bestDelay) {
@@ -186,57 +194,107 @@ async function start(): Promise<void> {
     }
   }
 
+  const isCarrying = (id: number): boolean => state.parcels.some((parcel) => parcel.holder === id);
+
+  function showForAMoment(text: string, milliseconds = 1600): void {
+    ui.showBig(text);
+    setTimeout(() => ui.showBig(''), milliseconds);
+  }
+
+  function showNews(about: 'finish' | 'delivery' | 'out' | 'spare', id: number, worth: number): void {
+    const isOwn = id === pilotId;
+    const name = findView(id)?.name ?? '';
+    const position = pilots.get(id)?.pose.position;
+    if (about === 'finish') {
+      if (position) effects.addConfetti(position, isOwn ? 130 : 45);
+      if (!isOwn) return ui.showToast(`${name} ist im Ziel`);
+      sound.play('finish');
+      showForAMoment(`Platz ${worth}`);
+    } else if (about === 'delivery') {
+      if (position) effects.addConfetti(position, isOwn ? 70 : 20);
+      if (!isOwn) return;
+      deliveredAt = performance.now();
+      sound.play('deliver');
+      showForAMoment(`+${worth}`, 900);
+    } else if (about === 'out') {
+      if (!isOwn) return ui.showToast(`${name} ist runter`);
+      sound.play('out');
+      showForAMoment(`Platz ${worth}`);
+    } else {
+      if (!isOwn) return;
+      showForAMoment('Fallschirm!', 1300);
+    }
+  }
+
   function showRoom(next: RoomView): void {
     const previousPhase = room?.phase;
-    const isNewRun = next.phase === 'countdown' && (previousPhase !== 'countdown' || room?.startsAt !== next.startsAt);
-    if (room?.phase === 'running' && next.phase === 'running' && next.endsAt < room.endsAt - 1000) {
-      ui.showBig('Endspurt!');
+    const isNewRound = room?.startsAt !== next.startsAt || room.level !== next.level;
+    const isInRound = next.phase === 'countdown' || next.phase === 'running';
+    if (!isNewRound && next.level === 'morning' && next.phase === 'running' && next.endsAt < room!.endsAt - 1000 && findView(pilotId)?.finishedAfter === null) {
+      showForAMoment('Endspurt!', 1400);
       sound.play('go');
-      setTimeout(() => ui.showBig(''), 1400);
     }
     room = next;
+    level = LEVELS[next.phase === 'lobby' ? 'morning' : next.level];
+    if (isNewRound) {
+      state = level.createState(next.seed, next.groupSize);
+      calmState = level.createState(next.seed, next.groupSize);
+      puffedAt = -100;
+      heardUntil = 0;
+    }
+    world.show(level.id);
+    world.showSteps(next.phase === 'results' || next.phase === 'closed');
     for (const view of next.pilots) {
-      const appearance = JSON.stringify([view.look, view.name]);
+      const appearance = JSON.stringify([view.look, view.name, view.isChampion]);
       const known = pilots.get(view.id);
       if (known?.appearance === appearance) continue;
       known?.figure.dispose();
-      const figure = new PilotFigure(view.look, view.name, view.id === pilotId);
+      const figure = new PilotFigure(view.look, view.name, view.id === pilotId, view.isChampion);
       figure.addTo(world.scene);
-      const spawn = getSpawn(0, view.place);
-      pilots.set(view.id, {
-        figure, appearance, samples: known?.samples ?? [],
-        pose: known?.pose ?? { position: { ...spawn }, velocity: { x: 0, y: 0, z: 0 }, facing: 0, action: 'move', isGrounded: true, isCheering: false, isDancing: false },
-      });
+      pilots.set(view.id, { figure, appearance, samples: known?.samples ?? [], pose: known?.pose ?? createPose(level.getSpawn(0, view.place, state)) });
     }
     for (const [id, onScreen] of pilots) {
       if (next.pilots.some((view) => view.id === id)) continue;
       onScreen.figure.dispose();
       pilots.delete(id);
     }
-    const own = next.pilots.find((view) => view.id === pilotId);
-    if (isNewRun || (!body && own && (next.phase === 'running' || next.phase === 'countdown'))) {
-      if (isNewRun) course = createCourseState();
-      body = createBody(own?.place ?? 0);
-      // After a lost connection the run continues at the last checkpoint.
-      body.checkpointIndex = own?.checkpointIndex ?? 0;
-      body.position = getSpawn(body.checkpointIndex, body.place);
-      input.yaw = 0;
-      input.pitch = 0.36;
+    const own = findView(pilotId);
+    if (own && isInRound && (isNewRound || !body)) {
+      body = createBody(level, state, own.place, own.spares);
+      body.isOut = own.outAfter !== null;
+      // After a lost connection the round continues at the last checkpoint.
+      body.checkpointIndex = own.checkpointIndex;
+      body.position = { ...level.getSpawn(own.checkpointIndex, own.place, state, getCourseTime()) };
+      input.isArena = level.id !== 'morning';
+      input.yaw = body.facing;
+      input.pitch = input.isArena ? 0.56 : 0.36;
       leftOver = 0;
-      for (const onScreen of pilots.values()) onScreen.samples.length = 0;
+      for (const view of next.pilots) {
+        const onScreen = pilots.get(view.id)!;
+        onScreen.samples.length = 0;
+        onScreen.pose = createPose(level.getSpawn(0, view.place, state), { facing: level.getFacing(view.place, state) });
+      }
     }
     if (next.phase === 'results' && previousPhase === 'running') {
-      const arrived = next.pilots.filter((view) => view.finishedAfter !== null).length;
-      const hasWon = next.settings.mode === 'squad' ? arrived >= next.goal : own?.finishedAfter !== null;
-      sound.play(hasWon ? 'win' : 'lose');
-      if (hasWon) effects.addConfetti({ x: 0, y: RAMP_HEIGHT + 1, z: -PODIUM }, 160);
+      const isHappy = own !== undefined && own.rank > 0 && own.rank <= Math.max(1, next.groupSize / 2);
+      sound.play(isHappy ? 'win' : 'lose');
+      const { x, y, z } = world.place.podium;
+      effects.addConfetti({ x, y: y + 1, z }, 160);
     }
-    if (next.phase !== 'countdown' && next.phase !== 'running') {
+    if (!isInRound) {
       body = null;
       ui.showBig('');
+      document.body.classList.remove('riding');
+      if (previousPhase !== next.phase || next.phase === 'lobby') prepareNextLevel(next);
     }
-    input.setActive(next.phase === 'countdown' || next.phase === 'running');
+    input.setActive(isInRound);
     ui.showRoom(next, pilotId);
+  }
+
+  /** Builds what comes next while nobody has to react, because it takes a moment. */
+  function prepareNextLevel({ phase, settings, round, isDayOver }: RoomView): void {
+    const next = phase === 'results' && !isDayOver ? FLIGHT_DAY[round + 1] : settings.plan === 'day' ? 'morning' : settings.plan;
+    if (next) setTimeout(() => !isFlying() && world.warmUp(next, camera), 1200);
   }
 
   // -------------------------------------------------------------- Pilots
@@ -244,23 +302,41 @@ async function start(): Promise<void> {
   function updateOwnPilot(seconds: number, courseTime: number): void {
     const onScreen = pilots.get(pilotId);
     if (!body || !onScreen || !room) return;
+    // The room has the last word about who is still flying.
+    if (findView(pilotId)?.outAfter !== null) body.isOut = true;
     const controls = input.read(seconds);
-    const neighbors = [...pilots].filter(([id]) => id !== pilotId && room!.pilots.find((view) => view.id === id)?.isOnline).map(([, other]) => other.pose);
+    if (body.isOut) {
+      const isHeld = controls.jump || controls.shove || controls.dive;
+      if (isHeld && !wasPuffHeld && getPuffWait(courseTime) === 0) {
+        puffedAt = courseTime;
+        send({ type: 'puff' });
+        sound.play('puff');
+      }
+      wasPuffHeld = isHeld;
+      sendMotion(body);
+      return;
+    }
+    wasPuffHeld = true;
+    body.pace = getPace(state, pilotId);
+    const neighbors = [...pilots].flatMap(([id, { pose }]) => {
+      const view = findView(id);
+      return id !== pilotId && view?.isOnline && view.outAfter === null ? [{ id, position: pose.position, velocity: pose.velocity, facing: pose.facing, action: pose.action }] : [];
+    });
     leftOver = Math.min(leftOver + seconds, 0.25);
     const checkpointBefore = body.checkpointIndex;
     let before = { ...body.position };
     while (leftOver >= STEP) {
       leftOver -= STEP;
       before = { ...body.position };
-      stepBody(body, controls, courseTime - leftOver, course, neighbors);
+      stepBody(level, body, controls, courseTime - leftOver, state, neighbors);
       for (const event of body.events) {
-        sound.play(event);
+        if (event !== 'out') sound.play(event);
         if (event === 'hit' || event === 'shoved') {
           effects.addImpact(body.position);
           shake = event === 'hit' ? 0.5 : 0.3;
         }
         if (event === 'shove') effects.addShove(body.position, body.facing);
-        if (event === 'spring') world.releaseSpring(body.position);
+        if (event === 'spring') world.place.releaseSpring(body.position);
         if (event === 'bump') shake = Math.max(shake, 0.1);
         if (event === 'land' || event === 'jump' || event === 'bounce' || event === 'spring') effects.addDust(body.position, event === 'land' || event === 'spring' ? 9 : 4);
         if (event === 'respawn') before = { ...body.position };
@@ -269,7 +345,7 @@ async function start(): Promise<void> {
     }
     if (body.checkpointIndex > checkpointBefore) {
       sound.play('checkpoint');
-      ui.showToast(CHECKPOINTS[body.checkpointIndex]!.name);
+      ui.showToast(level.checkpoints[body.checkpointIndex]!.name);
       for (const side of [-4.6, 4.6]) effects.addConfetti({ x: side, y: body.position.y, z: body.position.z - 2 }, 35);
     }
     // Between two steps of the simulation, so that fast screens show even movements.
@@ -280,16 +356,33 @@ async function start(): Promise<void> {
     pose.facing = body.facing;
     pose.action = body.action;
     pose.isGrounded = body.isGrounded;
-    pose.isCheering = room.pilots.find((view) => view.id === pilotId)?.finishedAfter !== null;
-    pose.isDancing = pose.isCheering;
-    const now = performance.now();
-    if (now - lastSentAt >= SEND_EVERY && room.phase === 'running') {
-      lastSentAt = now;
-      send({ type: 'motion', motion: createMotion(body) });
-    }
+    pose.isCheering = pose.isDancing = findView(pilotId)?.finishedAfter !== null;
+    pose.isCarrying = isCarrying(pilotId);
+    sendMotion(body);
   }
 
-  function updateOtherPilot(onScreen: PilotOnScreen, hasFinished: boolean): void {
+  function sendMotion(moved: Body): void {
+    const now = performance.now();
+    if (now - lastSentAt < SEND_EVERY || room?.phase !== 'running') return;
+    lastSentAt = now;
+    send({ type: 'motion', motion: createMotion(moved) });
+  }
+
+  function getPuffWait(courseTime: number): number {
+    const riderCount = room!.pilots.filter((view) => view.outAfter !== null && view.isOnline).length;
+    return Math.max(0, puffedAt + getPuffPause(riderCount) - courseTime);
+  }
+
+  /** Whoever fell off sits on her cloud, at the same place for everybody. */
+  function showRider(onScreen: PilotOnScreen, view: PilotView, courseTime: number): void {
+    const angle = getRiderAngle(view.place, courseTime);
+    const position = getRiderPosition(angle);
+    position.y += Math.sin(courseTime * 1.3 + view.place) * 0.18;
+    const isBlowing = state.puffs.some((puff) => courseTime - puff.at < 0.7 && Math.abs(puff.angle - getRiderAngle(view.place, puff.at)) < 0.01);
+    onScreen.pose = createPose(position, { action: 'ride', facing: angle, isBlowing });
+  }
+
+  function updateOtherPilot(onScreen: PilotOnScreen, view: PilotView): void {
     const at = getServerNow() - VIEW_DELAY;
     const { samples, pose } = onScreen;
     while (samples.length > 2 && samples[1]!.at < at) samples.shift();
@@ -297,8 +390,8 @@ async function start(): Promise<void> {
     if (!first) return;
     const next = second ?? first;
     const span = next.at - first.at;
-    const isJump = Math.hypot(next.motion[0] - first.motion[0], next.motion[1] - first.motion[1], next.motion[2] - first.motion[2]) > 6;
-    const share = span > 0 ? (isJump ? 1 : clamp((at - first.at) / span, 0, 1.6)) : 0;
+    const isLeap = Math.hypot(next.motion[0] - first.motion[0], next.motion[1] - first.motion[1], next.motion[2] - first.motion[2]) > 6;
+    const share = span > 0 ? (isLeap ? 1 : clamp((at - first.at) / span, 0, 1.6)) : 0;
     const read = (index: number): number => mix(first.motion[index]!, next.motion[index]!, share);
     pose.position = { x: read(0), y: read(1), z: read(2) };
     pose.velocity = { x: read(3), y: read(4), z: read(5) };
@@ -308,32 +401,48 @@ async function start(): Promise<void> {
     if (action !== pose.action && action === 'shove') effects.addShove(pose.position, pose.facing);
     pose.action = action;
     pose.isGrounded = next.motion[8] === 1;
-    pose.isCheering = hasFinished;
-    pose.isDancing = hasFinished;
+    pose.isCheering = pose.isDancing = view.finishedAfter !== null;
+    pose.isCarrying = isCarrying(view.id);
   }
 
-  /** Before and after a run, everybody stands together for the picture, the own pilot in front. */
+  /** Before a flight day everybody stands together for the picture, the own pilot in front. */
   function lineUp(view: RoomView): Vec3 {
-    const isResult = view.phase === 'results' || view.phase === 'closed';
-    const base = isResult ? { x: 0, y: RAMP_HEIGHT, z: -PODIUM } : { x: 0, y: 0, z: 0.6 };
+    const base = { x: 0, y: 0, z: 0.6 };
     const others = view.pilots.filter((pilot) => pilot.id !== pilotId);
     for (const pilot of view.pilots) {
-      const onScreen = pilots.get(pilot.id);
-      if (!onScreen) continue;
       const index = others.indexOf(pilot);
       const row = index < 0 ? 0 : 1 + Math.floor(index / 4);
       const column = index < 0 ? 0 : [-0.9, 0.9, -2.3, 2.3][index % 4]! * (row % 2 ? 1 : 0.8);
-      onScreen.samples.length = 0;
-      onScreen.pose = {
-        position: { x: base.x + column, y: base.y, z: base.z + row * 1.35 - Math.abs(column) * 0.12 },
-        velocity: { x: 0, y: 0, z: 0 },
-        facing: column * -0.09,
-        action: 'move', isGrounded: true,
-        isCheering: isResult && pilot.finishedAfter !== null,
-        isDancing: !isResult || pilot.finishedAfter !== null,
-      };
+      standAt(pilot, { x: base.x + column, y: base.y, z: base.z + row * 1.35 - Math.abs(column) * 0.12 }, column * -0.09, false, row < 2);
     }
     return base;
+  }
+
+  /** After a round, the first three stand on the steps, the own pilot beside them and everybody else behind. */
+  function lineUpWinners(view: RoomView): Vec3 {
+    const base = world.place.podium;
+    const sorted = sortByResult(view);
+    const winners = sorted.slice(0, STEPS.length);
+    const isOwnWinner = winners.some((pilot) => pilot.id === pilotId);
+    const crowd = sorted.slice(STEPS.length).filter((pilot) => pilot.id !== pilotId);
+    for (const pilot of sorted) {
+      const step = STEPS[winners.indexOf(pilot)];
+      const index = crowd.indexOf(pilot);
+      const column = (index % 7) - 3 + (Math.floor(index / 7) % 2) * 0.5;
+      if (step) standAt(pilot, { x: base.x + step.x, y: base.y + step.y, z: base.z + step.z }, step.x * -0.1, true, true);
+      else if (!isOwnWinner && pilot.id === pilotId) standAt(pilot, { x: base.x - 2.85, y: base.y, z: base.z - 0.5 }, 0.25, false, true);
+      else standAt(pilot, { x: base.x + column * 1.2, y: base.y, z: base.z + 1.7 + Math.floor(index / 7) * 1.15 }, column * -0.06, false, false);
+    }
+    return base;
+  }
+
+  function standAt(pilot: PilotView, position: Vec3, facing: number, isCheering: boolean, isNamed: boolean): void {
+    const onScreen = pilots.get(pilot.id);
+    if (!onScreen) return;
+    onScreen.samples.length = 0;
+    onScreen.pose = createPose(position, { facing, isCheering, isDancing: true });
+    onScreen.figure.setLabelVisible(isNamed);
+    onScreen.figure.setDetailed(true);
   }
 
   // -------------------------------------------------------------- Camera
@@ -343,16 +452,38 @@ async function start(): Promise<void> {
     if (base) {
       // The panel covers the left side or, on a phone, the lower part. The group stands in what remains.
       const sway = Math.sin(performance.now() / 4000) * 0.25;
-      const distance = isPortrait ? 6.6 : 5.2;
+      const isResult = room!.phase !== 'lobby';
+      const distance = (isPortrait ? 6.6 : 5.2) + (isResult ? 1.3 : 0);
       const shift = isPortrait ? 0 : Math.min(1.9, camera.aspect * 0.95);
-      cameraPosition.set(base.x + sway + shift * 0.4, base.y + 1.75, base.z - distance);
-      cameraFocus.set(base.x + shift, base.y + (isPortrait ? -0.75 : 1.1), base.z);
+      cameraPosition.set(base.x + sway + shift * 0.4, base.y + (isResult ? 2.4 : 1.75), base.z - distance);
+      cameraFocus.set(base.x + shift, base.y + (isPortrait ? -0.75 : 1.1) + (isResult ? 0.35 : 0), base.z);
       camera.position.copy(cameraPosition);
       camera.lookAt(cameraFocus);
       return;
     }
     const own = pilots.get(pilotId);
     if (!own) return;
+    if (own.pose.action === 'ride') {
+      // From behind her cloud across the whole raft
+      const { x, y, z } = own.pose.position;
+      const outwards = isPortrait ? 1.52 : 1.36;
+      cameraPosition.lerp(new THREE.Vector3(x * outwards, y + 4.2, z * outwards), 1 - Math.exp(-5 * seconds));
+      cameraFocus.lerp(new THREE.Vector3(x * 0.12, 0.2, z * 0.12), 1 - Math.exp(-5 * seconds));
+      camera.position.copy(cameraPosition);
+      camera.lookAt(cameraFocus);
+      return;
+    }
+    if (courseTime < -3.2 && input.isArena) {
+      // Once around the place, down to the own pilot
+      const share = smoothStep(-7, -3.2, courseTime);
+      const angle = input.yaw + (1 - share) * 2.6;
+      const reach = mix(33, 13, share);
+      camera.position.set(Math.sin(angle) * reach, mix(19, 7.5, share), Math.cos(angle) * reach);
+      camera.lookAt(0, 0.5, 0);
+      cameraPosition.copy(camera.position);
+      cameraFocus.set(own.pose.position.x, own.pose.position.y + 1.2, own.pose.position.z);
+      return;
+    }
     if (courseTime < -3.2) {
       // Flight along the course, from the finish back to the start
       const share = smoothStep(-7, -3.2, courseTime);
@@ -372,7 +503,7 @@ async function start(): Promise<void> {
     cameraFocus.y = mix(cameraFocus.y, Math.max(position.y, -4) + 1.3, isFarAway ? 1 : 1 - Math.exp(-7 * seconds));
     const speed = Math.hypot(own.pose.velocity.x, own.pose.velocity.y * 0.6, own.pose.velocity.z);
     speedView = mix(speedView, clamp((speed - 5) / 8, 0, 1), 1 - Math.exp(-5 * seconds));
-    const reach = (isPortrait ? 9 : 6.6) + speedView * 0.8;
+    const reach = keepClear((isPortrait ? 9.4 : 6.6) + (input.isArena ? 1.9 : 0) + speedView * 0.8);
     cameraPosition.set(
       cameraFocus.x + Math.sin(input.yaw) * Math.cos(input.pitch) * reach,
       cameraFocus.y + Math.sin(input.pitch) * reach + 0.6,
@@ -390,6 +521,31 @@ async function start(): Promise<void> {
       camera.updateProjectionMatrix();
     }
     camera.lookAt(cameraFocus.x - Math.sin(input.yaw) * 2, cameraFocus.y + 0.5, cameraFocus.z - Math.cos(input.yaw) * 2);
+  }
+
+  /** Comes closer when the lighthouse would stand between the camera and the pilot. */
+  function keepClear(reach: number): number {
+    if (level.id !== 'evening') return reach;
+    const direction = { x: Math.sin(input.yaw), z: Math.cos(input.yaw) };
+    const along = -(cameraFocus.x * direction.x + cameraFocus.z * direction.z);
+    const beside = Math.abs(cameraFocus.x * direction.z - cameraFocus.z * direction.x);
+    const width = LIGHTHOUSE_RADIUS + 0.7;
+    if (along < 0 || beside > width) return reach;
+    return Math.max(2.2, Math.min(reach, (along - Math.sqrt(width ** 2 - beside ** 2)) / Math.cos(input.pitch)));
+  }
+
+  /** Crackling before lightning strikes, and thunder afterwards. */
+  function playStorm(courseTime: number): void {
+    if (level.id !== 'storm' || courseTime < 0) return;
+    for (const strike of getStrikes(state)) {
+      if (strike.at - WARNING_SECONDS > heardUntil && strike.at - WARNING_SECONDS <= courseTime) sound.play('warn');
+      if (strike.at <= heardUntil || strike.at > courseTime) continue;
+      sound.play('thunder');
+      const { x, z } = MATS[strike.mat]!;
+      const own = pilots.get(pilotId)?.pose.position;
+      if (own) shake = Math.max(shake, clamp(0.6 - Math.hypot(own.x - x, own.z - z) * 0.045, 0.15, 0.5));
+    }
+    heardUntil = courseTime;
   }
 
   function resize(): void {
@@ -426,45 +582,69 @@ async function start(): Promise<void> {
     slowSeconds = seconds > 1 / 38 ? slowSeconds + seconds : Math.max(0, slowSeconds - seconds * 2);
     if (slowSeconds > 2) {
       picture.simplify();
+      if (!picture.hasGlow()) dimHalos();
       slowSeconds = 0;
     }
 
-    // The music of a run follows the start signal, so everybody hears and sees the same beat.
-    const isFlying = room?.phase === 'countdown' || room?.phase === 'running';
-    const songSeconds = isFlying ? courseTime : time;
+    // The music of a round follows the start signal, so everybody hears and sees the same beat.
+    const songSeconds = isFlying() ? courseTime : time;
     const beat = songSeconds / (STEP_SECONDS * 4) + 1000;
-    const isFinale = room?.phase === 'running' && room.endsAt - getServerNow() < 41_000;
+    const secondsLeft = room ? (room.endsAt - Math.max(getServerNow(), room.startsAt)) / 1000 : 0;
+    const isFinale = room?.phase === 'running' && (level.id === 'storm' || secondsLeft < 26);
 
     let base: Vec3 | null = null;
-    if (room) {
-      const isRunning = room.phase === 'countdown' || room.phase === 'running';
-      if (isRunning) {
-        for (const view of room.pilots) {
-          const onScreen = pilots.get(view.id);
-          if (onScreen && view.id !== pilotId) updateOtherPilot(onScreen, view.finishedAfter !== null);
-        }
-        updateOwnPilot(seconds, courseTime);
-        showCountdown(courseTime);
-        const distances = new Map([...pilots].map(([id, onScreen]) => [id, -onScreen.pose.position.z]));
-        ui.showRun(room, (room.endsAt - Math.max(getServerNow(), room.startsAt)) / 1000, distances, distances.get(pilotId) ?? 0, courseTime);
-      } else base = lineUp(room);
+    if (room && isFlying()) {
       for (const view of room.pilots) {
         const onScreen = pilots.get(view.id);
         if (!onScreen) continue;
-        onScreen.figure.group.visible = view.isOnline || base !== null;
-        onScreen.figure.setLabelVisible(view.id !== pilotId || base !== null);
-        onScreen.figure.update(onScreen.pose, seconds, time, beat);
-        const { pose } = onScreen;
-        if (pose.isGrounded && Math.hypot(pose.velocity.x, pose.velocity.z) > 4.5 && Math.random() < seconds * 7) effects.addDust(pose.position, 1, 0.5);
+        if (view.outAfter !== null) showRider(onScreen, view, courseTime);
+        else if (view.id !== pilotId) updateOtherPilot(onScreen, view);
       }
+      updateOwnPilot(seconds, courseTime);
+      showCountdown(courseTime);
+      playStorm(courseTime);
+      showFacts(room, courseTime, secondsLeft);
+    } else if (room) {
+      base = room.phase === 'lobby' ? lineUp(room) : lineUpWinners(room);
+      if (room.nextAt !== null) ui.showBreak(room, (room.nextAt - getServerNow()) / 1000);
+    }
+    if (room) ui.showTitle(room, isFlying() && courseTime < -3.2);
+    for (const view of room?.pilots ?? []) {
+      const onScreen = pilots.get(view.id);
+      if (!onScreen) continue;
+      const { figure, pose } = onScreen;
+      figure.group.visible = view.isOnline || base !== null;
+      if (!base) {
+        const distance = camera.position.distanceTo(figure.group.position);
+        figure.setLabelVisible(view.id !== pilotId && distance < LABEL_REACH);
+        figure.setDetailed(view.id === pilotId || distance < DETAIL_REACH);
+      }
+      figure.update(pose, seconds, time, beat);
+      if (pose.isGrounded && Math.hypot(pose.velocity.x, pose.velocity.z) > 4.5 && Math.random() < seconds * 7) effects.addDust(pose.position, 1, 0.5);
     }
     updateCamera(seconds, courseTime, base);
-    const focus = base ?? pilots.get(pilotId)?.pose.position ?? { x: 0, y: 0, z: 0 };
-    world.update(courseTime, course, seconds, time, focus, camera.position, [...pilots.values()].map((onScreen) => onScreen.pose.position), beat, isFinale || room?.phase === 'results' ? 1 : 0.6);
-    world.addWindStreaks(effects, courseTime, seconds, focus);
+    const moment: Moment = {
+      courseTime, seconds, time, beat, effects, ownId: pilotId,
+      state: isFlying() ? state : calmState,
+      excitement: isFinale || room?.phase === 'results' ? 1 : 0.6,
+      focus: base ?? pilots.get(pilotId)?.pose.position ?? { x: 0, y: 0, z: 0 },
+      poses: new Map([...pilots].filter(([id]) => base !== null || findView(id)?.isOnline).map(([id, { pose }]) => [id, pose])),
+    };
+    world.update(moment, camera.position);
     effects.update(seconds);
-    sound.updateMusic(!isFlying ? 'lounge' : isFinale ? 'finale' : 'run', songSeconds);
+    sound.updateMusic(!isFlying() ? 'lounge' : isFinale ? 'finale' : 'run', songSeconds);
     picture.render(world.scene, camera, seconds);
+  }
+
+  function showFacts(view: RoomView, courseTime: number, secondsLeft: number): void {
+    const distances = new Map([...pilots].map(([id, onScreen]) => [id, -onScreen.pose.position.z]));
+    const standings = view.pilots.filter((pilot) => pilot.isOnline || pilot.finishedAfter !== null).map((pilot) => ({ view: pilot, distance: distances.get(pilot.id) ?? 0 }));
+    ui.showRun(view, {
+      secondsLeft, courseTime, distances,
+      ranks: rankPilots(level.id, standings),
+      isCarrying: isCarrying(pilotId),
+      puffWait: body?.isOut ? getPuffWait(courseTime) : null,
+    });
   }
 
   // -------------------------------------------------------------- Connection

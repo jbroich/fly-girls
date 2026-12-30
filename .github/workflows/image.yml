@@ -39,11 +39,11 @@ jobs:
           --volume /var/run/docker.sock:/var/run/docker.sock
           --volume ./manifest.json:/manifest.json:ro
           --publish 8080:8080 --publish 8081:8081
-          ghcr.io/jbroich/gamehub-mock-hub:1 check --image fly-girls --strict
+          ghcr.io/jbroich/gamehub-mock-hub:1 check --image fly-girls --players 2 --strict
       - run: |
           curl --silent --output /dev/null --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8081
           curl --silent --output /dev/null --fail --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8080/health
-      # A run ends after at most three minutes, also if somebody does not arrive.
+      # A round ends after at most three minutes, also if somebody does not arrive.
       - run: timeout 240 node tools/autopilot.ts http://localhost:8081/play/1 http://localhost:8081/play/2
         env:
           HOSTS: "1"

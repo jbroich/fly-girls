@@ -1,0 +1,65 @@
+import { NO_ROTATION, createVector } from './math.ts';
+import type { Pose, Quaternion, Vec3 } from './math.ts';
+import type { LevelState } from './level.ts';
+
+/* The pieces every level is made of. Physics, bots and picture all use the same ones. */
+
+export type Shape =
+  | { kind: 'box'; half: Vec3 }
+  | { kind: 'cylinder'; radius: number; halfHeight: number };
+
+export type SolidLook =
+  | 'runway' | 'deck' | 'checkpoint' | 'finish' | 'rail' | 'barrier'
+  | 'propeller' | 'hub' | 'belt' | 'suitcase' | 'hatch'
+  | 'cushion' | 'bridge' | 'beam' | 'windbreak' | 'ramp' | 'tyre' | 'post' | 'spring' | 'mailbag'
+  | 'square' | 'pier' | 'drum' | 'lighthouse' | 'mailbox' | 'raft';
+
+export interface Solid {
+  index: number;
+  look: SolidLook;
+  shape: Shape;
+  /** Distance from the center that surely contains the whole shape. */
+  reach: number;
+  moves: boolean;
+  /** Speed of the surface, for conveyor belts. */
+  beltSpeed: number;
+  /** How hard it throws a pilot it runs into. 0 only pushes. */
+  knock: number;
+  /** Throws up whoever steps on it, and forward if `forward` is not 0. */
+  launch: { up: number; forward: number } | null;
+  /** Variant for the look, for example the color of a suitcase. */
+  variant: number;
+  /** Where it is, or `null` while it is not there. */
+  getPose(courseTime: number, state: LevelState): Pose | null;
+}
+
+export class SolidList {
+  readonly solids: Solid[] = [];
+
+  add(solid: Partial<Solid> & Pick<Solid, 'look' | 'shape' | 'getPose'>): void {
+    const { shape } = solid;
+    const reach = shape.kind === 'box'
+      ? Math.hypot(shape.half.x, shape.half.y, shape.half.z)
+      : Math.hypot(shape.radius, shape.halfHeight);
+    this.solids.push({ moves: false, beltSpeed: 0, knock: 0, launch: null, variant: 0, ...solid, reach, index: this.solids.length });
+  }
+
+  addStatic(look: SolidLook, shape: Shape, position: Vec3, extra: Partial<Solid> = {}, rotation: Quaternion = NO_ROTATION): void {
+    const pose: Pose = { position, rotation };
+    this.add({ look, shape, getPose: () => pose, ...extra });
+  }
+
+  /** A floor along the course whose top is at `top`. */
+  addFloor(look: SolidLook, from: number, to: number, width: number, extra: Partial<Solid> = {}, x = 0, top = 0): void {
+    this.addSlab(look, x, -(from + to) / 2, width, to - from, extra, top);
+  }
+
+  /** A floor around a point. */
+  addSlab(look: SolidLook, x: number, z: number, width: number, depth: number, extra: Partial<Solid> = {}, top = 0): void {
+    this.addStatic(look, { kind: 'box', half: createVector(width / 2, 0.6, depth / 2) }, createVector(x, top - 0.6, z), extra);
+  }
+
+  addBlock(look: SolidLook, x: number, distance: number, size: Vec3, bottom = 0, extra: Partial<Solid> = {}): void {
+    this.addStatic(look, { kind: 'box', half: createVector(size.x / 2, size.y / 2, size.z / 2) }, createVector(x, bottom + size.y / 2, -distance), extra);
+  }
+}

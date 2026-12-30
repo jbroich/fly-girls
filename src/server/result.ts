@@ -2,7 +2,7 @@ import type { RoomView } from '../shared/protocol.ts';
 import type { Participant, SessionResult } from './hub.ts';
 
 /**
- * In a race, points decide. A squadron wins or loses together, so everybody gets the same placement.
+ * Everybody plays for herself, so all feathers of the evening decide. Whoever has as many as another shares the place.
  * `pilotIds` leads from the player of the hub to the pilot, players who never came have none.
  */
 export function createResult(participants: readonly Participant[], pilotIds: ReadonlyMap<string, number>, playedIds: ReadonlySet<string>, room: RoomView): SessionResult {
@@ -15,7 +15,7 @@ export function createResult(participants: readonly Participant[], pilotIds: Rea
     outcome: 'COMPLETED',
     players: entries.map((entry) => ({
       playerId: entry.playerId,
-      placement: room.settings.mode === 'squad' ? 1 : 1 + entries.filter((other) => other.points > entry.points).length,
+      placement: 1 + entries.filter((other) => other.points > entry.points).length,
       score: entry.points,
       ...(entry.hasPlayed ? {} : { finished: false }),
     })),

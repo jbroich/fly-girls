@@ -1,6 +1,6 @@
-import type { BridgeState } from './course.ts';
+import type { LevelId, LevelState } from './level.ts';
 
-export const MAX_PILOTS = 12;
+export const MAX_PILOTS = 24;
 export const COLOR_COUNT = 12;
 export const HAIR_COUNT = 6;
 export const SKIN_COUNT = 5;
@@ -11,12 +11,15 @@ export interface PilotLook {
   skin: number;
 }
 
-export type Mode = 'squad' | 'race';
+/** A whole flight day with all levels, or always the same one. */
+export type Plan = 'day' | LevelId;
+export const PLANS: readonly Plan[] = ['day', 'morning', 'evening', 'storm'];
 export type Phase = 'lobby' | 'countdown' | 'running' | 'results' | 'closed';
 
 export interface Settings {
-  mode: Mode;
-  bots: number;
+  plan: Plan;
+  /** How many fly at least. Bots take the places that no person needs. */
+  crowd: number;
 }
 
 export interface PilotView {
@@ -29,22 +32,43 @@ export interface PilotView {
   /** Place on the start grid. */
   place: number;
   checkpointIndex: number;
-  /** Seconds after the start signal. */
+  /** Seconds after the start signal when she arrived. */
   finishedAfter: number | null;
-  falls: number;
+  /** Seconds after the start signal when she fell off for good. */
+  outAfter: number | null;
+  /** Parcels she delivered, a big one counts more. */
+  score: number;
+  /** How often she may still come back after falling off. */
+  spares: number;
+  /** Place in the last round, 0 during a round. */
+  rank: number;
+  /** Feathers from the last round, from this flight day and from the whole evening. */
+  gained: number;
+  feathers: number;
   points: number;
+  /** Won the last flight day and wears the golden wings. */
+  isChampion: boolean;
 }
 
 export interface RoomView {
   phase: Phase;
   settings: Settings;
+  level: LevelId;
+  /** Round of the flight day, starting with 0. */
+  round: number;
+  rounds: number;
+  /** Whether the results are those of the whole flight day. */
+  isDayOver: boolean;
+  /** Decides about everything random in this round. */
+  seed: number;
+  groupSize: number;
   pilots: PilotView[];
-  /** Server time of the start signal and of the end of the run, in milliseconds. */
+  /** Server time of the start signal and of the end of the round, in milliseconds. */
   startsAt: number;
   endsAt: number;
-  /** How many have to arrive so that the squadron makes it. */
-  goal: number;
-  /** Runs that were played to the end. */
+  /** Server time when the next round starts by itself, or `null`. */
+  nextAt: number | null;
+  /** Rounds that were played to the end. */
   runCount: number;
   /** With a hub, the evening ends by submitting the result. */
   hasHub: boolean;
@@ -59,13 +83,17 @@ export type ServerMessage =
   | { type: 'room'; room: RoomView }
   | { type: 'motions'; now: number; motions: [pilotId: number, ...Motion][] }
   | { type: 'cushion'; index: number; courseTime: number }
-  | { type: 'bridge'; bridge: BridgeState }
-  | { type: 'finish'; pilotId: number; rank: number }
+  /** The part of the level state that has changed. */
+  | { type: 'state'; change: Partial<LevelState> }
+  /** Arrived, delivered or fell off. `worth` is the place or the number of parcels. */
+  | { type: 'news'; about: 'finish' | 'delivery' | 'out' | 'spare'; pilotId: number; worth: number }
   | { type: 'pong'; sentAt: number; now: number };
 
 export type ClientMessage =
   | { type: 'motion'; motion: Motion }
   | { type: 'cushion'; index: number }
+  /** Blows a gust from the own cloud, in a level where she has fallen off. */
+  | { type: 'puff' }
   | { type: 'profile'; name: string; look: PilotLook }
   | { type: 'settings'; settings: Settings }
   | { type: 'start' }
@@ -110,10 +138,12 @@ export function readClientMessage(text: string): ClientMessage | null {
     }
     case 'settings': {
       const { settings } = message;
-      if (!isRecord(settings) || (settings.mode !== 'squad' && settings.mode !== 'race')) return null;
-      if (!isCount(settings.bots, MAX_PILOTS)) return null;
-      return { type: 'settings', settings: { mode: settings.mode, bots: settings.bots } };
+      if (!isRecord(settings) || !PLANS.includes(settings.plan as Plan)) return null;
+      if (!isCount(settings.crowd, MAX_PILOTS + 1)) return null;
+      return { type: 'settings', settings: { plan: settings.plan as Plan, crowd: settings.crowd } };
     }
+    case 'puff':
+      return { type: 'puff' };
     case 'start':
       return { type: 'start' };
     case 'close':

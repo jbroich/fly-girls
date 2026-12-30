@@ -1,9 +1,9 @@
 {
   "name": "fly-girls",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
-  "description": "Fly Girls: a party obstacle run above the clouds for 2 to 12 pilots",
+  "description": "Fly Girls: a party game above the clouds for up to 24 pilots",
   "scripts": {
     "build": "vite build && vite build --config vite.server.ts",
     "build:solo": "vite build --mode solo --outDir dist-solo",

@@ -129,7 +129,7 @@ test('files outside the pages are not served', async () => {
 test('the result names every participant once', () => {
   const pilotIds = new Map([['p_mia', 1], ['p_jonas', 2]]);
   const room = {
-    settings: { mode: 'race', bots: 0 }, runCount: 1,
+    settings: { plan: 'day', crowd: 0 }, runCount: 1,
     pilots: [{ id: 1, points: 10 }, { id: 2, points: 12 }],
   } as unknown as RoomView;
   assert.deepEqual(createResult(participants, pilotIds, new Set(['p_mia']), room), {
@@ -139,8 +139,8 @@ test('the result names every participant once', () => {
       { playerId: 'p_jonas', placement: 1, score: 12, finished: false },
     ],
   });
-  const squad = { ...room, settings: { mode: 'squad', bots: 0 } } as RoomView;
-  const result = createResult(participants, pilotIds, new Set(['p_mia', 'p_jonas']), squad);
-  assert.ok(result.outcome === 'COMPLETED' && result.players.every((player) => player.placement === 1));
+  const drawn = { ...room, pilots: room.pilots.map((pilot) => ({ ...pilot, points: 12 })) } as RoomView;
+  const result = createResult(participants, pilotIds, new Set(['p_mia', 'p_jonas']), drawn);
+  assert.ok(result.outcome === 'COMPLETED' && result.players.every((player) => player.placement === 1), 'the same feathers share the place');
   assert.equal(createResult(participants, pilotIds, new Set(), { ...room, runCount: 0 }).outcome, 'ABORTED');
 });

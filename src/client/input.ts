@@ -11,6 +11,8 @@ const STICK_RADIUS = 52;
 export class Input {
   yaw = 0;
   pitch = 0.36;
+  /** In a round place there is no direction to come back to, so the camera follows whoever runs a curve. */
+  isArena = false;
   readonly isTouch = matchMedia('(pointer: coarse)').matches;
   private readonly held = new Set<string>();
   private readonly touchButtons = new Set<string>();
@@ -150,11 +152,14 @@ export class Input {
       this.pitch = clamp(this.pitch + readAxis(3) * 1.8 * seconds, 0.05, 1.15);
     }
     this.secondsSinceLook += seconds;
-    // Without a hand free for the camera, it finds back to the course by itself.
-    if ((this.isTouch || pad) && this.secondsSinceLook > 2) this.yaw *= Math.exp(-1.6 * seconds);
     const length = Math.max(1, Math.hypot(right, forward));
     right /= length;
     forward /= length;
+    // Without a hand free for the camera, it finds back to the course by itself.
+    if (this.secondsSinceLook > (this.isArena ? 1 : 2) && (this.isTouch || pad || this.isArena) && !document.pointerLockElement) {
+      if (this.isArena) this.yaw -= right * 1.25 * seconds;
+      else this.yaw *= Math.exp(-1.6 * seconds);
+    }
     return {
       moveX: right * Math.cos(this.yaw) - forward * Math.sin(this.yaw),
       moveZ: -right * Math.sin(this.yaw) - forward * Math.cos(this.yaw),

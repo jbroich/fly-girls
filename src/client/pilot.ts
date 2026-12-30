@@ -104,14 +104,14 @@ function buildLeg(): THREE.BufferGeometry {
   ]);
 }
 
-/** One wing: three canvas panels on a wooden spar, pointing to +x. */
-function buildWing(look: PilotLook): THREE.BufferGeometry {
-  const color = JACKETS[look.color]!;
+/** One wing: three canvas panels on a wooden spar, pointing to +x. The champion has golden ones. */
+function buildWing(look: PilotLook, isGolden: boolean): THREE.BufferGeometry {
+  const color = isGolden ? '#ffd76a' : JACKETS[look.color]!;
   return join([
     pill(0.022, 0.72, PALETTE.wood, { at: [0.4, 0.04, 0], turn: [0, 0, Math.PI / 2] }),
     ...[0, 1, 2].map((panel) => paint(
       place(new RoundedBoxGeometry(0.25, 0.4 - panel * 0.07, 0.035, 2, 0.017), { at: [0.17 + panel * 0.24, -0.15 + panel * 0.035, 0], turn: [0, 0, 0.05] }),
-      panel === 1 ? color : PALETTE.cream,
+      isGolden ? (panel === 1 ? '#fff0b8' : '#ffc62e') : panel === 1 ? color : PALETTE.cream, isGolden ? 'metal' : 'lacquer',
     )),
   ]);
 }
@@ -133,7 +133,7 @@ function createLabel(text: string, isOwn: boolean): THREE.Sprite {
   context.fillText(text, 28, 41);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false, fog: false }));
   sprite.scale.set((canvas.width / canvas.height) * 0.36, 0.36, 1);
   sprite.position.y = 2.15;
   // After the clouds, which are transparent too
@@ -149,6 +149,17 @@ export interface PilotPose {
   isGrounded: boolean;
   isCheering: boolean;
   isDancing: boolean;
+  /** Holds a parcel above her head. */
+  isCarrying: boolean;
+  /** Blows a gust from her cloud. */
+  isBlowing: boolean;
+}
+
+export function createPose(position: PilotPose['position'], change: Partial<PilotPose> = {}): PilotPose {
+  return {
+    position: { ...position }, velocity: { x: 0, y: 0, z: 0 }, facing: 0, action: 'move',
+    isGrounded: true, isCheering: false, isDancing: false, isCarrying: false, isBlowing: false, ...change,
+  };
 }
 
 export class PilotFigure {
@@ -164,6 +175,7 @@ export class PilotFigure {
   private readonly parachute: THREE.Mesh;
   private label: THREE.Sprite | null = null;
   private stride = 0;
+  private isDetailed = true;
   private wingSpread = 0;
   private squash = 0;
   private squashSpeed = 0;
@@ -175,7 +187,10 @@ export class PilotFigure {
   private readonly wobbleSpeed = { forward: 0, side: 0 };
   private readonly phase = Math.random() * 10;
 
-  constructor(look: PilotLook, name: string, isOwn: boolean) {
+  private readonly isChampion: boolean;
+
+  constructor(look: PilotLook, name: string, isOwn: boolean, isChampion = false) {
+    this.isChampion = isChampion;
     const createMesh = (geometry: THREE.BufferGeometry, parent: THREE.Object3D, x: number, y: number, z: number): THREE.Mesh => {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.castShadow = true;
@@ -190,7 +205,7 @@ export class PilotFigure {
     this.arms = [-1, 1].map((side) => createMesh(arm, this.torso, side * 0.27, 0.33, 0));
     const leg = buildLeg();
     this.legs = [-1, 1].map((side) => createMesh(leg, this.tilt, side * 0.13, HIP_HEIGHT + 0.02, 0));
-    const wing = buildWing(look);
+    const wing = buildWing(look, isChampion);
     this.wings = [-1, 1].map((side) => {
       const mesh = createMesh(wing, this.torso, side * 0.1, 0.36, 0.36);
       mesh.scale.x = side;
@@ -230,6 +245,11 @@ export class PilotFigure {
     if (this.label) this.label.visible = isVisible;
   }
 
+  /** Far away nobody sees small parts, and every part costs time. */
+  setDetailed(isDetailed: boolean): void {
+    this.isDetailed = isDetailed;
+  }
+
   addTo(scene: THREE.Scene): void {
     scene.add(this.group, this.scarf);
   }
@@ -239,6 +259,7 @@ export class PilotFigure {
     this.scarf.removeFromParent();
     this.scarf.geometry.dispose();
     for (const mesh of [this.torso, this.head, this.arms[0]!, this.legs[0]!, this.wings[0]!, this.parachute]) mesh.geometry.dispose();
+    (this.scarf.material as THREE.Material).dispose();
     this.label?.material.map?.dispose();
   }
 
@@ -253,8 +274,12 @@ export class PilotFigure {
     if (isGrounded && !this.wasGrounded) this.squashSpeed = -4.2;
     if (!isGrounded && this.wasGrounded && velocity.y > 3) this.squashSpeed = 3.4;
     this.wasGrounded = isGrounded;
-    this.squashSpeed += (-this.squash * 190 - this.squashSpeed * 11) * seconds;
-    this.squash = THREE.MathUtils.clamp(this.squash + this.squashSpeed * seconds, -0.36, 0.36);
+    // In small steps, because a stiff spring goes wild on a slow device otherwise.
+    for (let left = seconds; left > 0; left -= 1 / 60) {
+      const step = Math.min(left, 1 / 60);
+      this.squashSpeed += (-this.squash * 190 - this.squashSpeed * 11) * step;
+      this.squash = THREE.MathUtils.clamp(this.squash + this.squashSpeed * step, -0.36, 0.36);
+    }
 
     // The heavy upper body lags behind: it swings against every change of speed and wobbles afterwards.
     if (seconds > 0) {
@@ -319,7 +344,19 @@ export class PilotFigure {
       targets.legX = [flail * 0.8, -flail * 0.8];
       targets.roll = flail * 0.18;
     }
+    if (action === 'ride') {
+      targets.lean = pose.isBlowing ? 0.6 : 0;
+      targets.bob = -0.24;
+      targets.armX = pose.isBlowing ? [-2.1, -2.1] : [-0.5, -0.5];
+      targets.armZ = pose.isBlowing ? [-0.35, -0.35] : [0.7, 0.7];
+      targets.legX = [1.15 + Math.sin(time * 3 + this.phase) * 0.12, 1.15 - Math.sin(time * 3 + this.phase) * 0.12];
+      targets.headX = pose.isBlowing ? -0.4 : 0;
+    }
     if (pose.isDancing && isGrounded && speed < 1) this.dance(targets, beat, pose.isCheering);
+    if (pose.isCarrying) {
+      targets.armX = [-2.75, -2.75];
+      targets.armZ = [0.12, 0.12];
+    }
 
     if (action === 'tumble') {
       this.spin += seconds * 11;
@@ -357,17 +394,19 @@ export class PilotFigure {
     this.head.rotation.z = this.wobble.side * 0.8 - targets.roll * 0.9;
     this.head.position.y = 0.75 + this.squash * 0.18;
 
-    this.wingSpread = THREE.MathUtils.lerp(this.wingSpread, action === 'glide' ? 1 : 0, 1 - Math.exp(-18 * seconds));
+    this.wingSpread = THREE.MathUtils.lerp(this.wingSpread, action === 'glide' ? 1 : this.isChampion ? 0.45 : 0, 1 - Math.exp(-18 * seconds));
     this.wings.forEach((wing, index) => {
       const side = index === 0 ? -1 : 1;
       const flutter = this.wingSpread * Math.sin(time * 22 + index) * 0.06;
       wing.rotation.z = side * (-1.35 * (1 - this.wingSpread) + 0.1 * this.wingSpread + flutter);
       wing.scale.set(side * (0.5 + this.wingSpread * 0.75), 0.6 + this.wingSpread * 0.5, 1);
     });
+    for (const wing of this.wings) wing.visible = this.isDetailed || this.wingSpread > 0.05;
+    this.scarf.visible = this.isDetailed && this.group.visible;
     this.parachute.visible = action === 'respawn';
     if (this.parachute.visible) this.parachute.rotation.z = Math.sin(time * 2.2) * 0.1;
     if (this.label) this.label.position.y = 2.15 + (action === 'respawn' ? 1.4 : 0);
-    this.updateScarf(seconds, time);
+    if (this.isDetailed) this.updateScarf(seconds, time);
   }
 
   /** Three dances, every pilot has a favorite. */

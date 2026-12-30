@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addHaze } from './sky.ts';
 import type { Weather } from './sky.ts';
 
 /*
@@ -15,9 +16,10 @@ const ambience = {
   lightFromBelow: { value: new THREE.Color() },
 };
 
-export function setAmbience(weather: Weather): void {
+/** `flash` from 0 to 1 is lightning that brightens everything. */
+export function setAmbience(weather: Weather, flash = 0): void {
   const mix = (first: string, second: string, share: number, strength: number): THREE.Color =>
-    new THREE.Color(first).lerp(new THREE.Color(second), share).multiplyScalar(strength);
+    new THREE.Color(first).lerp(new THREE.Color(second), share).multiplyScalar(strength * (1 + flash * 1.8));
   ambience.rimColor.value = mix(weather.cloudLight, weather.middle, 0.45, 1);
   ambience.lightFromAbove.value = mix(weather.middle, weather.cloudLight, 0.6, 0.46 * weather.ambience);
   ambience.lightFromAround.value = mix(weather.cloudShade, weather.cloudLight, 0.8, 0.4 * weather.ambience);
@@ -50,6 +52,7 @@ export function createLacquer(options: THREE.MeshPhysicalMaterialParameters = {}
   });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, ambience);
+    addHaze(shader);
     const replace = (source: string, part: string, text: string): string => source.replace(`#include <${part}>`, text);
     if (isPainted) {
       shader.vertexShader = replace(shader.vertexShader, 'common', '#include <common>\nattribute vec4 finish;\nvarying vec4 vFinish;');

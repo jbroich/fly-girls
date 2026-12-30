@@ -51,6 +51,10 @@ export class Picture {
     this.resize(this.size.width, this.size.height);
   }
 
+  hasGlow(): boolean {
+    return this.composer !== null;
+  }
+
   render(scene: THREE.Scene, camera: THREE.Camera, seconds: number): void {
     if (this.composer) this.composer.render(seconds);
     else this.renderer.render(scene, camera);

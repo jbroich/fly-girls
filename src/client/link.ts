@@ -1,5 +1,5 @@
 import type { ClientMessage, ServerMessage } from '../shared/protocol.ts';
-import { Room } from '../shared/room.ts';
+import { DEFAULT_SETTINGS, Room } from '../shared/room.ts';
 
 export interface Link {
   send(message: ClientMessage): void;
@@ -15,7 +15,7 @@ export function openPractice(name: string, receive: (message: ServerMessage) => 
     send: (_, message) => receive(structuredClone(message)),
     hasHub: false,
     returnUrl: null,
-    settings: { mode: 'squad', bots: 5 },
+    settings: DEFAULT_SETTINGS,
   });
   const pilotId = room.addPilot(name, true)!;
   // The caller first needs the link.

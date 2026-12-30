@@ -1,11 +1,29 @@
-// Shows any place of the course without playing: window.show(distance, height, back, courseTime, x)
+// Shows any place of a level without playing: window.view({ level, eye, target, courseTime, pilots, state })
 import '@fontsource-variable/unbounded/wght.css';
 import * as THREE from 'three';
-import { createCourseState, getRampHeight } from '../src/shared/course.ts';
+import type { LevelId, LevelState } from '../src/shared/level.ts';
+import { getRiderAngle, getRiderPosition } from '../src/shared/levels/storm.ts';
+import { LEVELS } from '../src/shared/levels/index.ts';
 import { Effects } from '../src/client/effects.ts';
 import { Picture } from '../src/client/picture.ts';
-import { PilotFigure } from '../src/client/pilot.ts';
-import { World } from '../src/client/world.ts';
+import { PilotFigure, createPose } from '../src/client/pilot.ts';
+import type { PilotPose } from '../src/client/pilot.ts';
+import { World } from '../src/client/world/world.ts';
+
+type Point = [number, number, number];
+interface View {
+  level: LevelId;
+  eye: Point;
+  target: Point;
+  courseTime?: number;
+  groupSize?: number;
+  /** Pilots at these places. Whatever a pose says beyond that is taken as well. */
+  pilots?: (Partial<PilotPose> & { at: Point })[];
+  /** So many pilots ride on clouds around the raft. */
+  riders?: number;
+  state?: Partial<LevelState>;
+  beat?: number;
+}
 
 await document.fonts.load('800 40px "Unbounded Variable"');
 const canvas = document.querySelector('canvas')!;
@@ -16,40 +34,35 @@ const camera = new THREE.PerspectiveCamera(56, innerWidth / innerHeight, 0.1, 70
 const world = new World(picture.renderer);
 picture.prepare(world.scene, camera);
 const effects = new Effects(world.scene);
-const figures = Array.from({ length: 6 }, (_, index) => {
-  const figure = new PilotFigure({ color: [0, 1, 2, 3, 4, 6][index]!, hair: index, skin: index % 5 }, `P${index}`, index === 0);
+const figures = Array.from({ length: 24 }, (_, index) => {
+  const figure = new PilotFigure({ color: index % 12, hair: index % 6, skin: index % 5 }, `P${index}`, index === 0, index === 5);
   figure.addTo(world.scene);
   return figure;
 });
 
-function show(distance: number, height: number, back: number, courseTime: number, side: number, isFront = false, areActing = false): void {
-  const state = createCourseState();
-  if (distance > 84) state.bridge = { progress: 1, rate: 0, since: 0 };
-  else if (distance > 78) state.bridge = { progress: 0.55, rate: 0, since: 0 };
-  const floor = distance > 138 ? 6 : getRampHeight(distance);
-  const positions = figures.map((_, index) => ({ x: (index - 2.5) * 1.5, y: getRampHeight(distance - index % 2), z: -(distance - (index % 2)) }));
-  for (let step = 0; step < 25; step++) {
-    figures.forEach((figure, index) => figure.update({
-      position: { ...positions[index]!, y: positions[index]!.y + (areActing && index > 0 && index < 3 ? 1.2 : 0) },
-      velocity: { x: 0, y: areActing ? -1 : 0, z: areActing && index < 5 ? -5 : 0 }, facing: isFront ? Math.PI : areActing ? -0.9 : 0,
-      action: areActing ? (['move', 'glide', 'dive', 'shove', 'stagger'] as const)[index % 5]! : 'move', isGrounded: !(areActing && index > 0 && index < 3), isCheering: index === 5, isDancing: isFront || courseTime < -100 || index === 5,
-    }, 1 / 60, step / 60, 0.4 + index * 0.3));
+function view({ level, eye, target, courseTime = 5, groupSize = 16, pilots = [], riders = 0, state: change = {}, beat = 0.4 }: View): void {
+  const state = Object.assign(LEVELS[level].createState(7, groupSize), change);
+  const poses = new Map<number, PilotPose>();
+  pilots.forEach(({ at: [x, y, z], ...pose }, index) => poses.set(index + 1, createPose({ x, y, z }, pose)));
+  for (let rider = 0; rider < riders; rider++) {
+    const angle = getRiderAngle(rider, courseTime);
+    poses.set(poses.size + 1, createPose(getRiderPosition(angle), { action: 'ride', facing: angle, isBlowing: rider % 3 === 0 }));
   }
-  for (let step = 0; step < 30; step++) {
-    world.addWindStreaks(effects, courseTime, 1 / 30, { x: 0, y: 0, z: -distance });
-    effects.update(1 / 60);
+  world.show(level);
+  figures.forEach((figure, index) => {
+    const pose = poses.get(index + 1);
+    figure.group.visible = pose !== undefined;
+    for (let step = 0; step < 25; step++) figure.update(pose ?? createPose({ x: 0, y: -100, z: 0 }), 1 / 60, step / 60, beat + index * 0.3);
+  });
+  camera.position.set(...eye);
+  camera.lookAt(...target);
+  const moment = { courseTime, state, seconds: 1 / 30, time: courseTime + 20, beat, excitement: 1, focus: { x: target[0], y: 0, z: target[2] }, poses, ownId: 1, effects };
+  for (let step = 0; step < 12; step++) {
+    world.update({ ...moment, courseTime: courseTime - (12 - step) / 30 }, camera.position);
+    effects.update(1 / 30);
   }
-  camera.position.set(side, floor + height, -(distance - back));
-  camera.lookAt(0, floor + 0.9, -(distance + (Math.abs(back) > 6 ? 5 : 0)));
-  world.update(courseTime, state, 1 / 60, courseTime, { x: 0, y: floor, z: -distance }, camera.position, positions, 0.4, 1);
+  world.update(moment, camera.position);
   picture.renderer.info.reset();
   picture.render(world.scene, camera, 1 / 60);
 }
-/** Looks from any point to any other: window.look([x, y, z], [x, y, z], courseTime) */
-function look(eye: [number, number, number], target: [number, number, number], courseTime = 5): void {
-  camera.position.set(...eye);
-  camera.lookAt(...target);
-  world.update(courseTime, createCourseState(), 1 / 60, courseTime, { x: target[0], y: 0, z: target[2] }, camera.position, [], 0.4, 1);
-  picture.render(world.scene, camera, 1 / 60);
-}
-Object.assign(window, { show, look, world, info: () => ({ ...picture.renderer.info.render, programs: picture.renderer.info.programs?.length }) });
+Object.assign(window, { view, world, THREE, info: () => ({ ...picture.renderer.info.render, programs: picture.renderer.info.programs?.length }) });
