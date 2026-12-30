@@ -107,3 +107,19 @@ export function hashNumber(seed: number): number {
   bits = Math.imul(bits ^ (bits >>> 13), 0xc2b2ae35);
   return ((bits ^ (bits >>> 16)) >>> 0) / 4294967296;
 }
+
+const SUM_STEPS_PER_SECOND = 60;
+/**
+ * Adds up a speed that changes over time. The result says how far something has come at any moment, the same
+ * on every machine. After `seconds` it goes on with its last speed.
+ */
+export function sumUp(getSpeed: (seconds: number) => number, seconds: number): (courseTime: number) => number {
+  const sums = new Float64Array(seconds * SUM_STEPS_PER_SECOND + 1);
+  for (let step = 1; step < sums.length; step++) sums[step] = sums[step - 1]! + getSpeed((step - 0.5) / SUM_STEPS_PER_SECOND) / SUM_STEPS_PER_SECOND;
+  return (courseTime) => {
+    if (courseTime <= 0) return 0;
+    const place = courseTime * SUM_STEPS_PER_SECOND;
+    const index = Math.min(Math.floor(place), sums.length - 2);
+    return mix(sums[index]!, sums[index + 1]!, place - index);
+  };
+}

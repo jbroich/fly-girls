@@ -8,7 +8,7 @@ import type { Solid } from './solid.ts';
 export const STEP = 1 / 60;
 /** Slow and heavy: pilots waddle, need a moment to get going and run a curve instead of turning on the spot. */
 export const RUN_SPEED = 6;
-const GRAVITY = 25;
+export const GRAVITY = 25;
 const JUMP_SPEED = 8.6;
 const GROUND_ACCELERATION = 20;
 /** Stopping is quicker than starting, otherwise small platforms feel like ice. */

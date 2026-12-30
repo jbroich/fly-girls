@@ -1,6 +1,7 @@
 import type { Aim, Situation } from '../bot.ts';
 import { FIELD_SIDE, TILE_COUNT, TILE_SIZE, findTile, getCall, getField, getTilePlace, isTileRight, isTileUsed } from '../levels/signal.ts';
 import { hashNumber } from '../math.ts';
+import { followMood } from './mood.ts';
 
 export function steerBySignal(situation: Situation): Aim {
   const { bot, body, state, courseTime, place, neighbors } = situation;
@@ -9,11 +10,10 @@ export function steerBySignal(situation: Situation): Aim {
   // Everybody needs a moment to understand the sign, some longer than others.
   const understoodAt = call.calledAt + 0.35 + (1 - bot.skill) * 0.9 + hashNumber(place * 7 + call.index) * 0.3;
   if (courseTime < understoodAt || courseTime > call.backAt) {
-    // Meanwhile she looks for a place somewhere around the middle.
-    const reach = (state.groupSize > 16 ? FIELD_SIDE : FIELD_SIDE - 2) * TILE_SIZE * 0.36;
-    const angle = place * 2.4 + call.index;
-    const radius = Math.sqrt(hashNumber(place * 3 + call.index * 11)) * reach;
-    return { x: Math.sin(angle) * radius, z: Math.cos(angle) * radius, mayStop: true, mayJumpOff: false };
+    // Meanwhile she looks around on the field.
+    const reach = (state.groupSize > 16 ? FIELD_SIDE : FIELD_SIDE - 2) * TILE_SIZE * 0.42;
+    const isInside = (x: number, z: number): boolean => Math.max(Math.abs(x), Math.abs(z)) < reach;
+    return followMood(situation, { pick: (random) => ({ x: (random() - 0.5) * 1.8 * reach, z: (random() - 0.5) * 1.8 * reach }), isInside, boldness: 0.35 });
   }
   if (bot.stage !== call.index) {
     bot.stage = call.index;
@@ -22,8 +22,17 @@ export function steerBySignal(situation: Situation): Aim {
   const target = getTilePlace(bot.target);
   // Only the first ones get a place in the middle of the tile.
   const isCrowded = neighbors.filter((other) => findTile(other.position) === bot.target).length > 3;
-  const spread = isCrowded ? 0.35 : 0.85;
+  const spread = isCrowded ? 0.5 : 0.85;
   const isOnTarget = findTile(position) === bot.target;
+  // Once she is there, the fight for the tile begins.
+  if (isOnTarget && body.isGrounded) {
+    const reach = TILE_SIZE / 2 - 0.55;
+    return followMood(situation, {
+      pick: (random) => ({ x: target.x + (random() - 0.5) * 2 * reach, z: target.z + (random() - 0.5) * 2 * reach }),
+      isInside: (x, z) => Math.max(Math.abs(x - target.x), Math.abs(z - target.z)) < reach + 0.15,
+      boldness: 0.04,
+    });
+  }
   return {
     x: target.x + (hashNumber(place * 5) - 0.5) * 2 * spread, z: target.z + (hashNumber(place * 9) - 0.5) * 2 * spread,
     mayStop: true,

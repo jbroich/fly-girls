@@ -3,6 +3,7 @@ import type { Aim, Situation } from '../bot.ts';
 import { COLUMN_COUNT, COLUMN_WIDTH, CRATE_HALF_DEPTH, FIELD_HALF, WALL_SLOTS, findColumn, getColumnX, getPiece, getWall, getWallSpeed } from '../levels/luggage.ts';
 import type { Wall } from '../levels/luggage.ts';
 import { clamp, hashNumber } from '../math.ts';
+import { followMood } from './mood.ts';
 
 export function steerInLuggage(situation: Situation): Aim {
   const { bot, body, state, courseTime, place } = situation;
@@ -11,12 +12,17 @@ export function steerInLuggage(situation: Situation): Aim {
   // Behind the middle there is more time to see what comes.
   const homeZ = 1 + ((place * 0.618) % 1) * 5 - 1.5;
   const next = findNextWall(position.z, courseTime);
-  if (!next) return { x: clamp(position.x + bot.laneX * 0.3, -FIELD_HALF.x + 1, FIELD_HALF.x - 1), z: homeZ, mayStop: true, mayJumpOff: false, jump: false };
-
-  const way = position.z - next.z - CRATE_HALF_DEPTH;
+  const way = next ? position.z - next.z - CRATE_HALF_DEPTH : Infinity;
   // The pieces are far away in the beginning, and not everybody looks up at once.
-  const seesAt = 7 + bot.skill * 5;
-  if (way < seesAt && bot.stage !== next.number) {
+  const seesAt = 5.5 + bot.skill * 4.5;
+  if (!next || way > seesAt) {
+    return followMood(situation, {
+      pick: (random) => ({ x: clamp(position.x + (random() - 0.5) * 9, -FIELD_HALF.x + 1, FIELD_HALF.x - 1), z: homeZ + (random() - 0.5) * 6 }),
+      isInside: (x, z) => Math.abs(x) < FIELD_HALF.x - 0.6 && z > -4 && z < FIELD_HALF.z - 2,
+      boldness: 0.8,
+    });
+  }
+  if (bot.stage !== next.number) {
     bot.stage = next.number;
     bot.target = chooseColumn(situation, next, way / speed);
   }
@@ -27,7 +33,9 @@ export function steerInLuggage(situation: Situation): Aim {
   const jump = isLow && way > -0.2 && way < jumpAhead && courseTime > bot.dreamsUntil;
   // In front of a high piece she backs away to win time.
   const isLate = isHigh && way < 2.5;
-  return { x, z: isLate ? position.z + 2 : homeZ, mayStop: true, mayJumpOff: false, jump };
+  // In the right column she still cannot keep her feet still.
+  const swing = Math.sin(courseTime * (1.6 + bot.cheek) + place) * 1.8;
+  return { x, z: isLate ? position.z + 2 : homeZ + swing, mayStop: true, mayJumpOff: false, jump };
 }
 
 function findNextWall(z: number, courseTime: number): Wall | null {

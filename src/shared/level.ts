@@ -81,17 +81,21 @@ export interface Level {
   task: string;
   /** What helps in the first seconds. */
   hint: string;
-  /** Longest duration of a round. */
+  /** The clock of a round. Whoever has not arrived by then is out, and whoever has not fallen gets further. */
   seconds: number;
+  /** Whether the round goes on until only one is left, for the final. */
+  isLastOneWinning: boolean;
   /** Whoever gets below has fallen off. */
   fallHeight: number;
   checkpoints: readonly Checkpoint[];
   /** How fast a slope of 45 degrees would pull somebody down, in meters per second. */
   slide: number;
-  /** The way of a race, or `null` where a fall is the end and the last ones win. */
+  /** The way of a race, or `null` where a fall is the end. */
   course: Course | null;
   /** From this far away the camera looks at a round place in the beginning. */
   viewReach: number;
+  /** How steeply the camera looks down at the pilots, in radians. */
+  viewPitch: number;
   touchables: readonly Touchable[];
   solids: readonly Solid[];
   createState(seed: number, groupSize: number): LevelState;

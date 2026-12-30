@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ACTIONS } from '../shared/body.ts';
 import type { Neighbor } from '../shared/body.ts';
+import { findFloor } from '../shared/level.ts';
 import type { Level, LevelState } from '../shared/level.ts';
 import { getRiderAngle, getRiderPosition } from '../shared/levels/storm.ts';
 import { clamp, mix, smoothStep, turnTowards } from '../shared/math.ts';
@@ -57,6 +58,8 @@ export class Crew {
   private readonly effects: Effects;
   private readonly crowd: Crowd;
   private ownId = 0;
+  /** Those whose names can be read after the last round. */
+  private readonly winnerIds = new Set<number>();
   private drawnPoses = new Map<number, PilotPose>();
   private mostDetailed = matchMedia('(pointer: coarse)').matches ? 8 : MOST_DETAILED;
 
@@ -171,7 +174,36 @@ export class Crew {
     pose.isGrounded = next.motion[8] === 1;
   }
 
+  /** The arrow above the own pilot also tells whether her arms are ready. */
+  showReadiness(share: number, time: number): void {
+    this.pilots.get(this.ownId)?.figure.showReadiness(share, time);
+  }
+
   // -------------------------------------------------------------- Between the rounds
+
+  /** The round is over: whoever gets further dances where she is, and the wind takes everybody who was too slow. */
+  celebrate({ room, level, state, courseTime }: CrewMoment, seconds: number, eye: Vec3): void {
+    for (const view of room.pilots) {
+      const pilot = this.pilots.get(view.id);
+      if (!pilot) continue;
+      const { pose } = pilot;
+      const hasFlown = view.place < room.groupSize && view.isOnline && pose.position.y > -50;
+      if (level.id === 'storm' && isRider(view)) showRider(pilot, view, { room, level, state, courseTime, serverNow: 0 });
+      else if (!hasFlown || view.outAfter !== null) pilot.isShown = false;
+      else if (view.finishedAfter !== null) goToRest(pilot, view, level, courseTime);
+      else {
+        const hasLost = level.course !== null && !view.isIn;
+        const flight = hasLost ? Math.max(0, seconds - 0.35 - (view.place % 10) * 0.05) : 0;
+        const floor = flight > 0 ? null : findFloor(level, { ...pose.position, y: pose.position.y + 0.6 }, courseTime, state);
+        pilot.restFrom ??= { position: { ...pose.position, y: floor?.point.y ?? pose.position.y }, at: 0 };
+        const { x, y, z } = pilot.restFrom.position;
+        pilot.pose = createPose({ x, y: y + 13 * flight ** 2, z: z + 5 * flight ** 2 }, {
+          // Towards the camera
+          facing: hasLost ? pose.facing : Math.atan2(x - eye.x, z - eye.z), action: flight > 0 ? 'tumble' : 'move', isGrounded: flight === 0, isDancing: !hasLost, isCheering: !hasLost,
+        });
+      }
+    }
+  }
 
   /** Before a flight day everybody stands together for the picture, the own pilot in front. */
   lineUp(room: RoomView): Vec3 {
@@ -182,7 +214,7 @@ export class Crew {
       const index = others.indexOf(view);
       const row = index < 0 ? 0 : 1 + Math.floor(index / columns);
       const column = index < 0 ? 0 : (index % columns) - (columns - 1) / 2 + (row % 2 ? 0 : 0.5);
-      this.standAt(view, { x: base.x + column * 1.2, y: base.y, z: base.z + 0.3 * Math.min(row, 1) + row * 1.12 }, column * -0.05, false);
+      this.standAt(view, { x: base.x + column * 1.2, y: base.y, z: base.z + 1.35 * Math.min(row, 1) + row * 1.12 }, column * -0.05, false);
     }
     return base;
   }
@@ -191,10 +223,15 @@ export class Crew {
   lineUpWinners(room: RoomView, place: Place, state: LevelState): Vec3 {
     const base = place.podium;
     const sorted = sortByResult(room);
+    // Of several with the same place, people stand in front of bots.
+    const getOrder = (view: PilotView): number => (view.rank || 1000) * 4 + (view.id === this.ownId ? 0 : view.isBot ? 2 : 1);
+    sorted.sort((first, second) => getOrder(first) - getOrder(second));
     const winners = sorted.slice(0, STEPS.length);
+    this.winnerIds.clear();
+    for (const { id } of winners) this.winnerIds.add(id);
     const isOwnWinner = winners.some((view) => view.id === this.ownId);
     const others = sorted.slice(STEPS.length).filter((view) => view.id !== this.ownId && (room.isDayOver || view.isIn));
-    for (const pilot of this.pilots.values()) pilot.isShown = false;
+    this.hideAll();
     winners.forEach((view, index) => {
       const { x, y, z } = STEPS[index]!;
       this.standAt(view, { x: base.x + x, y: base.y + y, z: base.z + z }, x * -0.1, true);
@@ -221,10 +258,14 @@ export class Crew {
     pilot.pose = createPose(position, { facing, isCheering, isDancing: true });
   }
 
+  hideAll(): void {
+    for (const pilot of this.pilots.values()) pilot.isShown = false;
+  }
+
   // -------------------------------------------------------------- Drawing
 
   /** Moves the limbs of everybody in the picture and hands them to the crowd. */
-  draw(views: readonly PilotView[], camera: THREE.PerspectiveCamera, seconds: number, time: number, beat: number, isGroupPicture: boolean): void {
+  draw(views: readonly PilotView[], camera: THREE.PerspectiveCamera, seconds: number, time: number, beat: number, picture: 'menu' | 'flight' | 'ceremony'): void {
     camera.updateMatrixWorld();
     const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     // Large enough for open wings, a parachute and most shadows.
@@ -250,10 +291,12 @@ export class Crew {
       const { figure, pose } = pilot;
       const isDetailed = index < this.mostDetailed && distance < DETAIL_REACH;
       const isOwn = pilotView.id === this.ownId;
-      const isNamed = isGroupPicture ? !pilotView.isBot && distance < DETAIL_REACH
+      // In the menu, her own name stands on the tag at her feet.
+      const isNamed = picture === 'menu' ? !pilotView.isBot && !isOwn && distance < DETAIL_REACH
+        : picture === 'ceremony' ? this.winnerIds.has(pilotView.id) || (!pilotView.isBot && distance < DETAIL_REACH)
         : pilotView.isBot ? distance < BOT_LABEL_REACH && botLabels++ < MOST_BOT_LABELS : !isOwn && distance < PERSON_LABEL_REACH;
       figure.setLabelVisible(isNamed);
-      figure.setArrowVisible(isOwn && !isGroupPicture && isStillFlying(pilotView));
+      figure.setArrowVisible(isOwn && picture === 'flight' && isStillFlying(pilotView));
       figure.setScarfVisible(isDetailed);
       figure.update(pose, seconds, time, beat);
       this.crowd.add(figure, isDetailed);

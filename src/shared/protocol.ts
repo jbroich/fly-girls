@@ -62,9 +62,9 @@ export interface RoomView {
   isDayOver: boolean;
   /** Decides about everything random in this round. */
   seed: number;
-  /** How many take part in this round, and how many of them get further. */
+  /** How many take part in this round, and how many of them get further even if they do not make it. */
   groupSize: number;
-  quota: number;
+  reserve: number;
   pilots: PilotView[];
   /** Server time of the start signal and of the end of the round, in milliseconds. */
   startsAt: number;

@@ -4,6 +4,11 @@ import { hasSomebodyInFront } from '../bot.ts';
 import type { Aim, Situation } from '../bot.ts';
 import { MATS, MAT_SIZE, WARNING_SECONDS, findMat, getLean, getMatAge, getRaftRadius, getSlip, isMatUsed } from '../levels/storm.ts';
 import type { LevelState } from '../level.ts';
+import { followMood } from './mood.ts';
+
+/** Only some go after others, and nobody right away, so that the final does not end before it has begun. */
+const CHEEKY = 0.6;
+const PEACE_SECONDS = 9;
 
 /** Seconds until the mat is gone, 0 if it already is or never was. */
 function getSecondsLeft(mat: number, courseTime: number, state: LevelState): number {
@@ -26,11 +31,19 @@ export function steerInStorm(situation: Situation): Aim {
 
   const rival = isHereSafe && body.isGrounded ? findVictim(situation) : null;
   if (rival) {
-    return { x: rival.position.x, z: rival.position.z, mayStop: false, mayJumpOff: false, shove: hasSomebodyInFront(body, neighbors) && bot.random() < 0.3 };
+    return { x: rival.position.x, z: rival.position.z, mayStop: false, mayJumpOff: false, shove: hasSomebodyInFront(body, neighbors) && bot.random() < 0.12 };
   }
   const target = MATS[bot.target];
   // Nothing left: she jumps and glides as long as she can.
   if (!target) return { x: position.x * 0.5, z: position.z * 0.5, mayStop: false };
+  if (isHereSafe && Math.hypot(target.x - position.x, target.z - position.z) < MAT_SIZE * 1.3) {
+    // Around her favorite mat she keeps moving, but only where the raft holds.
+    return followMood(situation, {
+      pick: (random) => ({ x: target.x + (random() - 0.5) * MAT_SIZE * 2, z: target.z + (random() - 0.5) * MAT_SIZE * 2 }),
+      isInside: (x, z) => isMatSafe(findMat({ x, y: 0, z }), situation) && Math.hypot(x, z) < getRaftRadius(state.groupSize) - 0.8,
+      boldness: 0.08,
+    });
+  }
   // Aims a little uphill, so that the slope does not pull her away from there.
   const slip = getSlip(state, courseTime);
   return { x: target.x - slip.x * 0.35, z: target.z - slip.z * 0.35, mayStop: isHereSafe, shove: undefined };
@@ -62,7 +75,7 @@ function chooseMat(situation: Situation, here: number, isHereSafe: boolean): num
 
 /** Somebody close to an edge or on a marked mat is a tempting sight. */
 function findVictim({ bot, body, state, courseTime, neighbors }: Situation): Neighbor | null {
-  if (!canShove(body, courseTime) || bot.cheek < 0.3 || courseTime < 5) return null;
+  if (!canShove(body, courseTime) || bot.cheek < CHEEKY || courseTime < PEACE_SECONDS) return null;
   const { position } = body;
   for (const neighbor of neighbors) {
     if (neighbor.action !== 'move' || Math.abs(neighbor.position.y - position.y) > 1) continue;

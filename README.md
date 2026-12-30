@@ -4,7 +4,15 @@ A party game for up to 100 pilots in the browser, everybody against everybody. L
 
 ## A flight day
 
-Four rounds from sunrise into the night. After each of them, a part of the pilots has to leave, until one wins: 100 start, then 60, 36 and 20 are left, and the last one in the final gets golden wings until the next day is over. Smaller groups shrink in the same proportion.
+Four rounds from sunrise into the night. The clock decides who gets further:
+
+- In the race, whoever is not at the finish when the time is up has to leave.
+- In the other games, whoever is still up when the time is up gets further.
+- In the final, only the last one on the raft wins. She gets golden wings until the next day is over.
+
+If a round goes badly for almost everybody, the best quarter gets further anyway, so there is always a final. With 100 bots, about 70 are left after the race, 30 after the second round and 10 in the final.
+
+Nobody has to press a button in between: after a round everybody dances for a moment, then a curtain shows who is still there and what comes next, and the next game begins. The ceremony with the winners' steps comes once, after the final.
 
 | Round | Game |
 |---|---|
@@ -31,12 +39,12 @@ Bots fill the free places, 100 pilots by default. People take the place of bots,
 | Reifenhang | Tyres roll down the slope |
 | Katapulte | One jump over the last gap |
 
-Springs at the edges are a shortcut. All obstacles speed up during the first two minutes. Whoever falls comes back at the last checkpoint with a parachute. The round is over when all places are taken. Once half of them are, the others have 25 seconds left.
+Springs at the edges are a shortcut. All obstacles speed up. Whoever falls comes back at the last checkpoint with a parachute. The race lasts 90 seconds, or shorter when everybody has arrived. Once most have arrived and only bots are missing, 10 seconds are left.
 
 ### The other games: a fall is the end
 
-- **Luftschraube:** a giant airscrew sweeps across a round platform. Jump over the lower blade, stay below the upper one. The outer rings drop one after the other.
-- **Rollfeld:** six drums turn against each other, faster and faster. Run against them and jump over the bars.
+- **Luftschraube:** the nose of a giant plane that stands upright in the air. Jump over the lower blade, stay below the upper one. The pistons of the engine lift pilots up, backfires shoot through the floor, the lower blade turns around now and then, and the outer rings drop one after the other.
+- **Rollfeld:** six drums turn against each other, faster and faster. Run against them and jump over the bars. An arrow in front of every drum shows its direction and blinks before it changes.
 - **Funkzeichen:** the tower calls a sign, and shortly afterwards all other tiles fall. Later, the signs are covered when the call comes.
 - **Sperrgepäck:** walls of luggage come out of the scanner. Find the gap or jump over the flat suitcases.
 - **Gewitternacht:** a raft hangs under an airship in a thunderstorm. It leans to where most pilots stand. Mats light up before lightning strikes them, and then they are gone. The last one on the raft wins.
@@ -53,7 +61,7 @@ Springs at the edges are a shortcut. All obstacles speed up during the first two
 | Look around | mouse | swipe | right stick |
 | Watch somebody else | A and D or arrows | the buttons at the bottom | |
 
-Pilots are slow and heavy on purpose. They wobble, bump into each other and need a moment to turn. A shove makes others stagger, and then the arms need four seconds. A dive into somebody knocks her over, and landing on a helmet throws you up.
+Pilots are slow and heavy on purpose. They wobble, bump into each other and need a moment to turn. A shove makes others stagger, and then the arms need four seconds: the button fills up and counts down, and the arrow above the own pilot fades until then. A dive into somebody knocks her over, and landing on a helmet throws you up.
 
 ## Start
 
@@ -93,17 +101,19 @@ The package has to be public, because the hub pulls images without credentials.
 
 - `src/shared`: levels, physics, bots, room. Runs in the server and in the browser. Moving obstacles are functions of the time since the start, so nothing about them has to be sent.
   - `level.ts`: what a level is for physics, bots and picture. `LevelState` holds the little that players change: cushions and doors, the tilt of the raft, gusts.
-  - `levels/`, `bots/`: one file per level each, for its shape and for how bots play it.
+  - `levels/`, `bots/`: one file per level each, for its shape and for how bots play it. `bots/mood.ts` is what bots do while nothing threatens them: stroll, hop and go after each other.
   - `rules/`: how the room judges a race and a game in which a fall is the end, and what is special about the storm.
-  - `ranking.ts`: places, and how many get further.
+  - `ranking.ts`: places, and who gets further.
   - `flock.ts`: moves all bots. Everybody only looks at those in the cells around her, and a third of the bots thinks in every step.
   - `change.ts`, `wire.ts`: the room is sent once and then only its differences, and movements travel as bytes.
 - `src/server`: HTTP, WebSocket and the connection to the hub.
 - `src/client`: picture, sound, controls.
+  - `main.ts`: leads from one scene to the next: menu, flight, cheer, curtain and ceremony.
+  - `ui/`: everything on the page above the picture, one file per scene.
   - `crew.ts`: where all pilots are and who is drawn. `pilot.ts` moves the limbs of one, `figure.ts` has the shapes.
   - `crowd.ts`: draws all pilots together, one call per part of the body. The closest ones have all details.
   - `camera.ts`: follows the own pilot or the one she watches.
-  - `world/`: `world.ts` is the scene with light and sky, `place.ts` what all levels have in common, and then one file per level. `arena.ts` surrounds the round ones.
+  - `world/`: `world.ts` is the scene with light and sky, `place.ts` what all levels have in common, and then one file per level. `arena.ts` surrounds the round ones with stands, garlands and inflated pilots.
   - `sky.ts`: a `Weather` holds the colors of sky, sun, haze and clouds, so every level has its own time of day. Every cloud in the atlas is lit from six sides, and the shader mixes them for any position of the sun.
   - `materials.ts`: one lacquer for everything. `paint` in `shapes.ts` gives every part its color and its finish, such as metal, leather or grass.
   - `picture.ts`: glow and resolution. On a slow device it first draws fewer pixels and then leaves out the glow.

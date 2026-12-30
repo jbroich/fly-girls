@@ -47,6 +47,6 @@ for (let round = 0; round < Number(process.argv[5] ?? (plan === 'day' ? 4 : 1));
   const cpu = (process.cpuUsage().user - cpuBefore) / 1e6;
   const marks = view.pilots.flatMap((pilot) => pilot.finishedAfter ?? pilot.outAfter ?? []).sort((first, second) => first - second);
   const quarters = [0, 0.25, 0.5, 0.75, 1].map((share) => marks[Math.round(share * (marks.length - 1))]?.toFixed(0) ?? '-');
-  console.log(`${levelId}: ${seconds.toFixed(0)} s, ${view.groupSize} pilots, quota ${view.quota}, in ${view.pilots.filter((pilot) => pilot.isIn).length}, ${level.course ? 'arrived' : 'out'} ${marks.length} after ${quarters.join('/')} s, load ${(cpu / (seconds + TIMES.countdownSeconds) * 100).toFixed(0)} %, slowest tick ${slowest.toFixed(0)} ms`);
+  console.log(`${levelId}: ${seconds.toFixed(0)} s, ${view.groupSize} pilots, reserve ${view.reserve}, in ${view.pilots.filter((pilot) => pilot.isIn).length}, ${level.course ? 'arrived' : 'out'} ${marks.length} after ${quarters.join('/')} s, load ${(cpu / (seconds + TIMES.countdownSeconds) * 100).toFixed(0)} %, slowest tick ${slowest.toFixed(0)} ms`);
   if (level.course) console.log(`  average way every ten seconds: ${distances.join(' ')}\n  falls: ${[...falls].sort((first, second) => Number(first[0]) - Number(second[0])).map(([where, count]) => `${where}: ${count}`).join(', ')}`);
 }

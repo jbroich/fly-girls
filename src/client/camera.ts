@@ -13,7 +13,7 @@ export const TITLE_ENDS = -3.2;
 const TITLE_STARTS = -7;
 
 export class Director {
-  readonly camera = new THREE.PerspectiveCamera(56, 1, 0.1, 700);
+  readonly camera = new THREE.PerspectiveCamera(60, 1, 0.1, 700);
   private readonly input: Input;
   private readonly isCalm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   private readonly focus = new THREE.Vector3(0, 1, 0);
@@ -40,18 +40,45 @@ export class Director {
   }
 
   private setView(rush: number): void {
-    this.camera.fov = (this.isPortrait() ? 66 : 56) + rush * 9;
+    this.camera.fov = (this.isPortrait() ? 68 : 60) + rush * 9;
     this.camera.updateProjectionMatrix();
   }
 
-  /** The panel covers the left side or, on a phone, the lower part. The group stands in what remains. */
-  showGroup(base: Vec3, isResult: boolean): void {
+  /** Before a flight: the own pilot in the middle of the picture, the others behind her. */
+  showMenu({ x, y, z }: Vec3): void {
     this.setView(0);
-    const sway = Math.sin(performance.now() / 4000) * 0.25;
-    const distance = (this.isPortrait() ? 6.6 : 5.2) + (isResult ? 1.6 : 0);
-    const shift = this.isPortrait() ? 0 : Math.min(1.9, this.camera.aspect * 0.95);
-    this.position.set(base.x + sway + shift * 0.4, base.y + (isResult ? 2.7 : 2.2), base.z - distance);
-    this.focus.set(base.x + shift, base.y + (this.isPortrait() ? -0.75 : 1.1) + (isResult ? 0.35 : 0), base.z);
+    const sway = Math.sin(performance.now() / 3200);
+    const isPortrait = this.isPortrait();
+    this.position.set(x + sway * 0.55, y + (isPortrait ? 1.75 : 1.35), z - (isPortrait ? 5.6 : 3.7));
+    // On a phone, the lower half belongs to the buttons.
+    this.focus.set(x, y + (isPortrait ? -0.62 : 0.8), z);
+    this.look();
+  }
+
+  /** The winners: first close to the best one, then back until the steps and the crowd are in the picture. */
+  showWinners({ x, y, z }: Vec3, seconds: number): void {
+    this.setView(0);
+    const share = smoothStep(1.1, 2.9, seconds);
+    const angle = Math.sin(seconds * 0.35) * 0.16 + mix(-0.5, 0, smoothStep(0, 2, seconds));
+    const reach = mix(3.3, this.isPortrait() ? 8.6 : 6.4, share);
+    this.position.set(x + Math.sin(angle) * reach, y + mix(1.6, 2.7, share), z - Math.cos(angle) * reach);
+    this.focus.set(x, y + mix(2.3, this.isPortrait() ? 0.9 : 1.7, share), z);
+    this.look();
+  }
+
+  /** The end of a round: once around somebody who is dancing, or around the empty place. */
+  showCheer(level: Level, { x, y, z }: Vec3, seconds: number, isClose: boolean): void {
+    this.setView(0);
+    // Beside a course there is no room for the camera, so it only sways behind her.
+    const angle = level.course ? Math.sin(seconds) * 0.4 : this.input.yaw + 0.2 + seconds * 0.4;
+    const reach = (isClose ? 5.4 : level.viewReach * 0.55) + (this.isPortrait() ? 1.8 : 0);
+    const ease = 1 - Math.exp(-seconds * 3);
+    this.position.lerp(new THREE.Vector3(x + Math.sin(angle) * reach, y + reach * (isClose ? 0.36 : 0.45), z + Math.cos(angle) * reach), ease);
+    this.focus.lerp(new THREE.Vector3(x, y + (isClose ? 0.9 : 0), z), ease);
+    this.look();
+  }
+
+  private look(): void {
     this.camera.position.copy(this.position);
     this.camera.lookAt(this.focus);
   }
@@ -67,8 +94,9 @@ export class Director {
       this.camera.lookAt(0, height - 11, -distance - 9);
     } else {
       const angle = this.input.yaw + (1 - share) * 2.6;
-      const reach = mix(level.viewReach, level.viewReach * 0.55, share);
-      this.camera.position.set(Math.sin(angle) * reach, mix(level.viewReach * 0.56, 9, share), Math.cos(angle) * reach);
+      const reach = mix(level.viewReach * 0.86, level.viewReach * 0.5, share);
+      // High above the stands first, and down only once it is inside of them.
+      this.camera.position.set(Math.sin(angle) * reach, mix(level.viewReach * 0.5, 6.5, share ** 2), Math.cos(angle) * reach);
       this.camera.lookAt(0, 0, 0);
     }
     this.position.copy(this.camera.position);
@@ -82,8 +110,7 @@ export class Director {
     const follow = 1 - Math.exp(-5 * seconds);
     this.position.lerp(new THREE.Vector3(x * outwards, y + 4.2, z * outwards), follow);
     this.focus.lerp(new THREE.Vector3(x * 0.12, 0.2, z * 0.12), follow);
-    this.camera.position.copy(this.position);
-    this.camera.lookAt(this.focus);
+    this.look();
   }
 
   /** Behind a pilot. Whoever watches sees a bit more of what is around her. */
@@ -98,7 +125,7 @@ export class Director {
     this.focus.y = mix(this.focus.y, Math.max(position.y, -4) + 1.3, isFarAway ? 1 : 1 - Math.exp(-7 * seconds));
     const speed = Math.hypot(velocity.x, velocity.y * 0.6, velocity.z);
     this.rush = mix(this.rush, isWatching ? 0 : clamp((speed - 5) / 8, 0, 1), 1 - Math.exp(-5 * seconds));
-    const reach = (portrait ? 9.4 : 6.6) + (isRound ? 1.9 : 0) + (isWatching ? 2.4 : 0) + this.rush * 0.8;
+    const reach = (portrait ? 8.8 : 6.2) + (isRound ? 1 : 0) + (isWatching ? 2.2 : 0) + this.rush * 0.8;
     const { yaw, pitch } = this.input;
     this.position.set(
       this.focus.x + Math.sin(yaw) * Math.cos(pitch) * reach,

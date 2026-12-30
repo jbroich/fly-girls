@@ -56,8 +56,8 @@ export function getPiece(wall: number, column: number, state: LevelState): Piece
 
 function createPieces(wall: number, seed: number): readonly Piece[] {
   const chances = Array.from({ length: COLUMN_COUNT }, (_, index) => hashNumber(seed * 19 + wall * 71 + index * 5));
-  const gaps = wall < 3 ? 3 : wall < 9 ? 2 : 1;
-  const lows = wall < 6 ? 2 : 1;
+  const gaps = wall < 4 ? 3 : 2;
+  const lows = wall < 10 ? 2 : 1;
   return chances.map((chance) => {
     const rank = chances.filter((other) => other > chance).length;
     return rank < gaps ? 'gap' : rank < gaps + lows ? 'low' : 'high';
@@ -106,12 +106,14 @@ export const LUGGAGE_LEVEL: Level = {
   name: 'Sperrgepäck',
   task: 'Finde die Lücke, bevor dich das Gepäck runterschiebt',
   hint: 'Durch die Lücken laufen, über die flachen Koffer springen',
-  seconds: 120,
+  seconds: 55,
+  isLastOneWinning: false,
   fallHeight: -10,
   checkpoints: ONLY_START,
   slide: 0,
   course: null,
   viewReach: 32,
+  viewPitch: 0.42,
   touchables: [],
   solids: list.solids,
   createState: (seed, groupSize) => createLevelState(seed, groupSize),

@@ -57,7 +57,9 @@ export function steerInMorning(situation: Situation): Aim {
     if (!body.isGrounded) return { ...aim(body.position.x, distance + 6), mayGlide: true };
     return aim(x, Math.abs(body.position.x - x) > 0.8 ? Math.min(distance + 1.4, CATAPULT_DISTANCE - 1.5) : distance + 4);
   }
-  return aim(clamp(bot.laneX * 1.9, -HALF_WIDTH + 1.4, HALF_WIDTH - 1.4), distance + 4);
+  // A leap over the line saves the last steps.
+  if (distance > FINISH_START + 0.6) return { ...aim(body.position.x, distance + 4), dive: bot.cheek > 0.5 };
+  return { ...aim(clamp(bot.laneX * 1.9, -HALF_WIDTH + 1.4, HALF_WIDTH - 1.4), distance + 4), ...(bot.random() < 0.012 ? { jump: true } : {}) };
 }
 
 function nearest(places: readonly number[], x: number): number {

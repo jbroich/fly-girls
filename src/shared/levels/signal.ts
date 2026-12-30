@@ -24,13 +24,13 @@ export const FIELD_SIDE = 7;
 export const TILE_SIZE = 3.1;
 const TILE_HALF_HEIGHT = 0.35;
 export const TILE_COUNT = FIELD_SIDE ** 2;
-const CALL_COUNT = 14;
+const CALL_COUNT = 8;
 const GONE_SECONDS = 2.1;
 const BACK_SECONDS = 0.9;
 const TREMBLE_SECONDS = 0.3;
 /** From this call on, the signs are covered when the tower calls. */
 const COVERED_FROM = 3;
-const RIGHT_SHARES = [0.3, 0.2, 0.14, 0.1, 0.075, 0.05, 0.035, 0.02];
+const RIGHT_SHARES = [0.38, 0.33, 0.28, 0.24, 0.2, 0.17, 0.14, 0.12];
 
 export interface Call {
   index: number;
@@ -153,11 +153,13 @@ export const SIGNAL_LEVEL: Level = {
   task: 'Stell dich auf das Zeichen, das der Tower funkt',
   hint: 'Merk dir, wo welches Zeichen liegt',
   seconds: CALLS.at(-1)!.backAt,
+  isLastOneWinning: false,
   fallHeight: -10,
   checkpoints: ONLY_START,
   slide: 0,
   course: null,
   viewReach: 34,
+  viewPitch: 0.45,
   touchables: [],
   solids: list.solids,
   createState: (seed, groupSize) => createLevelState(seed, groupSize),

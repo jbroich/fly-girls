@@ -14,13 +14,13 @@ export function takeOut(pilot: Pilot, round: Round): void {
   round.announce({ type: 'news', about: 'out', pilotId: pilot.view.id, rank: pilot.view.rank });
 }
 
-/** Whoever falls is out. The round is over when only so many are left as may get further. */
+/** Whoever falls is out. Everybody else gets further when the clock runs out, so a round never ends because of the first falls. */
 export function judgeSurvival(round: Round): void {
-  const { flying, quota } = round;
+  const { flying, reserve } = round;
   for (const pilot of flying) {
     if (!pilot.view.isOnline && round.now - pilot.offlineSince > GRACE_MILLISECONDS) takeOut(pilot, round);
   }
   const remaining = flying.filter(({ view }) => view.outAfter === null).length;
-  // Somebody always has to fall first, even if everybody gets further. Alone, one flies as long as one can.
-  if (remaining <= Math.min(quota, flying.length - 1)) round.endWithin(LAST_MOMENT_SECONDS);
+  // Only the reserve is left, and they get further anyway. Alone, one flies as long as one can.
+  if (remaining <= Math.min(reserve, flying.length - 1)) round.endWithin(LAST_MOMENT_SECONDS);
 }

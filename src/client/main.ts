@@ -1,6 +1,6 @@
 import '@fontsource-variable/unbounded/wght.css';
 import '@fontsource-variable/figtree/wght.css';
-import { STEP, canShove, createBody, stepBody } from '../shared/body.ts';
+import { FIRST_SHOVE, SHOVE_COOLDOWN, STEP, canShove, createBody, stepBody } from '../shared/body.ts';
 import type { Body } from '../shared/body.ts';
 import { applyChange } from '../shared/change.ts';
 import { createMotion } from '../shared/flock.ts';
@@ -9,7 +9,7 @@ import { LEVELS } from '../shared/levels/index.ts';
 import { FIRST_DOOR } from '../shared/levels/morning.ts';
 import { getCall, getField } from '../shared/levels/signal.ts';
 import { getPuffPause } from '../shared/levels/storm.ts';
-import { mix } from '../shared/math.ts';
+import { clamp, mix } from '../shared/math.ts';
 import type { Vec3 } from '../shared/math.ts';
 import type { ClientMessage, PilotLook, PilotView, RoomView, ServerMessage } from '../shared/protocol.ts';
 import { rankPilots } from '../shared/ranking.ts';
@@ -26,7 +26,10 @@ import { Picture } from './picture.ts';
 import { isAnybodyPlaying, isFlightDay } from './results.ts';
 import { Sound } from './sound.ts';
 import './style.css';
-import { Ui } from './ui.ts';
+import { Break, CURTAIN_SECONDS } from './ui/break.ts';
+import { Ceremony } from './ui/ceremony.ts';
+import { Hud } from './ui/hud.ts';
+import { Menu } from './ui/menu.ts';
 import { dimHalos } from './world/place.ts';
 import type { Moment } from './world/place.ts';
 import { World } from './world/world.ts';
@@ -40,6 +43,11 @@ const SHOW_FACTS_EVERY = 100;
 const OWN_END_SECONDS = 2.2;
 /** So long the camera stays with somebody who has arrived or fallen off. */
 const OTHER_END_SECONDS = 1.3;
+/** After a round everybody dances for a moment, then the curtain closes. */
+const CHEER_SECONDS = 2.5;
+/** A race gets hurried when it is over so soon. */
+const HURRY_SECONDS = 25;
+const LAST_TICKS = 5;
 const PROFILE_KEY = 'fly-girls-profile';
 
 interface Profile {
@@ -58,6 +66,12 @@ function loadProfile(): Profile {
 }
 
 const profile = loadProfile();
+
+/**
+ * What the picture shows. One leads to the next without anybody pressing a button: flight, cheer, curtain,
+ * and the next flight. After the last round there is a ceremony, and from there the way back to the menu.
+ */
+type Scene = 'menu' | 'flight' | 'cheer' | 'curtain' | 'ceremony';
 
 function saveProfile(): void {
   try {
@@ -106,15 +120,39 @@ async function start(): Promise<void> {
   let watchedId = 0;
   let watchedStoppedAt = 0;
   let ownStoppedAt = 0;
+  let scene: Scene | null = null;
+  let sceneStartedAt = 0;
+  /** Whether she has gone from the ceremony to the menu. */
+  let isAtHangar = false;
+  let lastSecondsLeft = Infinity;
 
   const getServerNow = (): number => performance.now() + clockOffset;
   const isInRound = (): boolean => room?.phase === 'countdown' || room?.phase === 'running';
   /** Between the rounds the time is far before any start signal. */
-  const getCourseTime = (): number => (room && isInRound() ? (getServerNow() - room.startsAt) / 1000 : performance.now() / 1000 - 10_000);
+  const getCourseTime = (): number => {
+    if (room && isInRound()) return (getServerNow() - room.startsAt) / 1000;
+    // While everybody cheers, the place comes to rest.
+    if (room && scene === 'cheer') return (room.endsAt - room.startsAt) / 1000 + 0.4 * (1 - Math.exp(-3 * getSecondsSinceEnd(room)));
+    return performance.now() / 1000 - 10_000;
+  };
+  const getSecondsSinceEnd = (view: RoomView): number => Math.max(0, (getServerNow() - view.endsAt) / 1000);
+
+  function findScene(view: RoomView): Scene {
+    if (view.phase === 'lobby') return 'menu';
+    if (isInRound()) return 'flight';
+    if (view.phase === 'closed') return 'ceremony';
+    if (getSecondsSinceEnd(view) < CHEER_SECONDS + CURTAIN_SECONDS && (scene === 'flight' || scene === 'cheer')) return 'cheer';
+    if (!view.isDayOver) return 'curtain';
+    return isAtHangar ? 'menu' : 'ceremony';
+  }
   const findView = (id: number): PilotView | undefined => room?.pilots.find((view) => view.id === id);
 
   const send = (message: ClientMessage): void => link?.send(message);
-  const ui = new Ui({
+  const click = (): void => {
+    sound.unlock();
+    sound.play('click');
+  };
+  const menu = new Menu({
     send,
     changeProfile(name, look) {
       profile.name = name;
@@ -122,10 +160,7 @@ async function start(): Promise<void> {
       saveProfile();
       send({ type: 'profile', name, look });
     },
-    click() {
-      sound.unlock();
-      sound.play('click');
-    },
+    click,
     toggleMute() {
       sound.unlock();
       sound.setMuted(!sound.isMuted);
@@ -133,11 +168,26 @@ async function start(): Promise<void> {
       saveProfile();
       return sound.isMuted;
     },
-    switchPilot,
   }, input.isTouch);
+  const hud = new Hud({
+    switchPilot,
+    startOver() {
+      click();
+      send({ type: 'start' });
+    },
+  }, input.isTouch);
+  const curtain = new Break();
+  const ceremony = new Ceremony({ send, click, openHangar: () => (isAtHangar = true) });
   input.onSwitch = switchPilot;
-  ui.showMuted(sound.isMuted);
+  menu.showMuted(sound.isMuted);
   for (const name of ['pointerdown', 'keydown'] as const) addEventListener(name, () => sound.unlock());
+  // Like at an arcade machine: one key and off it goes.
+  addEventListener('keydown', ({ key, repeat }) => {
+    if (key !== 'Enter' || repeat || document.activeElement !== document.body) return;
+    const selector = scene === 'menu' ? '#start' : scene === 'ceremony' ? '#again' : null;
+    const button = selector && document.querySelector<HTMLButtonElement>(selector);
+    if (button && !button.hidden) button.click();
+  });
 
   // -------------------------------------------------------------- Messages
 
@@ -180,9 +230,11 @@ async function start(): Promise<void> {
     }
   }
 
-  function showForAMoment(text: string, milliseconds = 1600): void {
-    ui.showBig(text);
-    setTimeout(() => ui.showBig(''), milliseconds);
+  let bigTimer = 0;
+  function showForAMoment(text: string, milliseconds = 1600, line = ''): void {
+    hud.showBig(text, line);
+    clearTimeout(bigTimer);
+    bigTimer = window.setTimeout(() => hud.showBig(''), milliseconds);
   }
 
   /** With a hundred pilots, only news about people are worth a line. */
@@ -194,14 +246,14 @@ async function start(): Promise<void> {
       const eye = director.camera.position;
       const isNear = position !== undefined && Math.hypot(position.x - eye.x, position.z - eye.z) < 40;
       if (position && (isOwn || isNear)) effects.addConfetti(position, isOwn ? 130 : 16);
-      if (view && !isOwn && !view.isBot) ui.showToast(`${view.name} ist im Ziel`);
+      if (view && !isOwn && !view.isBot) hud.showToast(`${view.name} ist im Ziel`);
       if (!isOwn) return;
       sound.play('finish');
       showForAMoment(rank === 1 ? 'Erste!' : 'Geschafft!');
     } else {
       // Whoever falls in the last moment still gets further if the others have fallen before her.
-      const isThrough = room !== null && rank <= room.quota;
-      if (view && !isOwn && !view.isBot && !isThrough) ui.showToast(`${view.name} ist raus`);
+      const isThrough = room !== null && rank <= room.reserve;
+      if (view && !isOwn && !view.isBot && !isThrough) hud.showToast(`${view.name} ist raus`);
       if (!isOwn) return;
       sound.play(isThrough ? 'finish' : 'out');
       showForAMoment(isThrough ? 'Gerade so!' : 'Raus!');
@@ -213,29 +265,23 @@ async function start(): Promise<void> {
     const isNewRound = !previous || previous.startsAt !== next.startsAt || previous.level !== next.level;
     const isRound = next.phase === 'countdown' || next.phase === 'running';
     const ownBefore = findView(pilotId);
-    if (previous && !isNewRound && next.phase === 'running' && level.course && next.endsAt < previous.endsAt - 1000 && next.endsAt - getServerNow() > 5000 && ownBefore && isStillFlying(ownBefore)) {
-      showForAMoment('Endspurt!', 1400);
-      sound.play('go');
-    }
     room = next;
     level = LEVELS[next.phase === 'lobby' ? 'morning' : next.level];
     if (isNewRound) {
       state = level.createState(next.seed, next.groupSize);
-      calmState = level.createState(next.seed, next.groupSize);
+      lastSecondsLeft = Infinity;
       puffedAt = -100;
       heardUntil = 0;
       ownStoppedAt = watchedStoppedAt = 0;
       watchedId = 0;
     }
-    world.show(level.id);
-    world.showSteps(next.phase === 'results' || next.phase === 'closed');
     crew.show(next.pilots, pilotId);
     const own = findView(pilotId);
     if (isRound && isNewRound) {
       crew.startRound(next.pilots, level, state);
       input.isArena = level.course === null;
       input.yaw = own ? level.getFacing(own.place, state) : 0;
-      input.pitch = input.isArena ? 0.56 : 0.36;
+      input.pitch = level.viewPitch;
       if (own && !own.isIn) ownStoppedAt = -Infinity;
     }
     if (own && isRound) {
@@ -250,26 +296,85 @@ async function start(): Promise<void> {
         leftOver = 0;
       }
     }
-    if (next.phase === 'results' && previous?.phase === 'running' && own) {
-      // Whoever only watched has nothing to be happy or sad about.
-      if (own.isIn) sound.play('win');
-      else if (ownBefore?.isIn) sound.play('lose');
-      const { x, y, z } = world.place.podium;
-      effects.addConfetti({ x, y: y + 1, z }, 160);
-    }
-    if (!isRound) {
-      body = null;
-      ui.showBig('');
-      if (previous?.phase !== next.phase || next.phase === 'lobby') prepareNextLevel(next);
-    }
+    if (!isRound) body = null;
+    if (next.phase === 'results' && previous?.phase === 'running' && own) showEnd(next, own, ownBefore?.isIn ?? false);
     input.setActive(isRound, isRound && isWatching());
-    ui.showRoom(next, pilotId);
+    updateScene(next);
+    showPage(next);
+    if (scene === 'menu' && previous?.settings.plan !== next.settings.plan) prepareNextLevel(next);
+  }
+
+  /** What the end of a round means for the own pilot, right where she is. */
+  function showEnd(view: RoomView, own: PilotView, hasFlown: boolean): void {
+    const remaining = view.pilots.filter((pilot) => pilot.isIn).length;
+    const line = view.isDayOver ? '' : `${remaining} fliegen weiter`;
+    // Whoever has fallen or arrived already knows it.
+    const isNews = own.finishedAfter === null && own.outAfter === null;
+    if (!hasFlown) return showForAMoment('Ende!', CHEER_SECONDS * 1000, line);
+    sound.play(own.isIn ? 'win' : 'lose');
+    const hasWon = view.isDayOver && isFlightDay(view) && own.rank === 1;
+    showForAMoment(hasWon ? 'Sieg!' : !isNews ? 'Ende!' : own.isIn ? 'Weiter!' : 'Zu spät!', CHEER_SECONDS * 1000, line);
+    const position = crew.getPose(pilotId)?.position;
+    if (own.isIn && position) effects.addConfetti({ ...position, y: position.y + 1 }, 160);
+  }
+
+  // -------------------------------------------------------------- Scenes
+
+  function showPage(view: RoomView): void {
+    hud.show(pilotId, scene === 'flight');
+    menu.show(view, pilotId, scene === 'menu');
+    ceremony.show(view, pilotId, scene === 'ceremony');
+  }
+
+  function updateScene(view: RoomView): void {
+    const next = findScene(view);
+    if (next === scene) return;
+    const previous = scene;
+    scene = next;
+    sceneStartedAt = performance.now();
+    if (next !== 'cheer') hud.showBig('');
+    world.showSteps(next === 'ceremony');
+    switch (next) {
+      case 'flight':
+        isAtHangar = false;
+        world.show(level.id);
+        if (previous) curtain.open();
+        break;
+      case 'cheer':
+        break;
+      case 'curtain':
+        closeCurtain();
+        curtain.showBoard(view, pilotId);
+        break;
+      default: {
+        const shown = next === 'menu' ? LEVELS.morning : level;
+        calmState = shown.createState(view.seed, view.groupSize);
+        world.show(shown.id);
+        if (previous) curtain.open();
+      }
+    }
+    showPage(view);
+    prepareNextLevel(view);
+  }
+
+  function closeCurtain(): void {
+    if (curtain.close()) sound.play('puff');
   }
 
   /** Builds what comes next while nobody has to react, because it takes a moment. */
-  function prepareNextLevel({ phase, settings, levels, round, isDayOver }: RoomView): void {
-    const next = phase === 'results' && !isDayOver ? levels[round + 1] : settings.plan === 'day' ? 'morning' : settings.plan;
-    if (next) setTimeout(() => !isInRound() && world.warmUp(next, director.camera), 1200);
+  function prepareNextLevel({ levels, round, settings }: RoomView): void {
+    if (scene !== 'curtain') {
+      const next = settings.plan === 'day' ? 'morning' : settings.plan;
+      if (scene === 'menu' || scene === 'ceremony') setTimeout(() => !isInRound() && world.warmUp(next, director.camera), 1200);
+      return;
+    }
+    // Behind the closed curtain the next place is already shown, so that everything is there when it opens.
+    setTimeout(() => {
+      const next = LEVELS[levels[round + 1] ?? 'morning'];
+      if (scene !== 'curtain') return;
+      calmState = next.createState(1, 100);
+      world.show(next.id);
+    }, 700);
   }
 
   // -------------------------------------------------------------- The own pilot
@@ -324,7 +429,7 @@ async function start(): Promise<void> {
     }
     if (body.checkpointIndex > checkpointBefore) {
       sound.play('checkpoint');
-      ui.showToast(level.checkpoints[body.checkpointIndex]!.name);
+      hud.showToast(level.checkpoints[body.checkpointIndex]!.name);
       for (const side of [-7, 7]) effects.addConfetti({ x: side, y: body.position.y, z: body.position.z - 2 }, 35);
     }
     const isShoveReady = canShove(body, courseTime);
@@ -412,12 +517,65 @@ async function start(): Promise<void> {
   function showCountdown(courseTime: number): void {
     const count = courseTime < -3 || courseTime > 0.9 ? '' : courseTime < 0 ? String(Math.ceil(-courseTime)) : 'Flieg!';
     if (count === lastCount) return;
-    if (lastCount !== '' || count !== '') ui.showBig(count);
+    if (lastCount !== '' || count !== '') hud.showBig(count);
     if (count) sound.play(count === 'Flieg!' ? 'go' : 'tick');
     lastCount = count;
   }
 
+  /** The last seconds count down, and a race calls for a final sprint. */
+  function showLastSeconds(secondsLeft: number): void {
+    const isCrossing = (seconds: number): boolean => lastSecondsLeft > seconds && secondsLeft <= seconds;
+    const own = findView(pilotId);
+    if (room?.phase === 'running' && !level.isLastOneWinning) {
+      if (level.course && isCrossing(HURRY_SECONDS) && own && isStillFlying(own)) {
+        showForAMoment('Endspurt!', 1400);
+        sound.play('go');
+      }
+      for (let tick = 1; tick <= LAST_TICKS; tick++) if (isCrossing(tick)) sound.play('tick');
+    }
+    lastSecondsLeft = secondsLeft;
+  }
+
+  function showShove(courseTime: number, time: number): void {
+    hud.showShove(body, courseTime);
+    const wait = body ? Math.max(SHOVE_COOLDOWN - body.secondsSinceShove, FIRST_SHOVE - courseTime) : 0;
+    crew.showReadiness(1 - clamp(wait / SHOVE_COOLDOWN, 0, 1), time);
+  }
+
+  /** Everything that is not a flight: where everybody stands and what the camera looks at. */
+  function showScene(view: RoomView, seconds: number, courseTime: number): Vec3 {
+    const sceneSeconds = (performance.now() - sceneStartedAt) / 1000;
+    if (scene === 'cheer') {
+      const sinceEnd = getSecondsSinceEnd(view);
+      crew.celebrate({ room: view, level, state, courseTime, serverNow: getServerNow() }, sinceEnd, director.camera.position);
+      if (sinceEnd > CHEER_SECONDS) closeCurtain();
+      const own = findView(pilotId);
+      const watched = own && own.place < view.groupSize && own.outAfter === null ? own : findView(watchedId);
+      const pose = watched?.outAfter === null ? crew.getPose(watched.id) : undefined;
+      const { finishDistance, getHeight } = level.course ?? { finishDistance: 0, getHeight: () => 0 };
+      const focus = pose?.position ?? { x: 0, y: getHeight(finishDistance), z: -finishDistance };
+      director.showCheer(level, focus, sinceEnd, pose !== undefined);
+      return focus;
+    }
+    if (scene === 'curtain') {
+      curtain.update(sceneSeconds);
+      crew.hideAll();
+      director.showPlace(LEVELS[view.levels[view.round + 1] ?? 'morning'], -10, { x: 0, y: 0, z: 0 });
+      return { x: 0, y: 0, z: 0 };
+    }
+    if (scene === 'menu') {
+      const focus = crew.lineUp(view);
+      director.showMenu(focus);
+      return focus;
+    }
+    const focus = crew.lineUpWinners(view, world.place, calmState);
+    director.showWinners(focus, sceneSeconds);
+    if (Math.random() < seconds * 1.6) effects.addConfetti({ x: focus.x + (Math.random() - 0.5) * 8, y: focus.y + 3.4, z: focus.z + 0.5 }, 45);
+    return focus;
+  }
+
   function renderFrame(): void {
+    if (room) updateScene(room);
     const now = performance.now();
     const seconds = Math.min(0.1, (now - lastFrameAt) / 1000);
     lastFrameAt = now;
@@ -437,7 +595,7 @@ async function start(): Promise<void> {
     const isFlying = isInRound();
     const secondsLeft = (room.endsAt - Math.max(getServerNow(), room.startsAt)) / 1000;
     const isLastGame = isFlightDay(room) && room.round === room.levels.length - 1;
-    const isFinale = room.phase === 'running' && (isLastGame || (level.course !== null && secondsLeft < 26));
+    const isFinale = room.phase === 'running' && (isLastGame || (level.course !== null && secondsLeft < HURRY_SECONDS + 1));
     const cue = conductor.findCue({ isFlying, round: room.round, isStorm: level.id === 'storm', isHurried: isFinale, courseTime, time });
     const beat = getBeat(cue);
 
@@ -455,19 +613,15 @@ async function start(): Promise<void> {
         lastFactsAt = now;
         showFacts(room, courseTime, secondsLeft);
       }
-      ui.showShove(body, courseTime);
-    } else {
-      const isLobby = room.phase === 'lobby';
-      focus = isLobby ? crew.lineUp(room) : crew.lineUpWinners(room, world.place, calmState);
-      director.showGroup(focus, !isLobby);
-      if (room.nextAt !== null) ui.showBreak(room, (room.nextAt - getServerNow()) / 1000);
-    }
-    ui.showTitle(room, isFlying && courseTime < TITLE_ENDS);
-    crew.draw(room.pilots, director.camera, seconds, time, beat, !isFlying);
+      showLastSeconds(secondsLeft);
+      showShove(courseTime, time);
+    } else focus = showScene(room, seconds, courseTime);
+    hud.showTitle(room, isFlying && courseTime < TITLE_ENDS);
+    crew.draw(room.pilots, director.camera, seconds, time, beat, scene === 'menu' ? 'menu' : scene === 'ceremony' ? 'ceremony' : 'flight');
     const moment: Moment = {
       courseTime, seconds, time, beat, effects, focus, eye: director.camera.position, ownId: pilotId,
-      state: isFlying ? state : calmState,
-      excitement: isFinale || room.phase === 'results' ? 1 : 0.6,
+      state: isFlying || scene === 'cheer' ? state : calmState,
+      excitement: isFinale || scene === 'cheer' || scene === 'ceremony' ? 1 : 0.6,
       poses: crew.getDrawnPoses(),
     };
     world.update(moment);
@@ -481,7 +635,7 @@ async function start(): Promise<void> {
     const standings = flying.map((pilot) => ({ view: pilot, distance: pilot.finishedAfter === null ? -(crew.getPose(pilot.id)?.position.z ?? 0) : 1000 }));
     const call = level.id === 'signal' && courseTime > 0 ? getCall(courseTime) : null;
     const watchable = isWatching() ? findWatchable(view) : [];
-    ui.showRun(view, {
+    hud.showRun(view, {
       secondsLeft, courseTime, standings,
       place: body && level.course && courseTime > 0 ? (rankPilots(true, standings).get(pilotId) ?? null) : null,
       ownDistance: body ? -body.position.z : null,
@@ -505,22 +659,22 @@ async function start(): Promise<void> {
       if (ticket) {
         const joined = await fetch('join', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket }) });
         if (!joined.ok) {
-          ui.hideLoading();
-          ui.showNotice('Dein Zugang ist abgelaufen. Die Lobby gibt dir einen neuen.', setup.returnUrl);
+          hud.hideLoading();
+          hud.showNotice('Dein Zugang ist abgelaufen. Die Lobby gibt dir einen neuen.', setup.returnUrl);
           return;
         }
       }
     }
     link = openServer(receive, (status) => {
       if (room?.phase === 'closed') return;
-      if (status === 'open') ui.showNotice('');
-      if (status === 'lost') ui.showNotice('Verbindung verloren, wir versuchen es gleich wieder …');
-      if (status === 'refused') ui.showNotice('Das Spiel ist nicht erreichbar.', setup.returnUrl);
-      if (status === 'replaced') ui.showNotice('Du spielst jetzt in einem anderen Fenster weiter.');
+      if (status === 'open') hud.showNotice('');
+      if (status === 'lost') hud.showNotice('Verbindung verloren, wir versuchen es gleich wieder …');
+      if (status === 'refused') hud.showNotice('Das Spiel ist nicht erreichbar.', setup.returnUrl);
+      if (status === 'replaced') hud.showNotice('Du spielst jetzt in einem anderen Fenster weiter.');
     });
   }
   picture.renderer.setAnimationLoop(renderFrame);
-  ui.hideLoading();
+  hud.hideLoading();
 }
 
 start().catch((error: unknown) => {

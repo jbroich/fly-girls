@@ -13,7 +13,7 @@ export type SolidLook =
   | 'propeller' | 'hub' | 'belt' | 'suitcase' | 'hatch'
   | 'cushion' | 'bridge' | 'beam' | 'windbreak' | 'ramp' | 'tyre' | 'post' | 'spring' | 'mailbag'
   | 'wall' | 'door' | 'stamp' | 'raft'
-  | 'disc' | 'rotor' | 'tower' | 'roller' | 'bumper' | 'tile' | 'crate';
+  | 'disc' | 'piston' | 'rotor' | 'tower' | 'roller' | 'bumper' | 'tile' | 'crate';
 
 export interface Solid {
   index: number;

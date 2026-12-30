@@ -1,33 +1,40 @@
-import { NO_ROTATION, createVector, rotateAroundY, smoothStep } from '../math.ts';
+import { NO_ROTATION, createVector, hashNumber, rotateAroundY, smoothStep, sumUp } from '../math.ts';
+import type { Vec3 } from '../math.ts';
 import { ONLY_START, createLevelState, getRingPlace } from '../level.ts';
 import type { Level, LevelState } from '../level.ts';
 import { SolidList } from '../solid.ts';
 
 /*
- * "Luftschraube": everybody stands on a round platform while a huge airscrew that lies on its back sweeps
- * across it. One blade has to be jumped over, a second one flies above the heads and only catches those who
- * jump. They get faster, and the platform loses its rings from the outside to the inside.
+ * "Luftschraube": everybody stands on the nose of a giant plane that flies straight up, and its airscrew
+ * sweeps across them. One blade has to be jumped over, a second one flies above the heads. The pistons of the
+ * engine pump up and down in between, it backfires through the floor, the lower blade reverses now and
+ * then, and the nose loses its rings from the outside to the inside.
  */
 
 /** Edges of the rings from the inside to the outside. */
-export const RING_RADII: readonly number[] = [5.2, 8, 11, 14.5];
-const FIRST_DROP = 24;
-const DROP_PAUSE = 21;
+export const RING_RADII: readonly number[] = [8.9, 12, 15.2, 18.4];
+const ROUND_SECONDS = 60;
+const FIRST_DROP = 25;
+const DROP_PAUSE = 20;
 export const DROP_WARNING = 2.6;
 const DISC_HALF_HEIGHT = 0.5;
-export const TOWER_RADIUS = 1.5;
-export const BLADE_HALF_LENGTH = 15.4;
-export const BLADE_HALF = { y: 0.2, z: 0.28 };
+export const TOWER_RADIUS = 1.9;
+export const BLADE_HALF_LENGTH = 19.4;
+export const BLADE_HALF = { y: 0.2, z: 0.3 };
 export const LOW_BLADE = 0.55;
 export const HIGH_BLADE = 1.98;
 /** The lower blade lies in the lane that everybody leaves free, and needs a moment to get going. */
 const START_SECONDS = 2.2;
 /** The upper one hangs high above everybody at first. */
-export const HIGH_ARRIVES = 11;
+export const HIGH_ARRIVES = 15;
+/** The lower blade turns the other way from here on. */
+export const REVERSALS: readonly number[] = [19, 34, 47];
+const REVERSAL_SECONDS = 1.6;
+export const REVERSAL_WARNING = 1.8;
 
 /** Index of the outermost ring for a group of this size. */
 export function getOuterRing(groupSize: number): number {
-  return groupSize > 45 ? 3 : groupSize > 14 ? 2 : 1;
+  return groupSize > 45 ? 3 : 2;
 }
 
 /** Seconds since a ring has let go, negative before. The innermost one always stays. */
@@ -41,19 +48,98 @@ export function getSafeRadius(courseTime: number, state: LevelState): number {
   return RING_RADII[0]!;
 }
 
+// ---------------------------------------------------------------- Blades
+
+/** Radians per second, negative after a reversal. */
+export function getLowSpeed(courseTime: number): number {
+  const direction = REVERSALS.reduce((sign, at) => sign * (1 - 2 * smoothStep(at - REVERSAL_SECONDS / 2, at + REVERSAL_SECONDS / 2, courseTime)), 1);
+  return direction * (0.52 + 0.008 * courseTime) * (1 - Math.exp(-courseTime / START_SECONDS));
+}
+const sumLow = sumUp(getLowSpeed, ROUND_SECONDS + 10);
+
 export function getLowAngle(courseTime: number): number {
-  const seconds = Math.max(0, courseTime);
-  return 0.58 * (seconds - START_SECONDS * (1 - Math.exp(-seconds / START_SECONDS))) + 0.008 * seconds ** 2;
+  return sumLow(courseTime);
 }
 
 export function getHighAngle(courseTime: number): number {
   const seconds = Math.max(0, courseTime);
-  return 1 - 0.42 * seconds - 0.004 * seconds ** 2;
+  return 1 - 0.4 * seconds - 0.004 * seconds ** 2;
 }
 
 export function getHighHeight(courseTime: number): number {
   return HIGH_BLADE + 5 * (1 - smoothStep(HIGH_ARRIVES - 3, HIGH_ARRIVES - 0.1, courseTime));
 }
+
+// ---------------------------------------------------------------- Pistons
+
+export const PISTON_COUNT = 7;
+export const PISTON_RADIUS = 1.6;
+export const PISTON_REACH = 6.3;
+const PISTON_LIFT = 1.4;
+const PISTON_HALF_HEIGHT = 1.2;
+
+export function getPistonAngle(piston: number): number {
+  return (piston / PISTON_COUNT) * Math.PI * 2 + 0.35;
+}
+
+/** Highest in the middle between two blades, and flat in time before the next one. */
+export function getPistonHeight(piston: number, courseTime: number): number {
+  return 0.02 + PISTON_LIFT * Math.sin(getPistonAngle(piston) - getLowAngle(courseTime)) ** 2 * smoothStep(1, 5, courseTime);
+}
+
+// ---------------------------------------------------------------- Backfires
+
+/** A flame that shoots through the floor and throws up whoever stands there. */
+export interface Flame {
+  x: number;
+  z: number;
+  at: number;
+}
+export const FLAME_RADIUS = 1.9;
+export const FLAME_WARNING = 1.5;
+const FIRST_SALVO = 7;
+const SALVO_PAUSE = 3.9;
+const SALVO_COUNT = Math.floor((ROUND_SECONDS - FIRST_SALVO) / SALVO_PAUSE) + 1;
+
+let flamesFor = NaN;
+let salvos: readonly (readonly Flame[])[] = [];
+
+/** All flames of a round, those that burn together in one list. */
+export function getSalvos(state: LevelState): readonly (readonly Flame[])[] {
+  const outer = getOuterRing(state.groupSize);
+  const key = state.seed * 4 + outer;
+  if (key === flamesFor) return salvos;
+  flamesFor = key;
+  salvos = Array.from({ length: SALVO_COUNT }, (_, salvo) => {
+    const at = FIRST_SALVO + salvo * SALVO_PAUSE;
+    const reach = getSafeRadius(at, state) - 1.6;
+    return Array.from({ length: outer + Math.floor(salvo / 5) }, (_, flame) => {
+      const chance = state.seed * 23 + salvo * 41 + flame * 7;
+      const angle = hashNumber(chance) * Math.PI * 2;
+      const away = 3.4 + (reach - 3.4) * Math.sqrt(hashNumber(chance + 3));
+      return { x: Math.cos(angle) * away, z: Math.sin(angle) * away, at };
+    });
+  });
+  return salvos;
+}
+
+/** The flames that burn next, or have just burned. */
+export function getCurrentSalvo(courseTime: number, state: LevelState): readonly Flame[] {
+  return getSalvos(state)[Math.max(0, Math.ceil((courseTime - 0.6 - FIRST_SALVO) / SALVO_PAUSE))] ?? [];
+}
+
+function getBlast(point: Vec3, courseTime: number, seconds: number, state: LevelState): Vec3 | null {
+  if (point.y < -0.5 || point.y > 2.6) return null;
+  for (const { x, z, at } of getCurrentSalvo(courseTime, state)) {
+    if (courseTime < at || courseTime - at >= seconds) continue;
+    const away = { x: point.x - x, z: point.z - z };
+    const distance = Math.hypot(away.x, away.z);
+    if (distance < FLAME_RADIUS) return { x: (away.x / (distance || 1)) * 5.5, y: 10.5, z: (away.z / (distance || 1)) * 5.5 };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- Level
 
 const list = new SolidList();
 RING_RADII.forEach((radius, ring) => list.add({
@@ -69,6 +155,13 @@ RING_RADII.forEach((radius, ring) => list.add({
   },
 }));
 list.addStatic('tower', { kind: 'cylinder', radius: TOWER_RADIUS, halfHeight: 1.7 }, createVector(0, 1.7, 0));
+for (let piston = 0; piston < PISTON_COUNT; piston++) {
+  const [x, z] = [Math.cos(getPistonAngle(piston)) * PISTON_REACH, -Math.sin(getPistonAngle(piston)) * PISTON_REACH];
+  list.add({
+    look: 'piston', shape: { kind: 'cylinder', radius: PISTON_RADIUS, halfHeight: PISTON_HALF_HEIGHT }, moves: true, variant: piston,
+    getPose: (courseTime) => ({ position: createVector(x, getPistonHeight(piston, courseTime) - PISTON_HALF_HEIGHT, z), rotation: NO_ROTATION }),
+  });
+}
 const bladeHalf = createVector(BLADE_HALF_LENGTH, BLADE_HALF.y, BLADE_HALF.z);
 list.add({
   look: 'rotor', shape: { kind: 'box', half: bladeHalf }, moves: true, knock: 3.5, variant: 0,
@@ -79,25 +172,30 @@ list.add({
   getPose: (courseTime) => (courseTime < HIGH_ARRIVES ? null : { position: createVector(0, HIGH_BLADE, 0), rotation: rotateAroundY(getHighAngle(courseTime)) }),
 });
 
+const getStart = (place: number, state: LevelState): ReturnType<typeof getRingPlace> => getRingPlace(place, RING_RADII[getOuterRing(state.groupSize)]! - 2, 1.4, 1.4);
+
 export const ROTOR_LEVEL: Level = {
   id: 'rotor',
   name: 'Luftschraube',
-  task: 'Spring über das Blatt und bleib oben',
+  task: 'Halt dich auf der Nase, bis die Zeit um ist',
   hint: 'Unteres Blatt: springen. Oberes Blatt: unten bleiben',
-  seconds: 120,
+  seconds: ROUND_SECONDS,
+  isLastOneWinning: false,
   fallHeight: -9,
   checkpoints: ONLY_START,
   slide: 0,
   course: null,
-  viewReach: 34,
+  viewReach: 38,
+  viewPitch: 0.4,
   touchables: [],
   solids: list.solids,
   createState: (seed, groupSize) => createLevelState(seed, groupSize),
   getSpawn(_, place, state) {
-    const { x, z } = getRingPlace(place, RING_RADII[getOuterRing(state.groupSize)]! - 1.6, 1.3, 1.4);
+    const { x, z } = getStart(place, state);
     return createVector(x, 0, z);
   },
-  getFacing: (place, state) => getRingPlace(place, RING_RADII[getOuterRing(state.groupSize)]! - 1.6, 1.3, 1.4).angle,
+  getFacing: (place, state) => getStart(place, state).angle,
   findSolidsNear: () => list.solids,
   getWind: () => ({ x: 0, z: 0 }),
+  getBlast,
 };

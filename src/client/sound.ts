@@ -3,7 +3,7 @@ import { MusicPlayer } from './music.ts';
 
 /* All effects are made here, only the music is recorded. */
 
-type Effect = 'jump' | 'land' | 'hit' | 'glide' | 'dive' | 'fall' | 'bounce' | 'bump' | 'spring' | 'shove' | 'shoved' | 'respawn' | 'checkpoint' | 'finish' | 'tick' | 'go' | 'click' | 'win' | 'lose' | 'out' | 'puff' | 'warn' | 'thunder' | 'door' | 'stamp' | 'signal' | 'drop' | 'ready' | 'switch';
+type Effect = 'jump' | 'land' | 'hit' | 'glide' | 'dive' | 'fall' | 'bounce' | 'bump' | 'spring' | 'shove' | 'shoved' | 'respawn' | 'checkpoint' | 'finish' | 'tick' | 'go' | 'click' | 'win' | 'lose' | 'out' | 'puff' | 'warn' | 'backfire' | 'thunder' | 'door' | 'stamp' | 'signal' | 'drop' | 'ready' | 'switch';
 
 const EFFECT_VOLUME = 0.8;
 const MUSIC_VOLUME = 0.5;
@@ -140,6 +140,9 @@ export class Sound {
       case 'warn':
         for (const delay of [0, 0.09, 0.15, 0.27, 0.33]) this.playNoise(5200, 2600, 0.035, 0.12, delay);
         return this.playTone('sawtooth', 90, 180, 0.5, 0.05);
+      case 'backfire':
+        this.playTone('sine', 190, 40, 0.28, 0.55);
+        return this.playNoise(1500, 260, 0.34, 0.5);
       case 'thunder':
         this.playNoise(4200, 500, 0.16, 0.6);
         this.playNoise(240, 55, 1.5, 1.1, 0.04);

@@ -1,6 +1,8 @@
 import { BODY_RADIUS, RUN_SPEED, STEP, canShove } from './body.ts';
 import type { Body, Controls, Neighbor } from './body.ts';
 import { steerInLuggage } from './bots/luggage.ts';
+import { createMood } from './bots/mood.ts';
+import type { Mood } from './bots/mood.ts';
 import { steerInMorning } from './bots/morning.ts';
 import { steerOnRollers } from './bots/rollers.ts';
 import { steerAroundRotor } from './bots/rotor.ts';
@@ -30,6 +32,7 @@ export interface Bot {
   /** What did not work there, one bit each. */
   tried: number;
   jumpSeconds: number;
+  mood: Mood;
   /** Until then she overlooks obstacles. */
   dreamsUntil: number;
   nextThought: number;
@@ -63,6 +66,7 @@ export interface Aim {
   mayGlide?: boolean;
   /** Set where the level itself knows best when to jump. */
   jump?: boolean;
+  dive?: boolean;
   shove?: boolean;
 }
 
@@ -75,6 +79,7 @@ export function createBot(random: () => number): Bot {
     stage: -1,
     tried: 0,
     jumpSeconds: 0,
+    mood: createMood(),
     dreamsUntil: 0,
     nextThought: 0,
     random,
@@ -101,7 +106,8 @@ export function steerBot(situation: Situation): Controls {
   const awayX = aim.x - body.position.x;
   const awayZ = aim.z - body.position.z;
   const away = Math.hypot(awayX, awayZ);
-  const pace = 0.8 + bot.skill * 0.2;
+  // In a race, nobody finds the best way at once.
+  const pace = level.course ? 0.68 + bot.skill * 0.28 : 0.8 + bot.skill * 0.2;
   // Fast enough to get there, slow enough to still stop there.
   const braking = body.isGrounded ? 24 : 9;
   const effort = Math.min(pace, aim.mayStop ? Math.sqrt(2 * braking * Math.max(0, away - 0.1)) / RUN_SPEED : 1);
@@ -123,7 +129,7 @@ export function steerBot(situation: Situation): Controls {
     else if (courseTime > bot.dreamsUntil && isObstacleComing(situation, moveX, moveZ)) bot.jumpSeconds = 0.35;
   }
   const isOpeningWings = aim.mayGlide === true && !body.isGrounded && body.velocity.y < 0;
-  return { moveX, moveZ, jump: bot.jumpSeconds > 0 || isOpeningWings, dive: false, shove: canShove(body, courseTime) && (aim.shove ?? isTemptedToShove(bot, body, neighbors)) };
+  return { moveX, moveZ, jump: bot.jumpSeconds > 0 || isOpeningWings, dive: aim.dive === true, shove: canShove(body, courseTime) && (aim.shove ?? isTemptedToShove(bot, body, neighbors)) };
 }
 
 /** Whether somebody stands right in front of her arms. */

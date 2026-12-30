@@ -1,11 +1,12 @@
-import type * as THREE from 'three';
-import { ROLLERS_LEVEL, ROLLER_COUNT, ROLLER_RADIUS, ROLLER_WIDTH, countRollers } from '../../shared/levels/rollers.ts';
+import * as THREE from 'three';
+import { ROLLERS_LEVEL, ROLLER_COUNT, ROLLER_RADIUS, ROLLER_WIDTH, TURNS, TURN_WARNING, countRollers, getRollerX, getSurfaceSpeed, isRollerUsed } from '../../shared/levels/rollers.ts';
 import type { Solid } from '../../shared/solid.ts';
 import { PALETTE } from '../palette.ts';
 import { ball, block, createIsland, join, pill, ring, tube } from '../shapes.ts';
 import { MORNING } from '../sky.ts';
 import type { Weather } from '../sky.ts';
 import { ArenaPlace } from './arena.ts';
+import { createGlow, painted } from './place.ts';
 import type { Moment } from './place.ts';
 import { createRoller } from './toys.ts';
 
@@ -18,16 +19,28 @@ const ROLLER_COLORS: readonly (readonly [string, string])[] = [
   ['#ff6b4a', '#ff9077'], ['#2d5bff', '#5d82ff'], ['#ffb81f', '#ffd061'], ['#2fbf8c', '#62d8ae'], ['#8a4fe0', '#a97cf0'], ['#f0559a', '#ff85b8'],
 ];
 
+/** Where the signs with the arrows float, in front of and behind the rollers. */
+const SIGN = { z: 10.5, y: 1.1 };
+const RUNNING = new THREE.Color('#3ecf9b').multiplyScalar(1.3);
+const TURNING = new THREE.Color('#ff5a2e').multiplyScalar(1.9);
+
 export class RollersPlace extends ArenaPlace {
   readonly weather = FORENOON;
+  private readonly signs: THREE.InstancedMesh;
+  private readonly arrows: THREE.InstancedMesh;
   private readonly supports: THREE.Object3D[] = [];
 
   constructor() {
     super(ROLLERS_LEVEL, {
-      seatsAt: 29, islandsAt: 46, height: 2.2, podium: { x: 0, y: 0, z: 46 }, feet: [{ x: -21, y: -15, z: 0 }, { x: 21, y: -15, z: 0 }],
+      seatsAt: 27, islandsAt: 50, height: 2.2, podium: { x: 0, y: 0, z: 46 }, feet: [{ x: -21, y: -15, z: 0 }, { x: 21, y: -15, z: 0 }],
     });
     this.createSolids();
     for (const side of [-1, 1]) this.createSupport(side);
+    this.signs = this.addInstances(join([
+      block(4.6, 3.1, 0.5, 0.24, PALETTE.ink), block(4.9, 0.45, 0.7, 0.18, PALETTE.sun, { at: [0, 1.6, 0] }), ball(0.95, '#ffffff', { at: [-1.5, -1.9, 0], scale: [1.3, 0.7, 1], finish: 'fluff' }), ball(1.1, '#ffffff', { at: [0.9, -1.9, 0], scale: [1.4, 0.7, 1], finish: 'fluff' }),
+    ]), painted, ROLLER_COUNT * 2);
+    const arrow = new THREE.Shape([[0, 1.15], [1.35, 0], [0.55, 0], [0.55, -1.1], [-0.55, -1.1], [-0.55, 0], [-1.35, 0]].map(([x, y]) => new THREE.Vector2(x, y)));
+    this.arrows = this.addInstances(new THREE.ShapeGeometry(arrow), createGlow('#ffffff', 1, { side: THREE.DoubleSide }), ROLLER_COUNT * 2);
     this.createStage(this.podium, { wall: '#7a55dc', rays: '#9676ea', frame: PALETTE.sun });
     this.createSurroundings();
   }
@@ -61,5 +74,27 @@ export class RollersPlace extends ArenaPlace {
     super.update(moment);
     const reach = (countRollers(moment.state.groupSize) * ROLLER_WIDTH) / 2 + 0.15;
     this.supports.forEach((support, index) => support.position.set(index ? reach : -reach, 0, 0));
+    this.updateSigns(moment);
+  }
+
+  /** Every arrow shows where its roller carries the pilots, and blinks before it turns around. */
+  private updateSigns({ courseTime, state, time }: Moment): void {
+    const matrix = new THREE.Matrix4();
+    const rotation = new THREE.Quaternion();
+    for (let index = 0; index < ROLLER_COUNT * 2; index++) {
+      const [roller, side] = [index >> 1, index % 2 ? 1 : -1];
+      const isUsed = isRollerUsed(roller, state.groupSize);
+      const scale = new THREE.Vector3().setScalar(isUsed ? 1 : 0);
+      const [x, y, z] = [getRollerX(roller), SIGN.y + Math.sin(time * 1.3 + index) * 0.12, side * SIGN.z];
+      const isTurning = TURNS[roller]!.some((at) => courseTime > at - TURN_WARNING && courseTime < at + 0.4);
+      // Seen from the middle, whatever comes closer points down.
+      const isComing = Math.sign(getSurfaceSpeed(roller, Math.max(0.1, courseTime))) !== side;
+      this.signs.setMatrixAt(index, matrix.compose(new THREE.Vector3(x, y, z), rotation.identity(), scale));
+      const blink = isTurning ? 0.8 + 0.35 * Math.sin(time * 22) : 1;
+      rotation.setFromEuler(new THREE.Euler(0, 0, isComing ? Math.PI : 0));
+      this.arrows.setMatrixAt(index, matrix.compose(new THREE.Vector3(x, y - 0.05, z - side * 0.3), rotation, scale.multiplyScalar(blink)));
+      this.arrows.setColorAt(index, isTurning ? TURNING : RUNNING);
+    }
+    this.signs.instanceMatrix.needsUpdate = this.arrows.instanceMatrix.needsUpdate = this.arrows.instanceColor!.needsUpdate = true;
   }
 }

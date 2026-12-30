@@ -21,7 +21,8 @@ export interface Round {
   state: LevelState;
   courseTime: number;
   now: number;
-  quota: number;
+  /** So many get further in any case. */
+  reserve: number;
   /** Everybody, also those who only watch. */
   pilots: readonly Pilot[];
   /** Everybody who started into this round. */

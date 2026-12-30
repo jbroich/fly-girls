@@ -17,12 +17,12 @@ for (const crowd of [2, 5, 12, 60]) {
     stage.send(stage.addPerson('Mia', true), { type: 'start' });
     stage.wait(TIMES.countdownSeconds + 1);
     for (let second = 0; second < MORNING_LEVEL.seconds && stage.room.getPhase() !== 'results'; second++) stage.wait(1);
-    const { phase, pilots, quota } = stage.room.createView();
+    const { phase, pilots, reserve } = stage.room.createView();
     assert.equal(phase, 'results');
     const bots = pilots.filter((pilot) => pilot.isBot);
     assert.equal(bots.length, crowd - 1);
     const arrived = bots.filter((pilot) => pilot.finishedAfter !== null);
-    assert.ok(arrived.length >= Math.min(bots.length, quota), `${arrived.length} of ${bots.length} arrived`);
+    assert.ok(arrived.length >= Math.min(bots.length, reserve), `${arrived.length} of ${bots.length} arrived`);
     assert.ok(arrived.every((pilot) => pilot.finishedAfter! > 40));
     assert.deepEqual(new Set(arrived.map((pilot) => pilot.rank)).size, arrived.length, 'everybody who arrives has her own place');
   });
@@ -86,7 +86,9 @@ test('jumping to the finish does not count, walking there does', () => {
   assert.ok(getMia().finishedAfter! > 35);
   assert.equal(getMia().rank, 1);
   stage.room.disconnectPilot(jonas);
-  stage.wait(26);
+  stage.wait(10);
+  assert.equal(stage.room.getPhase(), 'running', 'the others have until the end of the time');
+  stage.wait(MORNING_LEVEL.seconds);
   assert.equal(stage.room.getPhase(), 'results');
   const jonasView = stage.room.createView().pilots.find((pilot) => pilot.id === jonas)!;
   assert.equal(getMia().points, 1, 'one point for everybody she has left behind');
@@ -115,22 +117,23 @@ test('whoever has arrived does not move anymore, but sees how the others get alo
   assert.ok(motions.every((moved) => moved.length === 5 && moved.every(([id]) => id !== mia)));
 });
 
-test('once only bots are missing, nobody waits for long', () => {
+test('once most have arrived and only bots are missing, nobody waits for long', () => {
   const stage = createStage({ plan: 'morning', crowd: 12 }, { seed: 5 });
   const mia = stage.addPerson('Mia', true);
   stage.send(mia, { type: 'start' });
   let distance = 0;
-  let arrivedAt = 0;
+  let mostArrivedAt = 0;
   for (let step = 0; step < 4000 && stage.room.getPhase() !== 'results'; step++) {
     stage.wait(0.05);
     if (stage.room.getPhase() !== 'running') continue;
-    // She takes her time, until half of all places are gone.
     distance = Math.min(FINISH_DISTANCE + 2, distance + 0.16);
     stage.send(mia, { type: 'motion', motion: at(0, getCourseHeight(distance), -distance) });
-    if (arrivedAt === 0 && distance > FINISH_DISTANCE + 1) arrivedAt = stage.room.getCourseTime();
+    const arrived = stage.room.createView().pilots.filter((pilot) => pilot.finishedAfter !== null);
+    if (mostArrivedAt === 0 && arrived.length >= 12 * 0.6 && arrived.some((pilot) => pilot.id === mia)) mostArrivedAt = stage.room.getCourseTime();
   }
   assert.equal(stage.room.getPhase(), 'results');
-  assert.ok(arrivedAt === 0 || stage.room.getCourseTime() - arrivedAt < 21);
+  assert.ok(mostArrivedAt > 0, 'most of them arrive');
+  assert.ok(stage.room.getCourseTime() - mostArrivedAt < 11);
 });
 
 test('whoever comes during a flight day watches until the next one', () => {

@@ -158,6 +158,14 @@ interface GullPlace {
 
 /** Looks that are never merged into the standing parts, because every piece moves or has its own picture. */
 const SINGLE_LOOKS: readonly SolidLook[] = ['belt', 'barrier', 'spring'];
+/** How many gulls sit on a raft, and how large they are. */
+export interface Stand {
+  rows: number;
+  seats: number;
+  size: number;
+}
+const SMALL_STAND: Stand = { rows: 2, seats: 6, size: 1 };
+
 /** Moving things that a place draws itself, all of a kind together or in a way of its own. */
 const OWN_LOOKS: readonly SolidLook[] = ['raft', 'tile', 'crate', 'disc', 'stamp', 'wall'];
 
@@ -277,19 +285,19 @@ export abstract class Place {
   }
 
   /** Seagulls with flying caps on little rafts. They cheer in time with the music. `turn` leads from the seats to the course. */
-  protected createAudience(rafts: readonly Raft[]): void {
+  protected createAudience(rafts: readonly Raft[], { rows, seats, size }: Stand = SMALL_STAND): void {
     const random = createSequence(23);
     const benches: THREE.BufferGeometry[] = [];
     for (const raft of rafts) {
       const [away, along] = [new THREE.Vector2(-Math.cos(raft.turn), Math.sin(raft.turn)), new THREE.Vector2(Math.sin(raft.turn), Math.cos(raft.turn))];
-      for (const row of [0, 1]) {
-        const [x, y, z] = [raft.x + away.x * (row * 1.6 - 1), raft.y + row * 1.1, raft.z + away.y * (row * 1.6 - 1)];
-        benches.push(paint(place(new RoundedBoxGeometry(1.7, 0.5, 8, 3, 0.2), { at: [x, y - 0.25, z], turn: [0, raft.turn, 0] }), row ? PALETTE.sun : PALETTE.coral));
-        for (let seat = 0; seat < 6; seat++) {
-          const place = (seat - 2.5) * 1.28 + (random() - 0.5) * 0.4;
+      for (let row = 0; row < rows; row++) {
+        const [x, y, z] = [raft.x + away.x * (row * 1.6 * size - 1), raft.y + row * 1.1 * size, raft.z + away.y * (row * 1.6 * size - 1)];
+        benches.push(paint(place(new RoundedBoxGeometry(1.7 * size, 0.5 * size, (seats * 1.28 + 0.4) * size, 3, 0.2), { at: [x, y - 0.25 * size, z], turn: [0, raft.turn, 0] }), [PALETTE.coral, PALETTE.sun, PALETTE.mint][row % 3]!));
+        for (let seat = 0; seat < seats; seat++) {
+          const place = ((seat - (seats - 1) / 2) * 1.28 + (random() - 0.5) * 0.4) * size;
           this.gullPlaces.push({
             x: x + along.x * place + away.x * (random() - 0.5) * 0.4, y, z: z + along.y * place + away.y * (random() - 0.5) * 0.4,
-            turn: raft.turn - Math.PI / 2 + (random() - 0.5) * 0.7, size: 0.85 + random() * 0.4, phase: Math.floor(random() * 2),
+            turn: raft.turn - Math.PI / 2 + (random() - 0.5) * 0.7, size: (0.85 + random() * 0.4) * size, phase: Math.floor(random() * 2),
           });
         }
       }
@@ -309,7 +317,7 @@ export abstract class Place {
       const hop = Math.abs(Math.sin((beat + gull.phase * 0.5) * Math.PI)) * excitement;
       rotation.setFromAxisAngle(up, gull.turn + Math.sin(beat * Math.PI * 0.5 + index) * 0.25 * excitement);
       const stretch = 0.9 + hop * 0.22;
-      matrix.compose(new THREE.Vector3(gull.x, gull.y + hop * 0.55, gull.z), rotation, new THREE.Vector3(gull.size / Math.sqrt(stretch), gull.size * stretch, gull.size / Math.sqrt(stretch)));
+      matrix.compose(new THREE.Vector3(gull.x, gull.y + hop * 0.55 * gull.size, gull.z), rotation, new THREE.Vector3(gull.size / Math.sqrt(stretch), gull.size * stretch, gull.size / Math.sqrt(stretch)));
       this.gulls!.setMatrixAt(index, matrix);
     });
     this.gulls.instanceMatrix.needsUpdate = true;

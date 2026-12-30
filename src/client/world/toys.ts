@@ -176,3 +176,63 @@ export function createTower(radius: number, halfHeight: number): THREE.BufferGeo
     dome(radius * 0.92, Math.PI / 2, PALETTE.coral, { at: [0, halfHeight, 0] }, 28), ball(0.3, PALETTE.sun, { at: [0, halfHeight + radius * 0.95, 0] }),
   ]);
 }
+
+/** An inflated pilot as tall as a house, with one arm up. She looks to -z like the real ones and stands on y = 0. */
+export function createGiantPilot(jacket: string, scarf: string, hair: string): THREE.BufferGeometry {
+  const skin = '#ffd9b8';
+  return join([
+    ...[-1, 1].flatMap((side) => [ball(1.25, '#5a3f37', { at: [side * 1.15, 0.8, -0.35], scale: [1, 0.85, 1.45] }), tube(0.95, 1.05, 1.5, jacket, { at: [side * 1.05, 2, 0] })]),
+    ball(2.5, jacket, { at: [0, 4.2, 0], scale: [1, 1.12, 0.9] }, 28), ring(1.65, 0.42, scarf, { at: [0, 6.35, 0], turn: [Math.PI / 2, 0, 0] }),
+    ring(2.42, 0.2, PALETTE.wood, { at: [0, 3.3, 0], turn: [Math.PI / 2, 0, 0], scale: [1, 0.92, 1] }), ball(0.42, PALETTE.sun, { at: [0, 3.3, -2.3], scale: [1.2, 1, 0.5] }),
+    pill(0.72, 2.6, jacket, { at: [2.9, 6.1, 0], turn: [0, 0, -0.75] }), ball(0.85, PALETTE.cream, { at: [4.2, 7.6, 0] }),
+    pill(0.72, 2.2, jacket, { at: [-2.7, 3.9, 0], turn: [0, 0, -0.55] }), ball(0.85, PALETTE.cream, { at: [-3.55, 2.5, 0] }),
+    ball(2.6, skin, { at: [0, 9, 0], scale: [1, 0.94, 0.95] }, 30), dome(2.78, 1.72, PALETTE.wood, { at: [0, 9.1, 0.1], turn: [0.55, 0, 0] }, 30),
+    ...[-1, 1].flatMap((side) => [
+      ball(0.3, PALETTE.ink, { at: [side * 0.85, 8.9, -2.3], scale: [0.8, 1.35, 0.5] }), ball(0.42, '#ff9d8a', { at: [side * 1.5, 8.2, -2], scale: [1.1, 0.7, 0.4] }),
+      ring(0.82, 0.24, PALETTE.ink, { at: [side * 0.95, 10.65, -2.05], turn: [-0.45, 0, 0] }), ball(0.8, '#9fe4f2', { at: [side * 0.95, 10.65, -1.98], scale: [1, 1, 0.35], turn: [-0.45, 0, 0], finish: 'glass' }),
+      ball(0.85, hair, { at: [side * 2.35, 7.7, 0.5] }), ball(0.62, hair, { at: [side * 2.6, 6.6, 0.45] }),
+    ]),
+    ring(0.6, 0.11, '#a9483b', { at: [0, 8.15, -2.42], turn: [0.15, 0, Math.PI] }, Math.PI),
+    ...[-1, 1].map((side) => pill(0.4, 1.9, scarf, { at: [side * 0.7 + 0.6, 5.6, 2.3], turn: [0.9, 0, side * 0.35], scale: [1, 1, 0.4] })),
+  ]);
+}
+
+/** Flies to -z like the planes. */
+export function createAirship(): THREE.BufferGeometry {
+  const slices = 14;
+  return join([
+    ...Array.from({ length: slices }, (_, slice) => paint(place(new THREE.SphereGeometry(4, 5, 22, (slice / slices) * Math.PI * 2, (Math.PI * 2) / slices + 0.01), { turn: [Math.PI / 2, 0, 0], scale: [1, 1, 2.5] }), slice % 2 ? PALETTE.cream : PALETTE.coral)),
+    ball(0.9, PALETTE.sun, { at: [0, 0, -9.8], scale: [1, 1, 0.7] }),
+    block(1.9, 1.7, 5, 0.6, PALETTE.wood, { at: [0, -4.5, 0] }), ...[-1.5, 0, 1.5].map((z) => ball(0.42, '#9fe4f2', { at: [0, -4.4, z], scale: [2.4, 1, 1], finish: 'glass' })),
+    ...[0, 1, 2, 3].map((fin) => block(0.3, 3.4, 3.2, 0.14, fin % 2 ? PALETTE.sun : PALETTE.cobalt, { at: [Math.sin((fin * Math.PI) / 2) * 3.3, Math.cos((fin * Math.PI) / 2) * 3.3, 7.6], turn: [0, 0, (-fin * Math.PI) / 2] })),
+  ]);
+}
+
+/** A piston of the big engine. Its top is where pilots stand. */
+export function createPiston(radius: number, halfHeight: number): THREE.BufferGeometry {
+  const top = halfHeight;
+  return join([
+    tube(radius, radius, 0.42, PALETTE.cream, { at: [0, top - 0.21, 0] }, 34), tube(radius * 0.72, radius * 0.72, 0.02, PALETTE.coral, { at: [0, top + 0.005, 0] }, 30),
+    tube(radius * 0.42, radius * 0.42, 0.03, PALETTE.cream, { at: [0, top + 0.01, 0] }, 26), tube(radius * 0.9, radius * 0.9, halfHeight * 2 - 0.4, PALETTE.steel, { at: [0, -0.2, 0] }, 30),
+    ...[0.55, 0.95, 1.35].map((down) => ring(radius * 0.92, 0.075, PALETTE.ink, { at: [0, top - down, 0], turn: [Math.PI / 2, 0, 0] })),
+  ]);
+}
+
+/** An engine on the wing of a plane that points upwards. The propeller turns above it. */
+export function createEngine(color: string): THREE.BufferGeometry {
+  return join([
+    tube(2.3, 2.6, 4.2, color, { at: [0, -2.4, 0] }, 28), dome(2.6, Math.PI / 2, color, { at: [0, -4.4, 0], turn: [Math.PI, 0, 0], scale: [1, 1.9, 1] }),
+    ring(2.15, 0.36, PALETTE.cream, { at: [0, -0.3, 0], turn: [Math.PI / 2, 0, 0] }), tube(1.8, 1.8, 0.1, PALETTE.ink, { at: [0, -0.4, 0] }, 26),
+    ...Array.from({ length: 7 }, (_, part) => pill(0.24, 1, PALETTE.steel, { at: [Math.cos((part / 7) * Math.PI * 2) * 1.2, -0.2, Math.sin((part / 7) * Math.PI * 2) * 1.2], turn: [Math.PI / 2, 0, -(part / 7) * Math.PI * 2 + Math.PI / 2] })),
+  ]);
+}
+
+export function createLyingPropeller(halfLength: number): THREE.BufferGeometry {
+  return join([
+    dome(0.8, Math.PI / 2, PALETTE.sun, { scale: [1, 1.7, 1] }),
+    ...[0, 1, 2].flatMap((blade) => {
+      const angle = (blade / 3) * Math.PI * 2;
+      return [0.32, 0.68].map((share, part) => block(halfLength * 0.4, 0.16, 0.95 - part * 0.2, 0.07, part ? PALETTE.coral : PALETTE.cream, { at: [Math.cos(angle) * halfLength * (share + 0.05), 0.35, -Math.sin(angle) * halfLength * (share + 0.05)], turn: [0.25, angle, 0] }));
+    }),
+  ]);
+}

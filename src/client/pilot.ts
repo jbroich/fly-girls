@@ -7,6 +7,7 @@ import { PALETTE, SCARVES } from './palette.ts';
 /* How a little pilot moves: running, dancing, tumbling, and a scarf in the wind. Her parts are in figure.ts. */
 
 const HIP_HEIGHT = 0.36;
+const ARROW_SIZE = 0.44;
 const SCARF_POINTS = 7;
 const SCARF_LENGTH = 0.13;
 
@@ -71,7 +72,7 @@ function createArrow(): THREE.Sprite {
   context.strokeStyle = context.fillStyle = PALETTE.sun;
   context.stroke();
   context.fill();
-  const arrow = createSign(canvas, 0.4);
+  const arrow = createSign(canvas, ARROW_SIZE);
   // Also seen through others who stand in front of her
   arrow.material.depthTest = false;
   return arrow;
@@ -115,6 +116,9 @@ export class PilotFigure {
   private readonly scarfPoints: THREE.Vector3[] = [];
   private label: THREE.Sprite | null = null;
   private arrow: THREE.Sprite | null = null;
+  /** How far her arms are until the next shove, 1 when they are ready. */
+  private readiness = 1;
+  private readyAt = -10;
   private stride = 0;
   private wingSpread = 0;
   private squash = 0;
@@ -164,6 +168,16 @@ export class PilotFigure {
       this.scene.add(this.arrow);
     }
     if (this.arrow) this.arrow.visible = isVisible;
+  }
+
+  /** The arrow fades while she cannot shove, and jumps when she can again. */
+  showReadiness(share: number, time: number): void {
+    if (share >= 1 && this.readiness < 1) this.readyAt = time;
+    this.readiness = share;
+    if (!this.arrow) return;
+    this.arrow.material.opacity = share >= 1 ? 1 : 0.3;
+    const size = share >= 1 ? 1 + 0.6 * Math.exp(-(time - this.readyAt) * 6) : 0.55 + share * 0.35;
+    this.arrow.scale.set(ARROW_SIZE * 1.22 * size, ARROW_SIZE * size, 1);
   }
 
   setScarfVisible(isVisible: boolean): void {

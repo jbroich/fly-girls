@@ -14,7 +14,10 @@ import type { Moment } from './place.ts';
 const COVER_COLOR = new THREE.Color('#2a5668');
 const WARNING_COLOR = new THREE.Color(2.6, 0.5, 0.25);
 const SIGN_COLORS = SIGNS.map(({ color }) => new THREE.Color(color));
-const CUBE_HEIGHT = 9.5;
+/** High enough that the camera never gets into it. */
+const CUBE_HEIGHT = 15;
+/** The same sign once more on boards behind the front rows, where everybody looks anyway. */
+const BOARD = { away: 24.5, y: 8.6, size: 5 };
 
 export class SignalPlace extends ArenaPlace {
   readonly weather = EVENING;
@@ -28,7 +31,7 @@ export class SignalPlace extends ArenaPlace {
   private readonly darkScreen = createGlow('#17323f', 1);
 
   constructor() {
-    super(SIGNAL_LEVEL, { seatsAt: 21, islandsAt: 36, height: 1.4, podium: { x: 0, y: 0, z: 40 }, feet: [{ x: 0, y: -16, z: 0 }] });
+    super(SIGNAL_LEVEL, { seatsAt: 21, islandsAt: 42, height: 1.4, podium: { x: 0, y: 0, z: 40 }, feet: [{ x: 0, y: -16, z: 0 }] });
     this.tiles = this.addInstances(createShell(SIGNAL_LEVEL.solids[0]!, 4), createLacquer({ roughness: 0.62, clearcoat: 0.55, clearcoatRoughness: 0.35 }), TILE_COUNT);
     this.floats = this.addInstances(join([-1, 0, 1].map((x) => pill(0.24, TILE_SIZE - 0.9, x ? PALETTE.cream : PALETTE.petrol, { at: [x, -0.42, 0], turn: [Math.PI / 2, 0, 0] }))), painted, TILE_COUNT);
     const picture = new THREE.PlaneGeometry(TILE_SIZE * 0.8, TILE_SIZE * 0.8).rotateX(-Math.PI / 2);
@@ -39,6 +42,7 @@ export class SignalPlace extends ArenaPlace {
     });
     this.screenMaterials = SIGNS.map(({ color }, sign) => createGlow('#ffffff', 1.25, { map: createSignPicture(sign, color) }));
     this.createCube();
+    this.createBoards();
     this.addMesh(join([
       createIsland(9, 9, 12, 6, { at: [0, -9.5, 0] }),
       ...[[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]].map(([x, z]) => pill(0.35, 7.5, '#e6d3ae', { at: [x! * 5, -5.6, z! * 5] })),
@@ -65,6 +69,26 @@ export class SignalPlace extends ArenaPlace {
       this.cube.add(screen);
     }
     this.group.add(this.cube);
+  }
+
+  private createBoards(): void {
+    const { away, y, size } = BOARD;
+    const parts: THREE.BufferGeometry[] = [];
+    // None in front of the podium
+    for (let side = 1; side < 4; side++) {
+      const angle = (side * Math.PI) / 2;
+      const [x, z] = [Math.sin(angle), Math.cos(angle)];
+      parts.push(
+        block(size + 0.9, size + 0.9, 0.7, 0.3, PALETTE.petrol, { at: [x * away, y, z * away], turn: [0, angle, 0] }), block(size + 1.5, 0.5, 1, 0.2, PALETTE.sun, { at: [x * away, y + size / 2 + 0.6, z * away], turn: [0, angle, 0] }),
+        ...[-1.6, 1.6].map((place) => pill(0.28, 9, PALETTE.steel, { at: [x * (away + 0.4) + z * place, y - 7, z * (away + 0.4) - x * place] })),
+      );
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(size, size), this.darkScreen);
+      screen.position.set(x * (away - 0.4), y, z * (away - 0.4));
+      screen.rotation.y = angle + Math.PI;
+      this.screens.push(screen);
+      this.group.add(screen);
+    }
+    this.addMesh(join(parts));
   }
 
   override update(moment: Moment): void {

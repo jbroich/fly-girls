@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createBody } from '../src/shared/body.ts';
+import { createBot } from '../src/shared/bot.ts';
+import { createMotion, moveFlock } from '../src/shared/flock.ts';
+import type { Level } from '../src/shared/level.ts';
+import { LEVELS } from '../src/shared/levels/index.ts';
+import { createRandom } from './support.ts';
+
+const TICK_SECONDS = 0.05;
+/** Slower than this, a pilot looks as if she was waiting for something. */
+const STANDING_SPEED = 0.6;
+
+interface Play {
+  /** Share of those who have not fallen. */
+  survived: number;
+  /** When they fell, in seconds. */
+  falls: number[];
+  /** Share of the time in which a bot on the field did not move. */
+  standing: number;
+}
+
+function letBotsPlay(level: Level, groupSize: number, seed: number): Play {
+  const random = createRandom(seed);
+  const state = level.createState(seed * 31, groupSize);
+  const birds = Array.from({ length: groupSize }, (_, place) => {
+    const body = createBody(level, state, place);
+    return { id: place + 1, place, brain: createBot(random), body, motion: createMotion(body) };
+  });
+  const falls: number[] = [];
+  let [standing, all] = [0, 0];
+  for (let time = 0; time < level.seconds;) {
+    const flying = birds.filter(({ body }) => !body.isOut);
+    if (flying.length === 0) break;
+    const before = flying.map(({ body }) => ({ body, ...body.position }));
+    time = moveFlock({ level, state, birds: flying, from: time, to: time + TICK_SECONDS + 1e-4, onEvents: (_, body, at) => body.events.includes('out') && falls.push(at) });
+    if (time < 2) continue;
+    for (const { body, x, z } of before) {
+      all++;
+      if (Math.hypot(body.position.x - x, body.position.z - z) < STANDING_SPEED * TICK_SECONDS) standing++;
+    }
+  }
+  return { survived: 1 - falls.length / groupSize, falls, standing: standing / all };
+}
+
+for (const level of [LEVELS.rotor, LEVELS.rollers, LEVELS.signal, LEVELS.luggage]) {
+  test(`${level.id}: bots keep moving, some fall early and late, and some are still up at the end`, () => {
+    const plays = [1, 2, 3].map((seed) => letBotsPlay(level, 40, seed));
+    const survived = plays.reduce((sum, play) => sum + play.survived, 0) / plays.length;
+    assert.ok(survived > 0.12 && survived < 0.75, `${Math.round(survived * 100)} % survive`);
+    for (const { falls, standing } of plays) {
+      assert.ok(standing < 0.3, `${Math.round(standing * 100)} % of the time somebody stands still`);
+      assert.ok(falls.some((at) => at < level.seconds * 0.45), 'nobody falls early');
+      assert.ok(falls.some((at) => at > level.seconds * 0.6), 'nobody falls late');
+    }
+  });
+}
+
+test('storm: the final takes a while, and bots do not wait for the lightning', () => {
+  const plays = [1, 2, 3].map((seed) => letBotsPlay(LEVELS.storm, 14, seed));
+  for (const { falls, standing } of plays) {
+    assert.ok(standing < 0.3);
+    assert.ok(falls.at(-2)! > 24, `over after ${falls.at(-2)} seconds`);
+  }
+});

@@ -1,6 +1,7 @@
 import type { Level, LevelState } from '../shared/level.ts';
 import { STAMPS, getStampHeight } from '../shared/levels/morning.ts';
-import { DROP_WARNING, RING_RADII, getOuterRing, getRingAge } from '../shared/levels/rotor.ts';
+import { ROLLER_COUNT, TURNS, TURN_WARNING, isRollerUsed } from '../shared/levels/rollers.ts';
+import { DROP_WARNING, REVERSALS, REVERSAL_WARNING, RING_RADII, getCurrentSalvo, getOuterRing, getRingAge } from '../shared/levels/rotor.ts';
 import { CALLS } from '../shared/levels/signal.ts';
 import { MATS, WARNING_SECONDS, getStrikes } from '../shared/levels/storm.ts';
 import { clamp } from '../shared/math.ts';
@@ -31,13 +32,25 @@ export function playPlace({ level, state, from, to, focus, sound, shakeBy }: Ear
       sound.play('stamp');
       return shakeBy(clamp(0.32 - nearest * 0.018, 0.05, 0.3));
     }
-    case 'rotor':
+    case 'rotor': {
+      if (REVERSALS.some((at) => isNow(at - REVERSAL_WARNING))) sound.play('warn');
+      const flame = getCurrentSalvo(from, state)[0];
+      if (flame && isNow(flame.at)) {
+        sound.play('backfire');
+        shakeBy(0.16);
+      }
       for (let ring = 1; ring <= getOuterRing(state.groupSize) && ring < RING_RADII.length; ring++) {
         const dropsAt = to - getRingAge(ring, to, state);
         if (isNow(dropsAt - DROP_WARNING)) sound.play('warn');
         if (!isNow(dropsAt)) continue;
         sound.play('drop');
         shakeBy(0.3);
+      }
+      return;
+    }
+    case 'rollers':
+      for (let roller = 0; roller < ROLLER_COUNT; roller++) {
+        if (isRollerUsed(roller, state.groupSize) && TURNS[roller]!.some((at) => isNow(at - TURN_WARNING))) sound.play('switch');
       }
       return;
     case 'signal':

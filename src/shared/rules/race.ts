@@ -2,16 +2,15 @@ import { hasReached } from '../body.ts';
 import type { Course } from '../level.ts';
 import type { Pilot, Round } from './round.ts';
 
-/** What remains for the others once half of all places are taken. */
-export const LAST_CALL_SECONDS = 25;
-/** So long people who have arrived watch when only bots are still on their way. */
-const BOTS_ONLY_SECONDS = 20;
-/** Enough to see who took the last place. */
-const PLACES_GONE_SECONDS = 2;
+/** If so many have arrived and only bots are missing, nobody has to watch until the clock runs out. */
+const ENOUGH_ARRIVED = 0.6;
+const BOTS_ONLY_SECONDS = 10;
+/** Enough to see who arrived last. */
+const LAST_MOMENT_SECONDS = 2;
 
-/** Checkpoints one after the other, then the finish. The round is over when all places are taken. */
+/** Checkpoints one after the other, then the finish. Whoever has not arrived when the clock runs out has to leave. */
 export function judgeRace(round: Round, course: Course): void {
-  const { flying, quota } = round;
+  const { flying } = round;
   let arrived = flying.filter(({ view }) => view.finishedAfter !== null).length;
   const before = arrived;
   for (const pilot of flying) {
@@ -22,11 +21,9 @@ export function judgeRace(round: Round, course: Course): void {
   }
   if (arrived === before) return;
   const missing = flying.filter(({ view }) => view.finishedAfter === null);
-  if (arrived >= quota || missing.length === 0) round.endWithin(PLACES_GONE_SECONDS);
-  else if (arrived >= quota / 2) {
-    const isOnlyBots = missing.every(({ view }) => view.isBot || !view.isOnline) && flying.some(({ view }) => !view.isBot);
-    round.endWithin(isOnlyBots ? BOTS_ONLY_SECONDS : LAST_CALL_SECONDS);
-  }
+  const isOnlyBots = missing.every(({ view }) => view.isBot || !view.isOnline) && flying.some(({ view }) => !view.isBot);
+  if (missing.length === 0) round.endWithin(LAST_MOMENT_SECONDS);
+  else if (isOnlyBots && arrived >= flying.length * ENOUGH_ARRIVED) round.endWithin(BOTS_ONLY_SECONDS);
 }
 
 /** Notes the next checkpoint. Returns whether she has crossed the finish line. */

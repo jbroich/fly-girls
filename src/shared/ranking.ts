@@ -3,18 +3,21 @@ import type { PilotView } from './protocol.ts';
 
 /* Who is ahead and who gets further. Used by the room and by the display. */
 
-/** Which part of the pilots gets further after each round of a flight day. */
-const PASSING_SHARES = [0.6, 0.6, 0.55];
-/** A race on its own is over once so many have arrived. */
-const RACE_SHARE = 0.6;
+/** This part gets further in any case, even if a round goes badly for almost everybody. */
+const RESERVE_SHARE = 0.25;
 
-/** How many get further. In the last round there is only one winner, unless it is a race. */
-export function getQuota(level: Level, round: number, rounds: number, groupSize: number): number {
-  const isLast = round >= rounds - 1;
-  if (isLast && !level.course) return 1;
-  const share = isLast ? RACE_SHARE : (PASSING_SHARES[round] ?? RACE_SHARE);
+/** How many of the best get further although they have not made it. In the last game there is one winner. */
+export function getReserve(level: Level, isLastRound: boolean, groupSize: number): number {
+  if (level.isLastOneWinning || isLastRound) return 1;
   // A flight day must not be over before the last round.
-  return Math.min(groupSize, Math.max(2, Math.ceil(groupSize * share)));
+  return Math.min(groupSize, Math.max(2, Math.ceil(groupSize * RESERVE_SHARE)));
+}
+
+/** Who gets further: whoever has arrived in time, or has not fallen until the end. */
+export function hasMadeIt(level: Level, { finishedAfter, outAfter, rank }: PilotView, reserve: number): boolean {
+  if (rank > 0 && rank <= reserve) return true;
+  if (level.isLastOneWinning) return false;
+  return level.course ? finishedAfter !== null : outAfter === null;
 }
 
 export interface Standing {

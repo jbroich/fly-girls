@@ -4,7 +4,7 @@ import { MAX_PILOTS } from '../src/shared/protocol.ts';
 import { TIMES } from '../src/shared/room.ts';
 import { createStage } from './support.ts';
 
-test('a hundred start, after every round a part has to leave, and one wins the flight day', () => {
+test('a hundred start, whoever does not make it has to leave, and one wins the flight day without anybody pressing a button', () => {
   const stage = createStage({ plan: 'day', crowd: MAX_PILOTS }, { seed: 3 });
   const mia = stage.addPerson('Mia', true);
   stage.send(mia, { type: 'start' });
@@ -21,16 +21,21 @@ test('a hundred start, after every round a part has to leave, and one wins the f
     assert.equal(view.phase, 'results');
     assert.equal(view.isDayOver, round === 3);
     assert.equal(view.nextAt === null, round === 3);
-    for (const { id, isIn, rank } of view.pilots) {
+    for (const { id, isIn, rank, finishedAfter, outAfter, place } of view.pilots) {
+      const hasMadeIt = view.level === 'morning' ? finishedAfter !== null : outAfter === null;
+      if (place < view.groupSize && round < 3) assert.equal(isIn, hasMadeIt || rank <= view.reserve);
       if (isIn) continue;
       // Nobody gets back in, and her place stays.
       assert.equal(outBefore.get(id) ?? rank, rank);
-      assert.ok(rank > view.quota);
+      assert.ok(rank > view.reserve);
       outBefore.set(id, rank);
     }
     if (round < 3) stage.wait(TIMES.breakSeconds);
   }
-  assert.deepEqual(sizes, [100, 60, 36, 20]);
+  assert.equal(sizes[0], 100);
+  // Every round costs a good part of them, but the final still has a crowd.
+  for (const [round, size] of sizes.slice(1).entries()) assert.ok(size < sizes[round]! * 0.92 && size >= sizes[round]! * 0.25, sizes.join());
+  assert.ok(sizes[3]! >= 4, sizes.join());
 
   const { pilots } = stage.room.createView();
   const champions = pilots.filter((pilot) => pilot.isChampion);

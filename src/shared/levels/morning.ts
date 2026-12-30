@@ -88,10 +88,10 @@ function getSpawn(checkpointIndex: number, place: number): Vec3 {
 }
 
 /**
- * The course gets wilder: within two minutes, obstacles become half as fast again.
+ * The course gets wilder: shortly before the time is up, obstacles become half as fast again.
  * This is the time they have experienced, so that they speed up without ever jumping.
  */
-const WILD_AFTER = 120;
+const WILD_AFTER = 80;
 const WILD_EXTRA = 0.5;
 export function getObstacleTime(courseTime: number): number {
   const ramp = clamp(courseTime, 0, WILD_AFTER);
@@ -642,12 +642,14 @@ export const MORNING_LEVEL: Level = {
   name: 'Morgenflug',
   task: 'Lauf ins Ziel, bevor alle Plätze weg sind',
   hint: '',
-  seconds: 180,
+  seconds: 90,
+  isLastOneWinning: false,
   fallHeight: -11,
   checkpoints: CHECKPOINTS,
   slide: 0,
   course: MORNING_COURSE,
   viewReach: 0,
+  viewPitch: 0.33,
   touchables,
   solids,
   createState,

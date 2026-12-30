@@ -54,7 +54,7 @@ async function play(link: string): Promise<void> {
     } else if (message.type === 'change' && room) {
       const next = applyChange(room, message.change);
       if (next.phase === 'countdown' && (room.phase !== 'countdown' || room.startsAt !== next.startsAt)) prepareRound(next);
-      if (next.phase !== room.phase && pilotId === Math.min(...next.pilots.filter((pilot) => !pilot.isBot).map((pilot) => pilot.id))) console.log(next.phase, next.level, `${next.groupSize} fly, ${next.quota} get further`);
+      if (next.phase !== room.phase && pilotId === Math.min(...next.pilots.filter((pilot) => !pilot.isBot).map((pilot) => pilot.id))) console.log(next.phase, next.level, `${next.groupSize} fly, ${next.reserve} get further in any case`);
       room = next;
       if (room.phase === 'closed') socket.close();
       const own = room.pilots.find((pilot) => pilot.id === pilotId);

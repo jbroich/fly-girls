@@ -6,9 +6,14 @@ import type { Level } from '../src/shared/level.ts';
 import { LEVELS, planFlightDay } from '../src/shared/levels/index.ts';
 import { COLUMN_COUNT, getPiece } from '../src/shared/levels/luggage.ts';
 import { FINISH_START } from '../src/shared/levels/morning.ts';
-import { RING_RADII, getOuterRing, getRingAge, getSafeRadius } from '../src/shared/levels/rotor.ts';
+import { ROLLER_COUNT, TURNS, getSurfaceSpeed } from '../src/shared/levels/rollers.ts';
+import {
+  PISTON_COUNT, RING_RADII, getLowAngle, getLowSpeed, getOuterRing, getPistonAngle, getPistonHeight, getRingAge, getSafeRadius, getSalvos,
+} from '../src/shared/levels/rotor.ts';
+import type { Flame } from '../src/shared/levels/rotor.ts';
 import { CALLS, TILE_COUNT, areSignsVisible, getCall, getField, getTilePlace, isTileUsed } from '../src/shared/levels/signal.ts';
-import { getQuota } from '../src/shared/ranking.ts';
+import type { PilotView } from '../src/shared/protocol.ts';
+import { getReserve, hasMadeIt } from '../src/shared/ranking.ts';
 
 const IDLE = { moveX: 0, moveZ: 0, jump: false, dive: false, shove: false };
 const GROUP_SIZES = [1, 2, 3, 8, 9, 16, 17, 20, 36, 37, 60, 100];
@@ -51,15 +56,19 @@ test('nobody can just stand still until the end', () => {
 });
 
 test('the rings of the airscrew drop one after the other from the outside', () => {
-  const state = LEVELS.rotor.createState(1, 60);
-  let last = RING_RADII[getOuterRing(60)]!;
-  for (let time = 0; time < LEVELS.rotor.seconds; time += 0.5) {
-    const radius = getSafeRadius(time, state);
-    assert.ok(radius <= last);
-    last = radius;
+  for (const groupSize of [4, 60]) {
+    const state = LEVELS.rotor.createState(1, groupSize);
+    let last = getOuterRing(groupSize);
+    let drops = 0;
+    for (let time = 0; time < LEVELS.rotor.seconds; time += 0.5) {
+      const ring = RING_RADII.indexOf(getSafeRadius(time, state));
+      assert.ok(ring === last || ring === last - 1);
+      if (ring !== last) drops++;
+      last = ring;
+    }
+    assert.equal(drops, 2);
+    assert.ok(getRingAge(0, LEVELS.rotor.seconds, state) < 0, 'the middle always stays');
   }
-  assert.equal(last, RING_RADII[0], 'the middle always stays');
-  assert.ok(getRingAge(0, LEVELS.rotor.seconds, state) < 0);
 });
 
 test('for every call there is a tile with the right sign, within reach of everybody', () => {
@@ -114,16 +123,65 @@ test('a flight day starts with the race and ends on the raft, and in between the
   assert.ok(new Set(plans.map((plan) => plan.join())).size > 1);
 });
 
-test('after every round a part has to leave, and only one wins', () => {
-  const plan = planFlightDay(() => 0);
-  let remaining = 100;
-  const sizes = plan.map((id, round) => (remaining = getQuota(LEVELS[id], round, plan.length, remaining)));
-  assert.deepEqual(sizes, [60, 36, 20, 1]);
-  for (const groupSize of [2, 3, 5]) {
+test('whoever is there in time or still up at the end gets further, everybody else is out', () => {
+  const fly = (change: Partial<PilotView>): PilotView => ({ finishedAfter: null, outAfter: null, rank: 50, ...change }) as PilotView;
+  const reserve = getReserve(LEVELS.morning, false, 100);
+  assert.equal(hasMadeIt(LEVELS.morning, fly({ finishedAfter: 80 }), reserve), true, 'arrived late, but in time');
+  assert.equal(hasMadeIt(LEVELS.morning, fly({}), reserve), false, 'still on the way');
+  for (const level of arenas.filter((arena) => !arena.isLastOneWinning)) {
+    assert.equal(hasMadeIt(level, fly({}), reserve), true, `${level.id}: still up`);
+    assert.equal(hasMadeIt(level, fly({ outAfter: 50 }), reserve), false, `${level.id}: fallen`);
+  }
+  assert.equal(hasMadeIt(LEVELS.storm, fly({ rank: 2 }), getReserve(LEVELS.storm, true, 20)), false);
+  assert.equal(hasMadeIt(LEVELS.storm, fly({ rank: 1 }), getReserve(LEVELS.storm, true, 20)), true);
+});
+
+test('even if a round goes badly for everybody, enough are left for the final', () => {
+  for (const groupSize of [2, 3, 5, 12, 60, 100]) {
     let left = groupSize;
-    plan.slice(0, -1).forEach((id, round) => {
-      left = getQuota(LEVELS[id], round, plan.length, left);
-      assert.ok(left >= 2, `${groupSize} pilots, round ${round}: nobody would be left for the final`);
-    });
+    for (const id of planFlightDay(() => 0).slice(0, -1)) {
+      left = getReserve(LEVELS[id], false, left);
+      assert.ok(left >= 2, `${groupSize} pilots, ${id}`);
+    }
+  }
+});
+
+test('the lower blade turns around now and then, without a jump', () => {
+  const directions = new Set<number>();
+  for (let time = 0; time < LEVELS.rotor.seconds; time += 0.05) {
+    const speed = (getLowAngle(time + 0.05) - getLowAngle(time)) / 0.05;
+    assert.ok(Math.abs(speed - getLowSpeed(time + 0.025)) < 0.05, `at ${time}`);
+    if (Math.abs(speed) > 0.3) directions.add(Math.sign(speed));
+  }
+  assert.equal(directions.size, 2);
+});
+
+test('a piston is flat whenever a blade passes over it', () => {
+  for (let time = 5; time < LEVELS.rotor.seconds; time += 0.02) {
+    for (let piston = 0; piston < PISTON_COUNT; piston++) {
+      if (Math.abs(Math.sin(getPistonAngle(piston) - getLowAngle(time))) < 0.05) assert.ok(getPistonHeight(piston, time) < 0.06);
+    }
+  }
+});
+
+test('backfires come through the floor that is still there, and throw pilots up', () => {
+  for (const groupSize of [4, 60]) {
+    const state = LEVELS.rotor.createState(8, groupSize);
+    for (const [{ x, z, at }] of getSalvos(state) as [Flame][]) {
+      assert.ok(hasFloor(LEVELS.rotor, { x, y: 0, z }, at, state), `at ${at}`);
+      const body = createBody(LEVELS.rotor, state, 0);
+      body.position = { x: x + 0.3, y: 0, z };
+      stepBody(LEVELS.rotor, body, IDLE, at + STEP / 2, state, []);
+      assert.ok(body.velocity.y > 8, `at ${at}`);
+    }
+  }
+});
+
+test('rollers turn around one by one', () => {
+  for (let roller = 0; roller < ROLLER_COUNT; roller++) {
+    for (const at of TURNS[roller]!) {
+      assert.ok(getSurfaceSpeed(roller, at - 1) * getSurfaceSpeed(roller, at + 1) < 0);
+      for (const other of [roller - 1, roller + 1]) for (const otherAt of TURNS[other] ?? []) assert.ok(Math.abs(otherAt - at) > 1.5, `${roller} and ${other}`);
+    }
   }
 });

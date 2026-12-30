@@ -11,7 +11,7 @@ import { LEVELS, planFlightDay } from './levels/index.ts';
 import { BOT_NAMES } from './names.ts';
 import { COLOR_COUNT, HAIR_COUNT, MAX_PILOTS, SKIN_COUNT, cleanName } from './protocol.ts';
 import type { ClientMessage, Motion, Phase, PilotLook, RoomView, ServerMessage, Settings } from './protocol.ts';
-import { getQuota, rankPilots } from './ranking.ts';
+import { getReserve, hasMadeIt, rankPilots } from './ranking.ts';
 import { judgeRace } from './rules/race.ts';
 import type { Pilot, Round } from './rules/round.ts';
 import { blowPuff, moveRaft } from './rules/storm.ts';
@@ -26,8 +26,8 @@ import { judgeSurvival, takeOut } from './rules/survival.ts';
 
 export const TIMES = {
   countdownSeconds: 7,
-  /** Between two rounds of a flight day, enough to see who gets further. */
-  breakSeconds: 9,
+  /** Between two rounds of a flight day: a moment of joy, then the picture changes. */
+  breakSeconds: 7.5,
 };
 export const DEFAULT_SETTINGS: Settings = { plan: 'day', crowd: MAX_PILOTS };
 
@@ -55,7 +55,7 @@ export class Room {
   private daySize = 0;
   private level: Level = LEVELS.morning;
   private state: LevelState = createLevelState();
-  private quota = 1;
+  private reserve = 1;
   private startsAt = 0;
   private endsAt = 0;
   private nextAt: number | null = null;
@@ -216,10 +216,7 @@ export class Room {
     if (this.phase === 'closed') return;
     // Once only bots are left, nobody has to watch them until the end.
     const isPersonLeft = this.pilots.some(({ bot, view }) => !bot && view.isOnline && view.isIn && view.outAfter === null);
-    if (!this.isDayOver && isPersonLeft) {
-      if (this.phase === 'results') this.startNextRound();
-      return;
-    }
+    if (!this.isDayOver && isPersonLeft) return;
     if (!this.isDayOver) for (const { view } of this.flying()) this.givePoints(view);
     this.isDayOver = true;
     this.startNextRound();
@@ -269,7 +266,7 @@ export class Room {
       state: this.state,
       courseTime: this.getCourseTime(),
       now: this.options.now(),
-      quota: this.quota,
+      reserve: this.reserve,
       pilots: this.pilots,
       flying: this.flying(),
       random: this.options.random,
@@ -292,7 +289,7 @@ export class Room {
     this.level = LEVELS[this.levels[this.roundIndex]!];
     const flying = shuffle(this.flying(), this.options.random);
     this.state = this.level.createState(1 + Math.floor(this.options.random() * 1e6), Math.max(1, flying.length));
-    this.quota = getQuota(this.level, this.roundIndex, this.levels.length, flying.length);
+    this.reserve = getReserve(this.level, this.roundIndex >= this.levels.length - 1, flying.length);
     this.startsAt = this.options.now() + TIMES.countdownSeconds * 1000;
     this.endsAt = this.startsAt + this.level.seconds * 1000;
     this.simulatedUntil = -TIMES.countdownSeconds;
@@ -359,7 +356,7 @@ export class Room {
     this.nextAt = this.isDayOver ? null : this.options.now() + TIMES.breakSeconds * 1000;
     for (const { view } of flying) {
       view.rank = ranks.get(view.id)!;
-      view.isIn = view.rank <= this.quota;
+      view.isIn = hasMadeIt(this.level, view, this.reserve);
       if (!view.isIn || this.isDayOver) this.givePoints(view);
     }
     if (!this.isDayOver) return;
@@ -397,7 +394,7 @@ export class Room {
       isDayOver: this.isDayOver,
       seed: this.state.seed,
       groupSize: this.state.groupSize,
-      quota: this.quota,
+      reserve: this.reserve,
       pilots: this.pilots.map((pilot) => ({ ...pilot.view, isHost: pilot === actingHost })),
       startsAt: this.startsAt,
       endsAt: this.endsAt,

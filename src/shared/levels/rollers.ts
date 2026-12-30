@@ -1,22 +1,27 @@
 import type { Vec3 } from '../math.ts';
-import { combineRotations, createVector, hashNumber, rotateAroundX, rotateAroundZ, wrap } from '../math.ts';
+import { combineRotations, createVector, hashNumber, rotateAroundX, rotateAroundZ, smoothStep, sumUp, wrap } from '../math.ts';
 import { ONLY_START, createLevelState } from '../level.ts';
 import type { Level, LevelState } from '../level.ts';
 import { SolidList } from '../solid.ts';
 
 /*
  * "Rollfeld": an airfield that takes its name at its word. Huge rollers lie side by side, neighbors turn
- * against each other and all of them get faster. Whoever does not keep running goes over the edge.
+ * against each other and all of them get faster. Now and then one of them changes its direction. Whoever
+ * does not keep running goes over the edge.
  */
 
 export const ROLLER_COUNT = 6;
 export const ROLLER_RADIUS = 6.5;
 export const ROLLER_WIDTH = 6;
 const BUMPERS_PER_ROLLER = 3;
+const ROUND_SECONDS = 55;
 const BUMPER_LIFT = 0.3;
-const ACCELERATION = 0.036;
+const ACCELERATION = 0.042;
 /** The rollers need a moment to get going. */
 const START_SECONDS = 2.5;
+const TURN_SECONDS = 1.5;
+/** The lamps at the edge of a roller blink so long before it turns the other way. */
+export const TURN_WARNING = 1.8;
 
 export function getRollerX(roller: number): number {
   return (roller - (ROLLER_COUNT - 1) / 2) * ROLLER_WIDTH;
@@ -31,18 +36,21 @@ export function isRollerUsed(roller: number, groupSize: number): boolean {
   return Math.abs(roller - (ROLLER_COUNT - 1) / 2) < countRollers(groupSize) / 2;
 }
 
-const getDirection = (roller: number): number => (roller % 2 === 0 ? 1 : -1);
+const getFirstDirection = (roller: number): number => (roller % 2 === 0 ? 1 : -1);
+/** When each roller changes its direction, never two neighbors at the same time. */
+export const TURNS: readonly (readonly number[])[] = Array.from({ length: ROLLER_COUNT }, (_, roller) => [12 + ((roller * 5) % 7) * 1.7, 32 + ((roller * 3) % 7) * 1.9]);
 const getFirstSpeed = (roller: number): number => 1.4 + (roller % 3) * 0.25;
 
 /** How fast the surface runs at the top, in meters per second. Positive means towards positive z. */
 export function getSurfaceSpeed(roller: number, courseTime: number): number {
-  return courseTime < 0 ? 0 : getDirection(roller) * (getFirstSpeed(roller) * (1 - Math.exp(-courseTime / START_SECONDS)) + ACCELERATION * courseTime);
+  if (courseTime < 0) return 0;
+  const direction = TURNS[roller]!.reduce((sign, at) => sign * (1 - 2 * smoothStep(at - TURN_SECONDS / 2, at + TURN_SECONDS / 2, courseTime)), getFirstDirection(roller));
+  return direction * (getFirstSpeed(roller) * (1 - Math.exp(-courseTime / START_SECONDS)) + ACCELERATION * courseTime);
 }
+const sums = Array.from({ length: ROLLER_COUNT }, (_, roller) => sumUp((seconds) => getSurfaceSpeed(roller, seconds), ROUND_SECONDS + 10));
 
 export function getRollerAngle(roller: number, courseTime: number): number {
-  const seconds = Math.max(0, courseTime);
-  const startWay = getFirstSpeed(roller) * (seconds - START_SECONDS * (1 - Math.exp(-seconds / START_SECONDS)));
-  return (getDirection(roller) * (startWay + (ACCELERATION * seconds ** 2) / 2)) / ROLLER_RADIUS;
+  return sums[roller]!(courseTime) / ROLLER_RADIUS;
 }
 
 /** Height of the surface so far beside the top. */
@@ -116,20 +124,22 @@ function getSpawn(_: number, place: number, state: LevelState) {
 export const ROLLERS_LEVEL: Level = {
   id: 'rollers',
   name: 'Rollfeld',
-  task: 'Lauf gegen die Walzen an',
-  hint: 'Die Walzen drehen immer schneller',
-  seconds: 120,
+  task: 'Lauf gegen die Walzen an, bis die Zeit um ist',
+  hint: 'Blinkt eine Walze, dreht sie gleich andersrum',
+  seconds: ROUND_SECONDS,
+  isLastOneWinning: false,
   fallHeight: -13,
   checkpoints: ONLY_START,
   slide: 4.5,
   course: null,
   viewReach: 36,
+  viewPitch: 0.5,
   touchables: [],
   solids: list.solids,
   createState: (seed, groupSize) => createLevelState(seed, groupSize),
   getSpawn,
   // Everybody looks against the way her roller turns.
-  getFacing: (place, state) => (getDirection(findRoller(getSpawn(0, place, state).x)) > 0 ? 0 : Math.PI),
+  getFacing: (place, state) => (getFirstDirection(findRoller(getSpawn(0, place, state).x)) > 0 ? 0 : Math.PI),
   findSolidsNear: (point) => solidsOfRoller[findRoller(point.x)]!,
   getWind: () => ({ x: 0, z: 0 }),
 };
