@@ -1,21 +1,22 @@
-import { PartyTune, STEP_SECONDS } from './party.ts';
-import type { Scene } from './party.ts';
+import type { Cue } from './conductor.ts';
+import { MusicPlayer } from './music.ts';
 
-/* All sounds and the music are made here, there are no recordings. */
+/* All effects are made here, only the music is recorded. */
 
 type Effect = 'jump' | 'land' | 'hit' | 'glide' | 'dive' | 'fall' | 'bounce' | 'bump' | 'spring' | 'shove' | 'shoved' | 'respawn' | 'checkpoint' | 'finish' | 'tick' | 'go' | 'click' | 'win' | 'lose' | 'out' | 'puff' | 'warn' | 'thunder' | 'door' | 'stamp' | 'signal' | 'drop' | 'ready' | 'switch';
 
-const PLAN_AHEAD_SECONDS = 0.22;
+const EFFECT_VOLUME = 0.8;
+const MUSIC_VOLUME = 0.5;
 
 export class Sound {
   isMuted = false;
   private context: AudioContext | null = null;
+  /** Everything, for muting. */
+  private master!: GainNode;
   private output!: GainNode;
   private musicOutput!: GainNode;
   private noise!: AudioBuffer;
-  private tune: PartyTune | null = null;
-  private lastStep = -Infinity;
-  private scene: Scene = 'lounge';
+  private readonly music = new MusicPlayer();
 
   /** Browsers only allow sound after a click or key. */
   unlock(): void {
@@ -29,23 +30,28 @@ export class Sound {
       return;
     }
     const { context } = this;
+    this.master = context.createGain();
+    this.master.connect(context.destination);
+    // Only for the effects: the music is already mixed and would get quieter with every shove.
     const limiter = context.createDynamicsCompressor();
-    limiter.connect(context.destination);
+    limiter.connect(this.master);
     this.output = context.createGain();
+    this.output.gain.value = EFFECT_VOLUME;
     this.output.connect(limiter);
     this.musicOutput = context.createGain();
-    this.musicOutput.gain.value = 0.5;
-    this.musicOutput.connect(this.output);
+    this.musicOutput.gain.value = MUSIC_VOLUME;
+    this.musicOutput.connect(this.master);
+    // In a hidden tab, nothing calls for the next piece.
+    document.addEventListener('visibilitychange', () => void (document.hidden ? context.suspend() : context.resume()));
     this.setMuted(this.isMuted);
     this.noise = context.createBuffer(1, context.sampleRate, context.sampleRate);
     const samples = this.noise.getChannelData(0);
     for (let index = 0; index < samples.length; index++) samples[index] = Math.random() * 2 - 1;
-    this.tune = new PartyTune(context, this.musicOutput, this.noise);
   }
 
   setMuted(isMuted: boolean): void {
     this.isMuted = isMuted;
-    if (this.context) this.output.gain.setTargetAtTime(isMuted ? 0 : 0.8, this.context.currentTime, 0.02);
+    if (this.context) this.master.gain.setTargetAtTime(isMuted ? 0 : 1, this.context.currentTime, 0.02);
   }
 
   private playTone(type: OscillatorType, from: number, to: number, seconds: number, volume: number, delay = 0, output = this.output): void {
@@ -143,22 +149,11 @@ export class Sound {
     }
   }
 
-  /**
-   * Plans the music a moment ahead, has to be called every frame.
-   * `songSeconds` is the position in the tune, for a run the course time.
-   */
-  updateMusic(scene: Scene, songSeconds: number): void {
-    const { context, tune } = this;
-    if (!context || !tune || context.state !== 'running') return;
-    const isNewSong = (scene === 'lounge') !== (this.scene === 'lounge');
-    this.scene = scene;
-    const lastDue = Math.floor((songSeconds + PLAN_AHEAD_SECONDS) / STEP_SECONDS);
-    // Another song, a new run or a tab that was asleep: continue from here instead of catching up.
-    if (isNewSong || this.lastStep > lastDue + 2 || this.lastStep < lastDue - 8) this.lastStep = Math.ceil(songSeconds / STEP_SECONDS) - 1;
-    while (this.lastStep < lastDue) {
-      this.lastStep++;
-      const at = context.currentTime + this.lastStep * STEP_SECONDS - songSeconds;
-      if (!this.isMuted) tune.playStep(this.lastStep, Math.max(at, context.currentTime), scene);
-    }
+  /** Has to be called every frame. */
+  updateMusic(cue: Cue): void {
+    // Whoever plays without sound does not have to load the music.
+    if (this.isMuted) return;
+    this.music.load(cue.name);
+    if (this.context?.state === 'running') this.music.follow(cue, this.context, this.musicOutput);
   }
 }

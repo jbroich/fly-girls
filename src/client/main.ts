@@ -15,13 +15,13 @@ import type { ClientMessage, PilotLook, PilotView, RoomView, ServerMessage } fro
 import { rankPilots } from '../shared/ranking.ts';
 import { isRider } from '../shared/rules/storm.ts';
 import { Director, TITLE_ENDS } from './camera.ts';
+import { Conductor, getBeat } from './conductor.ts';
 import { Crew, isStillFlying } from './crew.ts';
 import { Effects } from './effects.ts';
 import { Input } from './input.ts';
 import { openPractice, openServer } from './link.ts';
 import type { Link } from './link.ts';
 import { playPlace } from './noises.ts';
-import { STEP_SECONDS } from './party.ts';
 import { Picture } from './picture.ts';
 import { isAnybodyPlaying, isFlightDay } from './results.ts';
 import { Sound } from './sound.ts';
@@ -80,6 +80,7 @@ async function start(): Promise<void> {
   const effects = new Effects(world.scene);
   const crew = new Crew(world.scene, effects);
   const sound = new Sound();
+  const conductor = new Conductor();
   sound.isMuted = profile.isMuted;
 
   let link: Link | null = null;
@@ -433,13 +434,12 @@ async function start(): Promise<void> {
     }
     if (!room) return;
 
-    // The music of a round follows the start signal, so everybody hears and sees the same beat.
     const isFlying = isInRound();
-    const songSeconds = isFlying ? courseTime : time;
-    const beat = songSeconds / (STEP_SECONDS * 4) + 1000;
     const secondsLeft = (room.endsAt - Math.max(getServerNow(), room.startsAt)) / 1000;
     const isLastGame = isFlightDay(room) && room.round === room.levels.length - 1;
     const isFinale = room.phase === 'running' && (isLastGame || (level.course !== null && secondsLeft < 26));
+    const cue = conductor.findCue({ isFlying, round: room.round, isStorm: level.id === 'storm', isHurried: isFinale, courseTime, time });
+    const beat = getBeat(cue);
 
     let focus: Vec3;
     if (isFlying) {
@@ -472,7 +472,7 @@ async function start(): Promise<void> {
     };
     world.update(moment);
     effects.update(seconds);
-    sound.updateMusic(!isFlying ? 'lounge' : isFinale ? 'finale' : 'run', songSeconds);
+    sound.updateMusic(cue);
     picture.render(world.scene, director.camera, seconds);
   }
 

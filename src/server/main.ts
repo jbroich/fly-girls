@@ -78,7 +78,7 @@ async function endSession(): Promise<void> {
 
 const CONTENT_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.mp3': 'audio/mpeg',
 };
 
 function readBody(request: IncomingMessage): Promise<string> {
@@ -125,11 +125,23 @@ async function joinWithTicket(request: IncomingMessage, response: ServerResponse
   answer(response, 204, undefined, { 'Set-Cookie': `${COOKIE_NAME}=${sessionKey}; Path=/; Secure; HttpOnly; SameSite=Lax` });
 }
 
+/** What has been read stays in memory once, or a hundred pilots loading the music together would need it a hundred times. */
+const pages = new Map<string, Promise<Buffer>>();
+function readPage(file: string): Promise<Buffer> {
+  const known = pages.get(file);
+  if (known) return known;
+  const content = readFile(file);
+  pages.set(file, content);
+  // Only files that exist, so that nobody can fill the memory with other addresses.
+  content.catch(() => pages.delete(file));
+  return content;
+}
+
 async function sendPage(path: string, response: ServerResponse): Promise<void> {
   const file = normalize(join(pagesFolder, path === '/' ? 'index.html' : path));
   if (!file.startsWith(normalize(pagesFolder) + sep)) return answer(response, 404);
   try {
-    const content = await readFile(file);
+    const content = await readPage(file);
     response.writeHead(200, {
       'Content-Type': CONTENT_TYPES[extname(file)] ?? 'application/octet-stream',
       'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',

@@ -1,6 +1,6 @@
 # Fly Girls
 
-A party game for up to 100 pilots in the browser, everybody against everybody. Little pilots with goggles, scarves and folding canvas wings spend a day above the clouds. The world, characters, levels, sounds and music are original and made from code. The only picture is an atlas of eight clouds, which a tool in this repository grows and lights.
+A party game for up to 100 pilots in the browser, everybody against everybody. Little pilots with goggles, scarves and folding canvas wings spend a day above the clouds. The world, characters, levels and sounds are original and made from code. The only picture is an atlas of eight clouds, which a tool in this repository grows and lights. The three pieces of music are recordings that follow the rounds: bass and drums come in with the start signal.
 
 ## A flight day
 
@@ -86,7 +86,7 @@ The package has to be public, because the hub pulls images without credentials.
 | Types and tests | `npm test` |
 | Look at any place of a level | `npx vite`, open `/tools/preview.html`, call `view({ level: 'rotor', eye: [0, 17, 27], target: [0, 0, 0], grid: 60 })` in the console |
 | Bake the clouds again | `python3 tools/bake-clouds.py`, needs numpy and Pillow, takes about 40 seconds |
-| Render the music to samples | `npx vite`, open `/tools/listen.html`, call `await render('run', -7, 31)` |
+| Cut a piece of music to a loop | `python3 tools/cut-music.py`, needs numpy and ffmpeg, the bars of the current pieces are in the file |
 | Let bots play without a browser | `node tools/probe.ts day 100`, also shows how much CPU the room needs |
 | Play through a running server | `node tools/autopilot.ts http://localhost:8081/play/1 http://localhost:8081/play/2` |
 | Join a running server without a hub 50 times | `HOSTS=1 COPIES=50 node tools/autopilot.ts http://localhost:8080` |
