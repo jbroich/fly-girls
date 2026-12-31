@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { removeGrain } from './materials.ts';
 
 const COARSEST = 0.8;
 /** Beyond this, more pixels cost much and nobody sees them. */
@@ -47,10 +48,12 @@ export class Picture {
     this.composer?.setSize(width, height);
   }
 
-  /** A slow device gets a simpler picture instead of a stuttering one: first fewer pixels, then no glow. */
+  /** A slow device gets a simpler picture instead of a stuttering one: first fewer pixels, then neither glow nor grain. */
   simplify(): void {
-    if (this.pixelRatio <= 1.3 && this.glow.enabled) this.glow.enabled = false;
-    else if (this.pixelRatio > COARSEST) {
+    if (this.pixelRatio <= 1.3 && this.glow.enabled) {
+      this.glow.enabled = false;
+      removeGrain();
+    } else if (this.pixelRatio > COARSEST) {
       this.pixelRatio = Math.max(COARSEST, this.pixelRatio * 0.8);
       this.resize(this.size.width, this.size.height);
     }

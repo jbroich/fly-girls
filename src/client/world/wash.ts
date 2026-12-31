@@ -7,7 +7,7 @@ import { hashNumber } from '../../shared/math.ts';
 import type { Solid } from '../../shared/solid.ts';
 import { createGlow, createLacquer, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, block, buildSimple, join, pill, ring, tube } from '../shapes.ts';
+import { ball, block, buildOnce, buildSimple, join, pill, ring, tube } from '../shapes.ts';
 import { NOON } from '../sky.ts';
 import type { CloudPlan, Raft, Weather } from '../sky.ts';
 import { createChecks } from '../textures.ts';
@@ -155,7 +155,7 @@ export class WashPlace extends Place {
     const bottles = ([[-17, 25, 15], [19, 47, 17], [-20, 63, 19], [21, 88, 15], [-19, 106, 17], [19, 126, 15]] as const).map(([x, distance, height], index) => createBottle(height, BOTTLE_COLORS[index % BOTTLE_COLORS.length]!).rotateY(x > 0 ? -0.9 : 0.9).translate(x, getWashHeight(distance) - 9, -distance));
     this.addMesh(join(bottles)).castShadow = false;
     for (const [index, [x, y, z, size]] of ([[-26, 13, -14, 1], [28, 9, -48, 1.2], [-30, 14, -92, 1.3], [0, 17, -(COURSE_END + 14), 1.7]] as const).entries()) {
-      const balloon = this.addMesh(createBalloon(index));
+      const balloon = this.addMesh(buildOnce(`balloon ${index % 4}`, () => createBalloon(index)));
       balloon.position.set(x, y, z);
       balloon.scale.setScalar(size);
       this.balloons.push({ object: balloon, height: y });

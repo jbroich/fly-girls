@@ -15,7 +15,14 @@ const ambience = {
   lightFromAbove: { value: new THREE.Color() },
   lightFromAround: { value: new THREE.Color() },
   lightFromBelow: { value: new THREE.Color() },
+  /** 1, or 0 on devices that need all their time for more important things. */
+  grainStrength: { value: 1 },
 };
+
+/** From now on, no surface has a grain. Without a new shader, so nothing stutters. */
+export function removeGrain(): void {
+  ambience.grainStrength.value = 0;
+}
 
 /** `flash` from 0 to 1 is lightning that brightens everything. */
 export function setAmbience(weather: Weather, flash = 0): void {
@@ -49,6 +56,7 @@ const EVEN_LIGHT_FUNCTION = `
  */
 const isFinish = (finish: keyof typeof FINISHES): string => `abs(vFinish.x - ${FINISHES[finish][0].toFixed(3)}) < 0.012`;
 const GRAIN_FUNCTIONS = `
+  uniform float grainStrength;
   varying vec3 vGrainPlace;
   varying vec3 vGrainNormal;
   float hashCell(vec3 cell) {
@@ -98,7 +106,7 @@ export function createLacquer(options: THREE.MeshPhysicalMaterialParameters = {}
     if (isPainted) {
       shader.vertexShader = replace(shader.vertexShader, 'common', '#include <common>\nattribute vec4 finish;\nvarying vec4 vFinish;\nvarying vec3 vGrainPlace;\nvarying vec3 vGrainNormal;');
       shader.vertexShader = replace(shader.vertexShader, 'begin_vertex', '#include <begin_vertex>\nvFinish = finish;\nvGrainPlace = position;\nvGrainNormal = normal;');
-      shader.fragmentShader = replace(shader.fragmentShader, 'color_fragment', '#include <color_fragment>\ndiffuseColor.rgb *= 1.0 + getGrain();');
+      shader.fragmentShader = replace(shader.fragmentShader, 'color_fragment', '#include <color_fragment>\nif (grainStrength > 0.0) diffuseColor.rgb *= 1.0 + getGrain();');
       shader.fragmentShader = replace(shader.fragmentShader, 'roughnessmap_fragment', 'float roughnessFactor = roughness * vFinish.x;');
       shader.fragmentShader = replace(shader.fragmentShader, 'metalnessmap_fragment', 'float metalnessFactor = metalness * vFinish.z;');
       shader.fragmentShader = replace(shader.fragmentShader, 'lights_physical_fragment', '#include <lights_physical_fragment>\nmaterial.clearcoat *= vFinish.y;');

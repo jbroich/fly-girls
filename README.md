@@ -31,50 +31,50 @@ Bots fill the free places, 100 pilots by default. People take the place of bots,
 
 | Section | What happens |
 |---|---|
-| Propellergasse | Rotating propellers, jump over the blades |
-| Hangartore | Three walls full of doors, but only some of them open |
-| Gepäckband | Conveyor belts pull to the side, suitcases push |
-| Wolkenkissen | Every cushion only carries for a moment and comes back later |
-| Stempelwerk | Giant stamps come down on their marks |
+| Propellergasse | Propellers on two floors: jump over the red blades, stay below the blue ones |
+| Hangartore | Three walls full of doors. Two, two and one of them open, the dummies shoot out on a spring and knock over whoever ran into them |
+| Gepäckband | Conveyor belts pull to the side, suitcases push, and tall ones on wheels drive faster than the belt |
+| Wolkenkissen | Every cushion only carries for a moment and comes back later, every other row drifts |
+| Stempelwerk | Giant stamps come down on their marks, and some wander with them |
 | Zugbrücken | Three bridges come out and go back in, with mailbags swinging across |
-| Windgasse | Narrow beams with gusts from the side |
-| Reifenhang | Tyres roll down the slope |
+| Windgasse | Narrow beams with gusts from both sides, never known in advance |
+| Reifenhang | Tyres roll down the slope, and some are too large to jump over |
 | Katapulte | One jump over the last gap |
 
-Springs at the edges are a shortcut. All obstacles speed up. Whoever falls comes back at the last checkpoint with a parachute. The race lasts 79 seconds, or shorter when everybody has arrived. Once most have arrived and only bots are missing, 10 seconds are left.
+Springs at the edges are a shortcut. All obstacles speed up. Whoever falls comes back at the last checkpoint with a parachute. The race lasts 90 seconds, or shorter when everybody has arrived. Once most have arrived and only bots are missing, 10 seconds are left.
 
 ### Wolkenflucht: a race to the top
 
-A thundercloud rises from below and is the clock. Whoever falls comes back at the last checkpoint, but only until the cloud has swallowed it. After 54 seconds it reaches the summit.
+A thundercloud rises from below and is the clock. Whoever falls comes back at the last checkpoint, but only until the cloud has swallowed it. After 60 seconds it reaches the summit.
 
 | Section | What happens |
 |---|---|
-| Werkzeugschrank | Four steps that are too high to jump, but drawers slide out and back in |
-| Plattenteller | Records that turn, each row higher, with arms that sweep across them |
+| Werkzeugschrank | Four steps that are too high to jump, but drawers slide out and back in, and marbles drop from step to step |
+| Plattenteller | Records that turn and sometimes scratch back, each row higher, with double arms that sweep across them |
 | Hebebühnen | Five lifts go up in turns |
-| Gebläse | Fans blow pilots up to the next ledge, and take breaks |
-| Boxtreppe | A boxing glove trembles beside every step, then shoots across |
+| Gebläse | Fans blow pilots up to the next ledge, and take breaks. Those of the second row drive to and fro |
+| Boxtreppe | A boxing glove trembles beside every step, then shoots across, further up from both sides |
 
 ### Waschstraße: a race through a machine that washes planes
 
-Whoever falls comes back at the last checkpoint. The race lasts 51 seconds.
+Whoever falls comes back at the last checkpoint. The race lasts 68 seconds.
 
 | Section | What happens |
 |---|---|
 | Einseifer | A slope full of soap, on which nobody can stop, with sponges that glide from side to side |
 | Bürstenwald | Four rows of brushes that wander while they turn |
-| Walzen | Two brushes across the whole course that come down again and again |
-| Entenbecken | Rubber ducks swim past in three lanes, jump from one to the next |
-| Spülgang | Jets of water sweep everybody off, they drip before they come |
-| Schaumberg | Up a hill of soap while balls of foam roll down |
+| Walzen | Three brushes across the whole course that come down again and again |
+| Entenbecken | Rubber ducks swim past in three lanes, jump from one to the next. They shake before they dive |
+| Spülgang | Jets of water sweep everybody off, they drip before they come, and the wet floor is slippery |
+| Schaumberg | Up a hill of soap while balls of foam roll down, every third one a large one |
 
 ### Games in which a fall is the end
 
-- **Luftschraube:** the nose of a giant plane that stands upright in the air. Jump over the lower blade, stay below the upper one. The pistons of the engine lift pilots up, backfires shoot through the floor and always one of them close to the tower, the lower blade turns around now and then, and the outer rings drop one after the other.
-- **Rollfeld:** six drums turn against each other, faster and faster. Run against them and jump over the bars. An arrow in front of every drum shows its direction and blinks before it changes.
-- **Flipper:** a pinball table that leans towards its open end, more and more. Steel balls roll down between the bumpers, and there are more of them all the time. Run uphill and get out of their way. The flippers throw up whoever has slid too far down. The way of the balls comes from the seed of the round, so it is the same for everybody and nothing about it has to be sent.
-- **Funkzeichen:** the tower calls a sign, and shortly afterwards all other tiles fall. Later, the signs are covered when the call comes.
-- **Sperrgepäck:** the floor is a belt that carries everybody towards the edge, and out of the scanner come walls of luggage that knock pilots over. Find the gap or jump over the flat suitcases. The belt shifts up three times.
+- **Luftschraube:** the nose of a giant plane that stands upright in the air. Jump over the lower blade, stay below the upper one. The pistons of the engine lift pilots up, backfires shoot through the floor and always one of them close to the tower, the lower blade turns around now and then, after 25 seconds a second one comes down across it, and the outer rings drop one after the other.
+- **Rollfeld:** six drums turn against each other, faster and faster. Run against them and jump over the bars. An arrow in front of every drum shows its direction and blinks before it changes. The outer drums glow, shake and break away one pair after the other, until two are left.
+- **Flipper:** a pinball table that leans towards its open end, more and more. Steel balls roll down between the bumpers, and there are more of them all the time. Run uphill and get out of their way. Ejectors light up in the floor beside the bumpers and shoot up a moment later. The flippers throw up whoever has slid too far down. The way of the balls comes from the seed of the round, so it is the same for everybody and nothing about it has to be sent.
+- **Funkzeichen:** the tower calls a sign, and shortly afterwards all other tiles fall. Later, the signs are covered when the call comes, and sometimes the tower corrects itself.
+- **Sperrgepäck:** the floor is a belt that carries everybody towards the edge, and out of the scanner come walls of luggage that knock pilots over. Find the gap or jump over the flat suitcases. Yellow trunks on wheels close one gap and open the next. The belt shifts up three times.
 - **Gewitternacht:** the final on a raft that hangs under an airship in a thunderstorm. It leans to where most pilots stand. Mats light up before lightning strikes them, and then they are gone.
 - **Lampionnacht:** the final on four floors of paper lanterns. A lantern lights up under the first step and burns out a moment later. Whoever falls lands on the next floor, below the last one there is nothing. After a while, lanterns also go out by themselves.
 - **Luftschlange:** the final on a dance floor that paper snakes eat up, one, two or three of them. They are after whoever is close, and the tiles they want next tremble in red. Their heads knock pilots over, their backs throw them up. In the beginning the floor grows back, later it does not, and then it also falls from the outside to the inside.
@@ -150,9 +150,9 @@ The package has to be public, because the hub pulls images without credentials.
   - `crew.ts`: where all pilots are and who is drawn. `pilot.ts` moves the limbs of one, `figure.ts` has the shapes.
   - `crowd.ts`: draws all pilots together, one call per part of the body. The closest ones have all details.
   - `camera.ts`: follows the own pilot or the one she watches.
-  - `world/`: `world.ts` is the scene with light and sky, and brings the next level to the graphics card in small steps before anybody sees it, `place.ts` what all levels have in common, and then one file per level. `toys.ts`, `gadgets.ts` and `novelties.ts` have the shapes of things that move. `arena.ts` surrounds the round ones with stands, garlands and inflated pilots. `islands.ts` builds the islands: humming tops with a lawn, a propeller and a little scene each.
+  - `world/`: `world.ts` is the scene with light and sky, and brings the next level to the graphics card in small steps before anybody sees it, `place.ts` what all levels have in common, and then one file per level. `toys.ts`, `gadgets.ts` and `novelties.ts` have the shapes of things that move. `arena.ts` surrounds the round ones with stands, garlands and inflated pilots. `islands.ts` builds the islands: humming tops with a lawn, a propeller and a little scene each. `props.ts` has the small things that fill a place, `markings.ts` and `floor-details.ts` what is painted on the floors, `race-details.ts` and `morning-details.ts` put both along the races.
   - `sky.ts`: a `Weather` holds the colors of sky, sun, haze and clouds, so every level has its own time of day. Every cloud in the atlas is lit from six sides, and the shader mixes them for any position of the sun.
-  - `materials.ts`: one lacquer for everything. `paint` in `shapes.ts` gives every part its color and its finish, such as metal, leather or cloth.
-  - `picture.ts`: glow and resolution. On a slow device it first draws fewer pixels and then leaves out the glow.
+  - `materials.ts`: one lacquer for everything. `paint` in `shapes.ts` gives every part its color and its finish, such as metal, leather or cloth. From close by, the shader adds what belongs to the finish: threads, grain or blades of grass. `textures.ts` draws the stitched mats and everything else that needs a picture.
+  - `picture.ts`: glow and resolution. On a slow device it first draws fewer pixels and then leaves out the glow and the grain of the surfaces.
 
 Browsers move their own pilot themselves, which makes the controls immediate. The server checks speed, arrival and who has fallen, but it does not recompute every step, so a modified browser could cheat within these limits.

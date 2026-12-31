@@ -7,7 +7,7 @@ import { clamp, hashNumber } from '../../shared/math.ts';
 import type { Solid } from '../../shared/solid.ts';
 import { createGlow, createLacquer, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, block, buildSimple, join, pill, ring, tube } from '../shapes.ts';
+import { ball, block, buildOnce, buildSimple, join, pill, ring, tube } from '../shapes.ts';
 import { MORNING } from '../sky.ts';
 import type { CloudPlan, Raft, Weather } from '../sky.ts';
 import { createChecks } from '../textures.ts';
@@ -153,7 +153,7 @@ export class ClimbPlace extends Place {
     }
     this.addMesh(join(parts)).castShadow = false;
     for (const [index, [x, y, z, size]] of ([[-24, 14, -20, 1], [27, 24, -52, 1.2], [-29, 32, -88, 1.3], [0, SUMMIT + 9, -(COURSE_END + 10), 1.7], [25, 40, -112, 1.1]] as const).entries()) {
-      const balloon = this.addMesh(createBalloon(index));
+      const balloon = this.addMesh(buildOnce(`balloon ${index % 4}`, () => createBalloon(index)));
       balloon.position.set(x, y, z);
       balloon.scale.setScalar(size);
       this.balloons.push({ object: balloon, height: y });

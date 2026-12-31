@@ -8,7 +8,7 @@ import type { Effects } from '../effects.ts';
 import { createGlow, createLacquer, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
 import type { PilotPose } from '../pilot.ts';
-import { ball, buildCoarse, buildSimple, dome, join, paint, pill, place, ring } from '../shapes.ts';
+import { ball, buildCoarse, buildOnce, buildSimple, dome, join, paint, pill, place, ring } from '../shapes.ts';
 import type { CloudPlan, Raft, Weather } from '../sky.ts';
 import { createArrows, createBanner, createMats, createSoapTiles, createStripes, getMatRelief } from '../textures.ts';
 import type { Motif } from '../textures.ts';
@@ -343,10 +343,10 @@ export abstract class Place {
       }
     }
     this.addMesh(join(benches));
-    this.gulls = new THREE.InstancedMesh(buildCoarse(0.8, createGull, false), painted, this.gullPlaces.length);
+    this.gulls = new THREE.InstancedMesh(buildOnce('gull', () => buildCoarse(0.8, createGull, false)), painted, this.gullPlaces.length);
     this.gulls.frustumCulled = false;
     this.group.add(this.gulls);
-    this.cheerFlags = new THREE.InstancedMesh(createCheerFlag(), painted, Math.ceil(this.gullPlaces.length / FLAG_EVERY));
+    this.cheerFlags = new THREE.InstancedMesh(buildOnce('cheer flag', createCheerFlag), painted, Math.ceil(this.gullPlaces.length / FLAG_EVERY));
     this.cheerFlags.frustumCulled = false;
     const tint = new THREE.Color();
     for (let flag = 0; flag < this.cheerFlags.count; flag++) this.cheerFlags.setColorAt(flag, tint.set(CHEER_COLORS[flag % CHEER_COLORS.length]!));

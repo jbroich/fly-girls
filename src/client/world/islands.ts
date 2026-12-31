@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Vec3 } from '../../shared/math.ts';
 import { PALETTE } from '../palette.ts';
 import { createGlow, painted } from '../materials.ts';
-import { ball, block, buildSimple, dome, join, paint, pill, place, ring, tube, wrap } from '../shapes.ts';
+import { ball, block, buildOnce, buildSimple, dome, join, paint, pill, place, ring, tube, wrap } from '../shapes.ts';
 import { createBarrel, createCone, createCrate, createLampPost, createMeadow, createSignpost, createToolbox, createTyreStack, put } from './props.ts';
 import { createBiplane, createGull } from './toys.ts';
 
@@ -326,21 +326,21 @@ export class Islets {
     const indices = islets.map((_, index) => index);
     const still = new THREE.Matrix4();
     for (const [order, name] of SCENE_ORDER.entries()) {
-      this.addPart(() => join([createLawn(SCENE_RADIUS, SCENE_RADIUS), ...SCENES[name].build(), ...buildSimple(() => [...LEFTOVERS[name](), ...createIsletMeadow(order + 1)])]), painted, indices.filter((index) => index % SCENE_ORDER.length === order).map((islet) => ({ islet, getLocal: () => still })));
+      this.addPart(`scene ${name}`, () => join([createLawn(SCENE_RADIUS, SCENE_RADIUS), ...SCENES[name].build(), ...buildSimple(() => [...LEFTOVERS[name](), ...createIsletMeadow(order + 1)])]), painted, indices.filter((index) => index % SCENE_ORDER.length === order).map((islet) => ({ islet, getLocal: () => still })));
     }
     const getSpin = (islet: number) => (time: number): THREE.Matrix4 => new THREE.Matrix4().makeRotationY(time * (islet % 2 ? 0.35 : -0.35) + islet).setPosition(0, -HULL_TOP, 0);
     for (const [order, hull] of HULL_ORDER.entries()) {
-      this.addPart(() => createHull(SCENE_RADIUS, SCENE_RADIUS, HULL_HEIGHT, hull), painted, indices.filter((index) => index % HULL_ORDER.length === order).map((islet) => ({ islet, getLocal: getSpin(islet) })));
+      this.addPart(`hull ${hull}`, () => createHull(SCENE_RADIUS, SCENE_RADIUS, HULL_HEIGHT, hull), painted, indices.filter((index) => index % HULL_ORDER.length === order).map((islet) => ({ islet, getLocal: getSpin(islet) })));
     }
     const { x: reach, y: down } = HULL_PROFILE.getPoint(LAMP_DEPTH);
-    this.lamps.forEach((material, parity) => this.addPart(() => join(Array.from({ length: LAMP_COUNT / 2 }, (_, lamp) => {
+    this.lamps.forEach((material, parity) => this.addPart(`lamps ${parity}`, () => join(Array.from({ length: LAMP_COUNT / 2 }, (_, lamp) => {
       const angle = ((lamp * 2 + parity) / LAMP_COUNT) * Math.PI * 2;
       return ball(0.25, '#ffffff', { at: [Math.cos(angle) * SCENE_RADIUS * reach, -down * HULL_HEIGHT, Math.sin(angle) * SCENE_RADIUS * reach] }, 6);
     })), material, indices.map((islet) => ({ islet, getLocal: getSpin(islet) }))));
-    this.addPart(createRotor, painted, this.islets.map((_, islet) => ({
+    this.addPart('rotor', createRotor, painted, this.islets.map((_, islet) => ({
       islet, getLocal: (time) => new THREE.Matrix4().makeRotationY(time * ROTOR_SPEED + islet).scale(new THREE.Vector3(2.3, 2.3, 2.3)).setPosition(0, islet < islets.length ? -HULL_TOP - HULL_HEIGHT - 0.55 : 0, 0),
     })));
-    this.addPart(createPinwheel, painted, indices.flatMap((islet) => {
+    this.addPart('pinwheel', createPinwheel, painted, indices.flatMap((islet) => {
       const scene: Scene = SCENES[SCENE_ORDER[islet % SCENE_ORDER.length]!];
       return (scene.pinwheels ?? []).map(([x, y, z, radius], wheel) => ({
         islet, getLocal: (time: number) => new THREE.Matrix4().makeRotationZ(-time * (2.4 / radius + 0.4) + wheel).scale(new THREE.Vector3(radius, radius, radius)).setPosition(x, y, z),
@@ -348,9 +348,9 @@ export class Islets {
     }));
   }
 
-  private addPart(build: () => THREE.BufferGeometry, material: THREE.Material, copies: Part['copies']): void {
+  private addPart(name: string, build: () => THREE.BufferGeometry, material: THREE.Material, copies: Part['copies']): void {
     if (copies.length === 0) return;
-    const mesh = new THREE.InstancedMesh(build(), material, copies.length);
+    const mesh = new THREE.InstancedMesh(buildOnce(`islet ${name}`, build), material, copies.length);
     // Spread all around, and too far away for shadows.
     mesh.frustumCulled = false;
     this.group.add(mesh);

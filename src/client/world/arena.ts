@@ -3,7 +3,7 @@ import type { Level } from '../../shared/level.ts';
 import type { Vec3 } from '../../shared/math.ts';
 import { painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, block, buildSimple, join, paint, pill, place, ring } from '../shapes.ts';
+import { ball, block, buildOnce, buildSimple, join, paint, pill, place, ring } from '../shapes.ts';
 import type { CloudPlan, Raft } from '../sky.ts';
 import { getIsletDepth } from './islands.ts';
 import type { Islet } from './islands.ts';
@@ -135,28 +135,28 @@ export abstract class ArenaPlace extends Place {
     this.createAudience(this.rafts, STAND);
     for (const { colors: [jacket, scarf, hair], gap } of GIANTS) {
       const angle = this.getStandAngle(gap + 0.5);
-      const giant = this.addMesh(createGiantPilot(jacket, scarf, hair));
+      const giant = this.addMesh(buildOnce(`giant ${jacket}`, () => createGiantPilot(jacket, scarf, hair)));
       giant.position.set(Math.sin(angle) * (this.plan.seatsAt + 7), this.plan.height - 2.5, Math.cos(angle) * (this.plan.seatsAt + 7));
       giant.rotation.y = angle;
       giant.castShadow = false;
       this.giants.push(giant);
     }
     for (let variant = 0; variant < BUNCH.kinds; variant++) {
-      const bunches = this.addInstances(join(buildSimple(() => createBalloonBunch(variant))), painted, BUNCH.count / BUNCH.kinds);
+      const bunches = this.addInstances(buildOnce(`bunch ${variant}`, () => join(buildSimple(() => createBalloonBunch(variant)))), painted, BUNCH.count / BUNCH.kinds);
       bunches.castShadow = false;
       this.bunches.push(bunches);
     }
-    this.airship = this.addMesh(createAirship());
+    this.airship = this.addMesh(buildOnce('airship', createAirship));
     this.airship.castShadow = false;
     this.airship.scale.setScalar(AIRSHIP.size);
     for (const [index, gap] of BALLOON_GAPS.entries()) {
       const angle = Math.PI + gap * ISLET_GAP;
-      const balloon = this.addMesh(createBalloon(index));
+      const balloon = this.addMesh(buildOnce(`balloon ${index % 4}`, () => createBalloon(index)));
       balloon.position.set(Math.sin(angle) * (this.plan.islandsAt + 4 + index * 4), 10 + ((index * 3) % 5) * 3, Math.cos(angle) * (this.plan.islandsAt + 4 + index * 4));
       this.balloons.push(balloon);
     }
     for (let index = 0; index < 2; index++) {
-      const plane = this.addMesh(createBiplane(index));
+      const plane = this.addMesh(buildOnce(`biplane ${index}`, () => createBiplane(index)));
       const propeller = this.addMesh(pill(0.09, 1.7, PALETTE.wood), undefined, plane);
       propeller.position.set(0, 0, -1.95);
       this.addSpinner(propeller, 'z', 25);

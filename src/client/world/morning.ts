@@ -10,7 +10,7 @@ import type { Vec3 } from '../../shared/math.ts';
 import type { Solid } from '../../shared/solid.ts';
 import { createLacquer } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, block, buildSimple, join, paint, pill, place, ring, tube } from '../shapes.ts';
+import { ball, block, buildOnce, buildSimple, join, paint, pill, place, ring, tube } from '../shapes.ts';
 import { MORNING } from '../sky.ts';
 import type { CloudPlan, Raft } from '../sky.ts';
 import { createChecks, createPrint } from '../textures.ts';
@@ -276,7 +276,7 @@ export class MorningPlace extends Place {
     // Balloons between the islands, one of them waits behind the finish
     const balloonPlaces: [number, number, number, number][] = [[0, FINISH_HEIGHT + 8, -(COURSE_END + 9), 1.7], [-28, 12, -62, 1], [32, 15, -110, 1.1], [-35, 18, -152, 1.3], [27, 10, -50, 0.8], [-24, 24, -232, 1.3]];
     balloonPlaces.forEach(([x, y, z, size], index) => {
-      const balloon = this.addMesh(createBalloon(index));
+      const balloon = this.addMesh(buildOnce(`balloon ${index % 4}`, () => createBalloon(index)));
       balloon.position.set(x, y, z);
       balloon.scale.setScalar(size);
       this.floaters.push({ object: balloon, height: y, phase: index * 1.7, drift: 0 });
@@ -284,7 +284,7 @@ export class MorningPlace extends Place {
 
     // Biplanes that circle over the course
     for (let index = 0; index < 3; index++) {
-      const plane = this.addMesh(createBiplane(index));
+      const plane = this.addMesh(buildOnce(`biplane ${index}`, () => createBiplane(index)));
       const propeller = this.addMesh(pill(0.09, 1.7, PALETTE.wood), undefined, plane);
       propeller.position.set(0, 0, -1.95);
       this.addSpinner(propeller, 'z', 25);
