@@ -19,7 +19,7 @@ export const PINBALL_SECONDS = 55;
 const DEGREE = Math.PI / 180;
 /** From these times on the table leans more. */
 export const TILTS: readonly { at: number; angle: number }[] = [
-  { at: 0, angle: 8 * DEGREE }, { at: 13, angle: 11 * DEGREE }, { at: 27, angle: 14 * DEGREE }, { at: 41, angle: 17 * DEGREE },
+  { at: 0, angle: 8 * DEGREE }, { at: 13, angle: 12 * DEGREE }, { at: 27, angle: 15.5 * DEGREE }, { at: 41, angle: 18.5 * DEGREE },
 ];
 const TILT_SECONDS = 1.2;
 const SLIDE = 14;
@@ -109,15 +109,15 @@ function getFlipperAngle(side: 1 | -1, courseTime: number): number {
 
 /** Radius and the moment at which each of them comes into play. */
 export const BALLS: readonly { radius: number; from: number }[] = [
-  { radius: 0.62, from: 0.8 }, { radius: 0.62, from: 2.2 }, { radius: 0.62, from: 4.5 }, { radius: 0.62, from: 8 }, { radius: 0.8, from: 13 }, { radius: 0.8, from: 17 },
-  { radius: 0.62, from: 22 }, { radius: 1.15, from: 27 }, { radius: 0.8, from: 34 }, { radius: 0.8, from: 38 }, { radius: 1.15, from: 42 },
+  { radius: 0.62, from: 0.8 }, { radius: 0.62, from: 2.2 }, { radius: 0.62, from: 4 }, { radius: 0.62, from: 7 }, { radius: 0.8, from: 11 }, { radius: 0.8, from: 15 },
+  { radius: 0.8, from: 19 }, { radius: 0.62, from: 23 }, { radius: 1.15, from: 27 }, { radius: 0.8, from: 32 }, { radius: 0.8, from: 36 }, { radius: 1.15, from: 40 },
 ];
 const BALL_STEP = 1 / 60;
 const BALL_STEPS = Math.ceil((PINBALL_SECONDS + 3) / BALL_STEP);
-const BALL_FASTEST = 12.5;
+const BALL_FASTEST = 14;
 const BALL_BACK_SECONDS = 1.1;
 /** How fast a ball rolls faster and faster, for every tilt. */
-const BALL_PULL = [5.4, 6.8, 8.2, 9.6];
+const BALL_PULL = [5.8, 7.4, 9, 10.6];
 
 interface Hit {
   bumper: number;

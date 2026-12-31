@@ -58,8 +58,12 @@ export function steerAroundRotor(situation: Situation): Aim {
         const nextAngle = angle + (random() - 0.5) * 1.3;
         // Room for a jump up to the edge, and no pistons once the upper blade is there.
         const most = Math.max(inner + 1, outer - 2.8);
-        const least = courseTime > HIGH_ARRIVES - 2 && bot.skill > 0.5 ? Math.min(PISTON_REACH + PISTON_RADIUS + 0.6, most - 1) : inner;
-        const radius = least + (most - least) * Math.sqrt(random());
+        const outside = PISTON_REACH + PISTON_RADIUS + 0.6;
+        const avoidsPistons = courseTime > HIGH_ARRIVES - 2 && bot.skill > 0.5;
+        // Close to the edge, every blow is the end. The good ones then rather stay between the tower and the pistons.
+        const isTight = avoidsPistons && most < outside + 1.5;
+        const least = avoidsPistons && !isTight ? outside : inner;
+        const radius = isTight ? inner + 1.3 * random() : least + (most - least) * Math.sqrt(random());
         return { x: Math.cos(nextAngle) * radius, z: -Math.sin(nextAngle) * radius };
       },
       isInside: (x, z) => Math.hypot(x, z) < outer && Math.hypot(x, z) > TOWER_RADIUS + 0.8,
@@ -72,7 +76,7 @@ export function steerAroundRotor(situation: Situation): Aim {
   if (!body.isGrounded && Math.hypot(landing.x, landing.z) > outer - 0.6) aim = { x: 0, z: 0, mayStop: false, mayJumpOff: false };
 
   // Everybody misjudges it now and then, more and more with the speed.
-  const error = (1 - bot.skill) * 0.1 * Math.sin(courseTime * 1.7 + bot.laneX * 20) + Math.min(0.06, courseTime * 0.0014) * Math.sin(courseTime * 2.9 + place);
+  const error = (1 - bot.skill) * 0.1 * Math.sin(courseTime * 1.7 + bot.laneX * 20) + Math.min(0.05, courseTime * 0.001) * Math.sin(courseTime * 2.9 + place);
   const isBladeClose = low.seconds < JUMP_AHEAD + error && courseTime > 1.5;
   const wouldHitHead = courseTime > HIGH_ARRIVES - 0.5 && high.seconds > HEAD_IS_HIGH.from && high.seconds < HEAD_IS_HIGH.to;
   // Off the piston before the upper blade comes.

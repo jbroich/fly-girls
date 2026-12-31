@@ -82,9 +82,18 @@ export interface Aim {
   shove?: boolean;
 }
 
-export function createBot(random: () => number): Bot {
+/**
+ * How good even the worst bot is. The bad ones leave first, so rivals get better from round to round, and
+ * in a final only good ones are left.
+ */
+export function getLeastSkill({ goal }: Level, roundIndex: number): number {
+  return goal === 'last' ? 0.72 : Math.min(0.72, 0.42 + roundIndex * 0.12);
+}
+
+/** @param leastSkill how good even the worst one is, from 0 to 1 */
+export function createBot(random: () => number, leastSkill = 0.35): Bot {
   return {
-    skill: 0.35 + random() * 0.65,
+    skill: leastSkill + random() * (1 - leastSkill),
     cheek: random(),
     laneX: (random() - 0.5) * 6.8,
     target: -1,
@@ -122,7 +131,7 @@ export function steerBot(situation: Situation): Controls {
   const awayZ = aim.z - body.position.z;
   const away = Math.hypot(awayX, awayZ);
   // In a race, nobody finds the best way at once.
-  const pace = level.course ? 0.68 + bot.skill * 0.28 : 0.8 + bot.skill * 0.2;
+  const pace = level.course ? 0.72 + bot.skill * 0.26 : 0.8 + bot.skill * 0.2;
   // Fast enough to get there, slow enough to still stop there.
   const braking = body.isGrounded ? 24 : 9;
   const effort = Math.min(pace, aim.mayStop ? Math.sqrt(2 * braking * Math.max(0, away - 0.1)) / RUN_SPEED : 1);

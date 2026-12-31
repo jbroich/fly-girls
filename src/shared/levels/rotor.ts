@@ -14,8 +14,10 @@ import { SolidList } from '../solid.ts';
 /** Edges of the rings from the inside to the outside. */
 export const RING_RADII: readonly number[] = [8.9, 12, 15.2, 18.4];
 const ROUND_SECONDS = 60;
-const FIRST_DROP = 25;
+const FIRST_DROP = 21;
 const DROP_PAUSE = 20;
+/** A small group starts on a smaller nose, so it keeps the outermost ring for longer. */
+const SMALL_GROUP_EXTRA = 8;
 export const DROP_WARNING = 2.6;
 const DISC_HALF_HEIGHT = 0.5;
 export const TOWER_RADIUS = 1.9;
@@ -26,20 +28,21 @@ export const HIGH_BLADE = 1.98;
 /** The lower blade lies in the lane that everybody leaves free, and needs a moment to get going. */
 const START_SECONDS = 2.2;
 /** The upper one hangs high above everybody at first. */
-export const HIGH_ARRIVES = 15;
+export const HIGH_ARRIVES = 12;
 /** The lower blade turns the other way from here on. */
-export const REVERSALS: readonly number[] = [19, 34, 47];
+export const REVERSALS: readonly number[] = [16, 28, 39, 49];
 const REVERSAL_SECONDS = 1.6;
 export const REVERSAL_WARNING = 1.8;
 
 /** Index of the outermost ring for a group of this size. */
 export function getOuterRing(groupSize: number): number {
-  return groupSize > 45 ? 3 : 2;
+  return groupSize > 36 ? 3 : 2;
 }
 
 /** Seconds since a ring has let go, negative before. The innermost one always stays. */
 export function getRingAge(ring: number, courseTime: number, state: LevelState): number {
-  return ring === 0 ? -Infinity : courseTime - (FIRST_DROP + (getOuterRing(state.groupSize) - ring) * DROP_PAUSE);
+  const outer = getOuterRing(state.groupSize);
+  return ring === 0 ? -Infinity : courseTime - (FIRST_DROP + (outer === 2 ? SMALL_GROUP_EXTRA : 0) + (outer - ring) * DROP_PAUSE);
 }
 
 /** Radius that still carries in so many seconds. */
@@ -53,7 +56,7 @@ export function getSafeRadius(courseTime: number, state: LevelState): number {
 /** Radians per second, negative after a reversal. */
 export function getLowSpeed(courseTime: number): number {
   const direction = REVERSALS.reduce((sign, at) => sign * (1 - 2 * smoothStep(at - REVERSAL_SECONDS / 2, at + REVERSAL_SECONDS / 2, courseTime)), 1);
-  return direction * (0.52 + 0.008 * courseTime) * (1 - Math.exp(-courseTime / START_SECONDS));
+  return direction * (0.6 + 0.011 * courseTime) * (1 - Math.exp(-courseTime / START_SECONDS));
 }
 const sumLow = sumUp(getLowSpeed, ROUND_SECONDS + 10);
 
@@ -63,7 +66,7 @@ export function getLowAngle(courseTime: number): number {
 
 export function getHighAngle(courseTime: number): number {
   const seconds = Math.max(0, courseTime);
-  return 1 - 0.4 * seconds - 0.004 * seconds ** 2;
+  return 1 - 0.42 * seconds - 0.0055 * seconds ** 2;
 }
 
 export function getHighHeight(courseTime: number): number {
@@ -98,7 +101,7 @@ export interface Flame {
 export const FLAME_RADIUS = 1.9;
 export const FLAME_WARNING = 1.5;
 const FIRST_SALVO = 7;
-const SALVO_PAUSE = 3.9;
+const SALVO_PAUSE = 3.3;
 const SALVO_COUNT = Math.floor((ROUND_SECONDS - FIRST_SALVO) / SALVO_PAUSE) + 1;
 
 let flamesFor = NaN;
@@ -113,10 +116,11 @@ export function getSalvos(state: LevelState): readonly (readonly Flame[])[] {
   salvos = Array.from({ length: SALVO_COUNT }, (_, salvo) => {
     const at = FIRST_SALVO + salvo * SALVO_PAUSE;
     const reach = getSafeRadius(at, state) - 1.6;
-    return Array.from({ length: outer + Math.floor(salvo / 5) }, (_, flame) => {
+    return Array.from({ length: outer + 1 + Math.floor(salvo / 5) }, (_, flame) => {
       const chance = state.seed * 23 + salvo * 41 + flame * 7;
       const angle = hashNumber(chance) * Math.PI * 2;
-      const away = 3.4 + (reach - 3.4) * Math.sqrt(hashNumber(chance + 3));
+      // One of them always burns close to the tower, where the blades are slow. Nobody can wait there for the end.
+      const away = flame === 0 ? 3.2 + 1.6 * hashNumber(chance + 3) : 3.4 + (reach - 3.4) * Math.sqrt(hashNumber(chance + 3));
       return { x: Math.cos(angle) * away, z: Math.sin(angle) * away, at };
     });
   });
@@ -164,7 +168,7 @@ for (let piston = 0; piston < PISTON_COUNT; piston++) {
 }
 const bladeHalf = createVector(BLADE_HALF_LENGTH, BLADE_HALF.y, BLADE_HALF.z);
 list.add({
-  look: 'rotor', shape: { kind: 'box', half: bladeHalf }, moves: true, knock: 3.5, variant: 0,
+  look: 'rotor', shape: { kind: 'box', half: bladeHalf }, moves: true, knock: 4, variant: 0,
   getPose: (courseTime) => ({ position: createVector(0, LOW_BLADE, 0), rotation: rotateAroundY(getLowAngle(courseTime)) }),
 });
 list.add({

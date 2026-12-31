@@ -18,8 +18,8 @@ const MAT_HALF_HEIGHT = 0.3;
 export const RIDER_RADIUS = 14.5;
 export const RIDER_HEIGHT = 2.6;
 /** The mark on a mat appears so long before the lightning. */
-export const WARNING_SECONDS = 1.6;
-const FIRST_STRIKE = 6;
+export const WARNING_SECONDS = 1.35;
+const FIRST_STRIKE = 4.5;
 const PUFF_SPEED = 13;
 const PUFF_LEAD = 0.35;
 const PUFF_PUSH = 8.5;
@@ -72,7 +72,7 @@ export function getStrikes(state: LevelState): readonly Strike[] {
     .map((mat, index) => ({ mat, index, rank: (Math.hypot(mat.column, mat.row) / findSize(state.groupSize).reach) * 0.62 + hashNumber(state.seed * 13 + index * 7) * 0.7 }))
     .filter(({ mat }) => isMatUsed(mat, state.groupSize))
     .sort((first, second) => second.rank - first.rank);
-  const [firstPause, lastPause] = order.length < 30 ? [3.6, 1.9] : order.length < 40 ? [3, 1.15] : [1.7, 0.75];
+  const [firstPause, lastPause] = order.length < 30 ? [3, 1.5] : order.length < 40 ? [2.5, 0.95] : [1.5, 0.65];
   let at = FIRST_STRIKE;
   plannedStrikes = order.map(({ index }, count) => {
     const strike = { mat: index, at };
@@ -184,7 +184,7 @@ export function getPuffWay(at: number, courseTime: number): number | null {
 
 function getWind(point: Vec3, courseTime: number, state: LevelState): { x: number; z: number } {
   const gust = getStormGust(courseTime, state);
-  const speed = 2 + smoothStep(0, 60, courseTime) * 1.2;
+  const speed = 2.4 + smoothStep(0, 60, courseTime) * 1.8;
   const wind = { x: gust.x * gust.strength * speed, z: gust.z * gust.strength * speed };
   // It sweeps across the mats, so jumping over it helps.
   if (point.y > 1.3) return wind;

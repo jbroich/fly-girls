@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { LEVELS } from '../src/shared/levels/index.ts';
 import type { Motion } from '../src/shared/protocol.ts';
-import { hasMadeIt } from '../src/shared/ranking.ts';
+import { getReserve, hasMadeIt } from '../src/shared/ranking.ts';
 import type { Pilot, Round } from '../src/shared/rules/round.ts';
 import { countScarves, handOutScarves, passScarves } from '../src/shared/rules/scarf.ts';
 import { ACTIONS } from '../src/shared/body.ts';
@@ -20,8 +20,9 @@ function judge(flying: Pilot[], courseTime = 10): number[] {
 }
 
 test('there are fewer scarves than pilots, but more than the reserve', () => {
-  for (const [groupSize, count] of [[2, 1], [3, 2], [10, 6], [60, 34], [100, 56]] as const) {
+  for (const [groupSize, count] of [[2, 1], [3, 2], [10, 5], [14, 7], [60, 28], [100, 46]] as const) {
     assert.equal(countScarves(groupSize), count);
+    if (groupSize > 4) assert.ok(count > getReserve(LEVELS.scarf, false, groupSize), `${groupSize} pilots`);
     const flying = Array.from({ length: groupSize }, (_, id) => createPilot(id, id, 0));
     handOutScarves(flying);
     assert.equal(flying.filter(({ view }) => view.score === 1).length, count);

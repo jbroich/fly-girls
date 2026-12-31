@@ -84,13 +84,13 @@ test('whoever falls comes back at the checkpoint, until the cloud has swallowed 
   });
 });
 
-test('most of a big group get to the top in time, the first ones after a while, and some do not', () => {
+test('about half of a big group get to the top in time, the first ones after a while', () => {
   const stage = createStage({ plan: 'climb', crowd: 60 }, { seed: 4 });
   const mia = stage.addPerson('Mia', true);
   stage.send(mia, { type: 'start' });
   for (let second = 0; second < 100 && stage.room.getPhase() !== 'results'; second++) stage.wait(1);
   const { pilots } = stage.room.createView();
   const arrivals = pilots.flatMap(({ finishedAfter }) => finishedAfter ?? []);
-  assert.ok(arrivals.length > 60 * 0.6 && arrivals.length < 60 * 0.97, `${arrivals.length} of 60`);
+  assert.ok(arrivals.length > 60 * 0.35 && arrivals.length < 60 * 0.75, `${arrivals.length} of 60`);
   assert.ok(Math.min(...arrivals) > 22, `the first after ${Math.min(...arrivals)} seconds`);
 });

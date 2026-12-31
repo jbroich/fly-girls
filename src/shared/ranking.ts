@@ -5,12 +5,15 @@ import type { PilotView } from './protocol.ts';
 
 /** This part gets further in any case, even if a round goes badly for almost everybody. */
 const RESERVE_SHARE = 0.25;
+/** A small group keeps more of its pilots, up to so many, because a final needs rivals. */
+const COMPANY = { count: 6, share: 0.45 };
 
 /** How many of the best get further although they have not made it. In the last game there is one winner. */
 export function getReserve(level: Level, isLastRound: boolean, groupSize: number): number {
   if (level.goal === 'last' || isLastRound) return 1;
   // A flight day must not be over before the last round.
-  return Math.min(groupSize, Math.max(2, Math.ceil(groupSize * RESERVE_SHARE)));
+  const company = Math.min(COMPANY.count, Math.floor(groupSize * COMPANY.share));
+  return Math.min(groupSize, Math.max(2, company, Math.ceil(groupSize * RESERVE_SHARE)));
 }
 
 /** Who gets further: whoever has done what the level asks for, and the best ones in any case. */

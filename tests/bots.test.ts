@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createBody } from '../src/shared/body.ts';
-import { createBot } from '../src/shared/bot.ts';
+import { createBot, getLeastSkill } from '../src/shared/bot.ts';
 import { createMotion, moveFlock } from '../src/shared/flock.ts';
 import type { Level } from '../src/shared/level.ts';
 import { LEVELS } from '../src/shared/levels/index.ts';
-import { createRandom } from './support.ts';
+import { createRandom, createStage } from './support.ts';
 
 const TICK_SECONDS = 0.05;
 /** Slower than this, a pilot looks as if she was waiting for something. */
@@ -55,6 +55,27 @@ for (const level of [LEVELS.rotor, LEVELS.rollers, LEVELS.pinball, LEVELS.signal
     }
   });
 }
+
+for (const plan of ['morning', 'wash'] as const) {
+  test(`${plan}: about half of a big group arrive in time, and nobody far ahead of the clock`, () => {
+    const stage = createStage({ plan, crowd: 60 }, { seed: 2 });
+    stage.send(stage.addPerson('Mia', true), { type: 'start' });
+    for (let second = 0; second < 120 && stage.room.getPhase() !== 'results'; second++) stage.wait(1);
+    const arrivals = stage.room.createView().pilots.flatMap(({ finishedAfter }) => finishedAfter ?? []);
+    assert.ok(arrivals.length > 60 * 0.35 && arrivals.length < 60 * 0.75, `${arrivals.length} of 60`);
+    assert.ok(Math.min(...arrivals) > LEVELS[plan].seconds * 0.5, `the first after ${Math.min(...arrivals)} seconds`);
+  });
+}
+
+test('rivals get better from round to round, and a final only has good ones', () => {
+  const rounds = [getLeastSkill(LEVELS.morning, 0), getLeastSkill(LEVELS.rotor, 1), getLeastSkill(LEVELS.luggage, 2), getLeastSkill(LEVELS.storm, 3)];
+  assert.deepEqual([...rounds].sort((first, second) => first - second), rounds);
+  assert.equal(getLeastSkill(LEVELS.storm, 0), rounds[3], 'also if it is the only game');
+  for (let seed = 1; seed < 50; seed++) {
+    const { skill } = createBot(createRandom(seed), rounds[3]);
+    assert.ok(skill >= rounds[3]! && skill <= 1);
+  }
+});
 
 test('lanterns: the final takes a while in every group size, and bots hop on all the time', () => {
   for (const [groupSize, least] of [[4, 40], [10, 30], [18, 24]] as const) {

@@ -50,9 +50,11 @@ function chooseLantern(situation: Situation, floor: number, here: number): numbe
     const way = Math.hypot(x - position.x, z - position.z);
     // How much is left around it. The better she is, the more she cares.
     const left = BESIDE[index]!.filter((other) => isLanternSafe(other, courseTime, state, way / RUN_SPEED + 1)).length;
+    // And whether it goes on behind them, so that she does not run into a dead end.
+    const beyond = new Set(BESIDE[index]!.flatMap((other) => (isFresh(other, situation) ? BESIDE[other]! : [])).filter((other) => other !== here && isFresh(other, situation))).size;
     const turn = 1 - ((x - position.x) * velocity.x + (z - position.z) * velocity.z) / (Math.max(0.1, way) * Math.max(1, Math.hypot(velocity.x, velocity.z)));
     const rivals = neighbors.filter((other) => Math.hypot(other.position.x - x, other.position.z - z) < 1.2).length;
-    const cost = way * 0.9 - left * (0.15 + bot.skill * 0.5) + turn * 0.5 + rivals * 0.6 + hashNumber(pilotId * 7 + index) * 0.8 + bot.random() * (1.4 - bot.skill);
+    const cost = way * 0.9 - left * (0.15 + bot.skill * 0.5) - beyond * bot.skill * 0.16 + turn * 0.5 + rivals * 0.6 + hashNumber(pilotId * 7 + index) * 0.8 + bot.random() * (1.4 - bot.skill);
     if (cost >= bestCost) continue;
     bestCost = cost;
     best = index;

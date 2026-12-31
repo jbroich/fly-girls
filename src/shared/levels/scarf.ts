@@ -5,7 +5,7 @@ import type { Level, LevelState } from '../level.ts';
 import { SolidList } from '../solid.ts';
 
 /*
- * "Schaljagd": more than half of the group wears a golden scarf, and a shove takes it. Whoever wears one when
+ * "Schaljagd": not quite half of the group wears a golden scarf, and a shove takes it. Whoever wears one when
  * the clock runs out gets further. The square is made for running away: a carousel in the middle, springs up
  * to balconies, turnstiles that sweep everybody along, and buoys that throw back whoever runs into them.
  */

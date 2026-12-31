@@ -17,12 +17,12 @@ export const FLOOR_DISTANCE = 5.2;
 export const LANTERN_INSIDE = 1.22;
 const LANTERN_HALF_HEIGHT = 0.3;
 /** Seconds from the first step until it lets go, and until it is gone from the picture. */
-export const BURN_SECONDS = 1.1;
-export const BURNT_SECONDS = 1.7;
+export const BURN_SECONDS = 0.9;
+export const BURNT_SECONDS = 1.5;
 const RING_COUNT = 7;
 const LANTERNS_SECONDS = 80;
 /** From here on they also burn out without anybody, from the outside to the inside. */
-const FIRST_DECAY = 32;
+const FIRST_DECAY = 26;
 const LAST_DECAY = 76;
 const NEVER = -100;
 

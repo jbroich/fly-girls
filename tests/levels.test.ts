@@ -173,6 +173,11 @@ test('whoever is there in time or still up at the end gets further, everybody el
   assert.equal(hasMadeIt(LEVELS.storm, fly({ rank: 1 }), getReserve(LEVELS.storm, true, 20)), true);
 });
 
+test('a small group does not shrink to a final without rivals', () => {
+  assert.deepEqual([4, 8, 14, 20, 40, 100].map((groupSize) => getReserve(LEVELS.luggage, false, groupSize)), [2, 3, 6, 6, 10, 25]);
+  assert.equal(getReserve(LEVELS.luggage, true, 14), 1, 'as the last round, it has one winner');
+});
+
 test('even if a round goes badly for everybody, enough are left for the final', () => {
   for (const groupSize of [2, 3, 5, 12, 60, 100]) {
     let left = groupSize;

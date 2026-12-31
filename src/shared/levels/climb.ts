@@ -181,7 +181,7 @@ const STAIR_COUNT = 5;
 const STAIR_DEPTH = 3.4;
 export const STAIR_RISE = 1;
 const STAIRS_START = FAN_LEDGES[1]!.to;
-const GLOVE_CYCLE = 3.1;
+const GLOVE_CYCLE = 2.7;
 /** The glove trembles, shoots, stays and creeps back. */
 export const GLOVE_WARNING = 0.55;
 const GLOVE_SHOT = 0.42;
@@ -219,9 +219,9 @@ export const COURSE_END = STAIRS_END + 16.5;
 
 // ---------------------------------------------------------------- The cloud
 
-export const CLIMB_SECONDS = 60;
+export const CLIMB_SECONDS = 54;
 const CLOUD_START = -9;
-const CLOUD_WAITS = 9;
+const CLOUD_WAITS = 7;
 /** It arrives at the top together with the end of the clock. */
 export function getCloudHeight(courseTime: number): number {
   const share = clamp((courseTime - CLOUD_WAITS) / (CLIMB_SECONDS - CLOUD_WAITS), 0, 1);

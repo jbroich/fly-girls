@@ -5,7 +5,7 @@ import type { Pilot, Round } from './round.ts';
 /* The Schaljagd: a shove takes the scarf of whoever is hit, and a fall loses it. There are always as many as in the beginning. */
 
 /** This part of the group wears one, so the others have to leave. */
-const SCARF_SHARE = 0.56;
+const SCARF_SHARE = 0.46;
 /** Whoever has just got a scarf can get away with it. */
 const SAFE_SECONDS = 1.6;
 /** A little further than a shove, because the others are seen where they were a moment ago. */
@@ -13,7 +13,7 @@ const GRAB_REACH = 2.1;
 const GRAB_HEIGHT = 1.3;
 
 export function countScarves(groupSize: number): number {
-  return Math.max(1, Math.min(groupSize - 1, Math.round(groupSize * SCARF_SHARE)));
+  return Math.max(1, Math.min(groupSize - 1, Math.ceil(groupSize * SCARF_SHARE)));
 }
 
 /** The first ones of a shuffled group start with a scarf. */

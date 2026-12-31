@@ -237,7 +237,7 @@ test('obstacles speed up without a jump', () => {
   let previous = getObstacleTime(-1);
   for (let time = -0.95; time < 180; time += 0.05) {
     const current = getObstacleTime(time);
-    assert.ok(current - previous >= 0.0499 && current - previous < 0.0751);
+    assert.ok(current - previous >= 0.0499 && current - previous < 0.0826);
     previous = current;
   }
 });

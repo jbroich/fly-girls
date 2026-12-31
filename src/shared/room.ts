@@ -1,6 +1,6 @@
 import { ACTIONS, createBody } from './body.ts';
 import type { Body } from './body.ts';
-import { createBot } from './bot.ts';
+import { createBot, getLeastSkill } from './bot.ts';
 import type { Bot } from './bot.ts';
 import { compareRooms } from './change.ts';
 import { createMotion, moveFlock } from './flock.ts';
@@ -316,13 +316,14 @@ export class Room {
     this.endsAt = this.startsAt + this.level.seconds * 1000;
     this.simulatedUntil = -TIMES.countdownSeconds;
 
+    const leastSkill = getLeastSkill(this.level, this.roundIndex);
     // Those who only watch must not leave gaps on the grid.
     [...flying, ...this.pilots.filter(({ view }) => !view.isIn)].forEach((pilot, place) => {
       Object.assign(pilot.view, { place, checkpointIndex: 0, score: 0, finishedAfter: null, outAfter: null, rank: pilot.view.isIn ? 0 : pilot.view.rank });
       pilot.motion = this.createStartMotion(place);
       pilot.motionAt = this.startsAt;
       pilot.puffedAt = pilot.safeUntil = pilot.heldSince = 0;
-      if (pilot.bot) pilot.bot = { brain: createBot(this.options.random), body: createBody(this.level, this.state, place) };
+      if (pilot.bot) pilot.bot = { brain: createBot(this.options.random, leastSkill), body: createBody(this.level, this.state, place) };
     });
     if (this.level.goal === 'scarf') handOutScarves(flying);
   }

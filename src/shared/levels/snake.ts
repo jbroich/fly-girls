@@ -46,7 +46,7 @@ export function getRingLimit(groupSize: number): number {
 }
 
 export function countSnakes(groupSize: number): number {
-  return groupSize > 40 ? 3 : groupSize > 8 ? 2 : 1;
+  return groupSize > 20 ? 3 : groupSize > 5 ? 2 : 1;
 }
 
 /** The tile at a place, or -1 beside all of them. */
@@ -124,8 +124,8 @@ export function isTileFree(tile: number, courseTime: number, arrivesAt: number, 
 
 // ---------------------------------------------------------------- Snakes
 
-const SLOWEST = 4;
-const FASTEST = 7.2;
+const SLOWEST = 4.6;
+const FASTEST = 8;
 /** In a leap from one tile to a distant one they are faster. */
 const LEAP_SPEED = 1.6;
 const LEAP_DISTANCE = TILE * 1.6;

@@ -314,7 +314,7 @@ export const WASH_LEVEL: Level = {
   task: 'Rutsch, schlüpf und spring durch die Waschanlage',
   hint: '',
   goal: 'arrive',
-  seconds: 68,
+  seconds: 51,
   checkpoints: CHECKPOINTS,
   slide: SLIDE,
   course: WASH_COURSE,

@@ -89,11 +89,11 @@ function getSpawn(checkpointIndex: number, place: number): Vec3 {
 }
 
 /**
- * The course gets wilder: shortly before the time is up, obstacles become half as fast again.
+ * The course gets wilder: shortly before the time is up, obstacles are two thirds faster.
  * This is the time they have experienced, so that they speed up without ever jumping.
  */
-const WILD_AFTER = 80;
-const WILD_EXTRA = 0.5;
+const WILD_AFTER = 60;
+const WILD_EXTRA = 0.65;
 export function getObstacleTime(courseTime: number): number {
   const ramp = clamp(courseTime, 0, WILD_AFTER);
   return courseTime + (WILD_EXTRA * ramp ** 2) / (2 * WILD_AFTER) + WILD_EXTRA * Math.max(0, courseTime - WILD_AFTER);
@@ -113,7 +113,7 @@ const PROPELLERS = [
 
 export const DOOR_WALLS: readonly number[] = [DOOR_START + 4.5, DOOR_START + 10.5, DOOR_START + 16.5];
 /** How many of the doors in each wall can be opened. */
-const REAL_DOORS: readonly number[] = [3, 3, 2];
+const REAL_DOORS: readonly number[] = [3, 2, 2];
 export const DOORS_PER_WALL = 6;
 const DOOR_PITCH = 2.6;
 export const DOOR_HALF = createVector(1.1, 1.35, 0.14);
@@ -150,9 +150,9 @@ const CUSHION_ROWS = 5;
 export const CUSHION_RADIUS = 1.4;
 const CUSHION_HALF_HEIGHT = 0.45;
 /** How long a cushion carries after the first touch, is gone, and needs to come back. */
-export const CUSHION_CARRY = 2;
-const CUSHION_GONE = 2.6;
-const CUSHION_BACK = 2.7;
+export const CUSHION_CARRY = 1.5;
+const CUSHION_GONE = 2.1;
+const CUSHION_BACK = 2.3;
 const NEVER = -1000;
 
 export const CUSHIONS: readonly Cushion[] = Array.from({ length: CUSHION_ROWS }, (_, row) => {
@@ -442,7 +442,7 @@ function buildSolids(): readonly Solid[] {
     list.addFloor('deck', stripStart, stripStart + BELT_STRIP, width);
     if (belt === BELT_COUNT) break;
     const direction = belt % 2 === 0 ? 1 : -1;
-    const speed = 2.5 + belt * 0.35;
+    const speed = 2.9 + belt * 0.4;
     const beltStart = stripStart + BELT_STRIP;
     list.addFloor('belt', beltStart, beltStart + BELT_DEPTH, width, { beltSpeed: direction * speed, variant: belt }, 0, -0.02);
     list.addBlock('hatch', -direction * (HALF_WIDTH + 0.3), beltStart + BELT_DEPTH / 2, createVector(1.6, 2.1, BELT_DEPTH - 0.2), 0, { variant: direction });
@@ -573,7 +573,7 @@ function buildSolids(): readonly Solid[] {
     list.addStatic('post', { kind: 'cylinder', radius: 0.28, halfHeight: 1 }, createVector(x, getCourseHeight(distance) + 0.8, -distance));
   }
   const tyreRadius = 0.6;
-  const tyreSpeed = 5;
+  const tyreSpeed = 5.6;
   const tyreLoop = 34;
   const tyreTurned = rotateAroundZ(Math.PI / 2);
   for (let lane = 0; lane < TYRE_LANES; lane++) {
@@ -589,7 +589,7 @@ function buildSolids(): readonly Solid[] {
           const totalWay = getObstacleTime(courseTime) * tyreSpeed + tyre * (tyreLoop / 2) + lane * 7.3 + hashNumber(variant) * 5;
           const round = Math.floor(totalWay / tyreLoop);
           // Some rounds stay empty, so that no lane has a rhythm to learn by heart.
-          if (hashNumber(round * 31 + variant * 7) < 0.3) return null;
+          if (hashNumber(round * 31 + variant * 7) < 0.2) return null;
           const way = totalWay - round * tyreLoop;
           const dropWay = 4;
           const onRamp = way - dropWay;
@@ -646,7 +646,7 @@ export const MORNING_LEVEL: Level = {
   task: 'Lauf ins Ziel, bevor die Zeit um ist',
   hint: '',
   goal: 'arrive',
-  seconds: 90,
+  seconds: 79,
   checkpoints: CHECKPOINTS,
   slide: 0,
   course: MORNING_COURSE,

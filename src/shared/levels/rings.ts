@@ -16,7 +16,7 @@ export const RING_SIZE = 1.5;
 /** So close the middle of a pilot has to come to the middle of a ring. More than what is drawn, because nobody can judge that in the air. */
 export const RING_REACH = 1.95;
 /** A ring that somebody has taken comes back after so many seconds: the more pilots, the sooner. */
-const RING_BACK = { earliest: 2.4, latest: 9, sharedBy: 220 };
+const RING_BACK = { earliest: 2.8, latest: 14, sharedBy: 270 };
 const NEVER = -100;
 
 export const ISLE_COUNT = 6;

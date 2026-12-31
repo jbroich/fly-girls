@@ -16,7 +16,7 @@ export const ROLLER_WIDTH = 6;
 const BUMPERS_PER_ROLLER = 3;
 const ROUND_SECONDS = 55;
 const BUMPER_LIFT = 0.3;
-const ACCELERATION = 0.042;
+const ACCELERATION = 0.049;
 /** The rollers need a moment to get going. */
 const START_SECONDS = 2.5;
 const TURN_SECONDS = 1.5;

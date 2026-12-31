@@ -10,7 +10,7 @@ Four rounds from sunrise into the night. The clock decides who gets further:
 - In the other games, whoever is still up, wears a scarf, has enough rings or never had an alarm clock when it rang gets further.
 - In the final, only the last one who is still up wins. She gets golden wings until the next day is over.
 
-If a round goes badly for almost everybody, the best quarter gets further anyway, so there is always a final. With 100 bots, 60 to 75 are left after the race, 20 to 50 after the second round, and 7 to 20 reach the final.
+If a round goes badly for almost everybody, the best quarter gets further anyway, and a few more in a small group, so there is always a final with rivals. With 100 bots, 45 to 65 are left after the race, 15 to 35 after the second round, and 6 to 20 reach the final. The bots get better from round to round, because the bad ones leave first.
 
 Nobody has to press a button in between: after a round everybody dances for a moment, then a curtain shows who is still there and what comes next, and the next game begins. The ceremony with the winners' steps comes once, after the final.
 
@@ -41,11 +41,11 @@ Bots fill the free places, 100 pilots by default. People take the place of bots,
 | Reifenhang | Tyres roll down the slope |
 | Katapulte | One jump over the last gap |
 
-Springs at the edges are a shortcut. All obstacles speed up. Whoever falls comes back at the last checkpoint with a parachute. The race lasts 90 seconds, or shorter when everybody has arrived. Once most have arrived and only bots are missing, 10 seconds are left.
+Springs at the edges are a shortcut. All obstacles speed up. Whoever falls comes back at the last checkpoint with a parachute. The race lasts 79 seconds, or shorter when everybody has arrived. Once most have arrived and only bots are missing, 10 seconds are left.
 
 ### Wolkenflucht: a race to the top
 
-A thundercloud rises from below and is the clock. Whoever falls comes back at the last checkpoint, but only until the cloud has swallowed it. After 60 seconds it reaches the summit.
+A thundercloud rises from below and is the clock. Whoever falls comes back at the last checkpoint, but only until the cloud has swallowed it. After 54 seconds it reaches the summit.
 
 | Section | What happens |
 |---|---|
@@ -57,7 +57,7 @@ A thundercloud rises from below and is the clock. Whoever falls comes back at th
 
 ### Waschstraße: a race through a machine that washes planes
 
-Whoever falls comes back at the last checkpoint. The race lasts 68 seconds.
+Whoever falls comes back at the last checkpoint. The race lasts 51 seconds.
 
 | Section | What happens |
 |---|---|
@@ -70,19 +70,19 @@ Whoever falls comes back at the last checkpoint. The race lasts 68 seconds.
 
 ### Games in which a fall is the end
 
-- **Luftschraube:** the nose of a giant plane that stands upright in the air. Jump over the lower blade, stay below the upper one. The pistons of the engine lift pilots up, backfires shoot through the floor, the lower blade turns around now and then, and the outer rings drop one after the other.
+- **Luftschraube:** the nose of a giant plane that stands upright in the air. Jump over the lower blade, stay below the upper one. The pistons of the engine lift pilots up, backfires shoot through the floor and always one of them close to the tower, the lower blade turns around now and then, and the outer rings drop one after the other.
 - **Rollfeld:** six drums turn against each other, faster and faster. Run against them and jump over the bars. An arrow in front of every drum shows its direction and blinks before it changes.
 - **Flipper:** a pinball table that leans towards its open end, more and more. Steel balls roll down between the bumpers, and there are more of them all the time. Run uphill and get out of their way. The flippers throw up whoever has slid too far down. The way of the balls comes from the seed of the round, so it is the same for everybody and nothing about it has to be sent.
 - **Funkzeichen:** the tower calls a sign, and shortly afterwards all other tiles fall. Later, the signs are covered when the call comes.
 - **Sperrgepäck:** the floor is a belt that carries everybody towards the edge, and out of the scanner come walls of luggage that knock pilots over. Find the gap or jump over the flat suitcases. The belt shifts up three times.
 - **Gewitternacht:** the final on a raft that hangs under an airship in a thunderstorm. It leans to where most pilots stand. Mats light up before lightning strikes them, and then they are gone.
-- **Lampionnacht:** the final on four floors of paper lanterns. A lantern lights up under the first step and burns out a second later. Whoever falls lands on the next floor, below the last one there is nothing. After a while, lanterns also go out by themselves.
+- **Lampionnacht:** the final on four floors of paper lanterns. A lantern lights up under the first step and burns out a moment later. Whoever falls lands on the next floor, below the last one there is nothing. After a while, lanterns also go out by themselves.
 - **Luftschlange:** the final on a dance floor that paper snakes eat up, one, two or three of them. They are after whoever is close, and the tiles they want next tremble in red. Their heads knock pilots over, their backs throw them up. In the beginning the floor grows back, later it does not, and then it also falls from the outside to the inside.
 
 ### Games in which a fall only costs time
 
-- **Schaljagd:** golden scarves for a bit more than half of the group, on a square with a carousel, springs, balconies and turnstiles. A shove takes the scarf of whoever is hit, and arms are ready again much sooner here. A new scarf is safe for a moment. Whoever falls loses hers to the closest pilot without one. After 45 seconds, those who wear one get further.
-- **Ringflug:** golden rings hang above and between seven islands. Some take a jump on the spot, arrows on the floor show the way through the others. Every ring belongs to the first one who flies through it and comes back after a while. The ones with wings high above the fan in the middle count twice. Whoever has seven within 55 seconds is through.
+- **Schaljagd:** golden scarves for not quite half of the group, on a square with a carousel, springs, balconies and turnstiles. A shove takes the scarf of whoever is hit, and arms are ready again much sooner here. A new scarf is safe for a moment. Whoever falls loses hers to the closest pilot without one. After 45 seconds, those who wear one get further.
+- **Ringflug:** golden rings hang above and between seven islands. Some take a jump on the spot, arrows on the floor show the way through the others. Every ring belongs to the first one who flies through it and comes back after a while, sooner in a large group. The ones with wings high above the fan in the middle count twice. Whoever has seven within 55 seconds is through.
 - **Weckeralarm:** on the face of a giant clock, some get an alarm clock and only get rid of it by catching somebody else. Those who have one are a little faster. When it rings, whoever still has one is thrown out. That happens five times. The hands sweep over the floor, cogs turn, and bells and springs throw pilots around.
 
 ## Controls
