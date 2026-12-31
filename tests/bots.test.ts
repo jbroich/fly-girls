@@ -25,7 +25,7 @@ function letBotsPlay(level: Level, groupSize: number, seed: number): Play {
   const state = level.createState(seed * 31, groupSize);
   const birds = Array.from({ length: groupSize }, (_, place) => {
     const body = createBody(level, state, place);
-    return { id: place + 1, place, brain: createBot(random), body, motion: createMotion(body) };
+    return { id: place + 1, place, brain: createBot(random), body, motion: createMotion(body), score: 0 };
   });
   const falls: number[] = [];
   let [standing, all] = [0, 0];
@@ -55,6 +55,16 @@ for (const level of [LEVELS.rotor, LEVELS.rollers, LEVELS.signal, LEVELS.luggage
     }
   });
 }
+
+test('lanterns: the final takes a while in every group size, and bots hop on all the time', () => {
+  for (const [groupSize, least] of [[4, 40], [10, 30], [18, 24]] as const) {
+    const plays = [1, 2, 3].map((seed) => letBotsPlay(LEVELS.lanterns, groupSize, seed));
+    for (const { falls, standing } of plays) {
+      assert.ok(standing < 0.3, `${Math.round(standing * 100)} % of the time somebody stands still`);
+      assert.ok(falls.at(-2)! > least, `${groupSize} pilots: over after ${falls.at(-2)} seconds`);
+    }
+  }
+});
 
 test('storm: the final takes a while, and bots do not wait for the lightning', () => {
   const plays = [1, 2, 3].map((seed) => letBotsPlay(LEVELS.storm, 14, seed));

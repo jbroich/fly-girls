@@ -1,4 +1,5 @@
 import type { Level, LevelState } from '../shared/level.ts';
+import { FINISH_DISTANCE, GLOVES, GLOVE_WARNING, getGloveSeconds } from '../shared/levels/climb.ts';
 import { STAMPS, getStampHeight } from '../shared/levels/morning.ts';
 import { ROLLER_COUNT, TURNS, TURN_WARNING, isRollerUsed } from '../shared/levels/rollers.ts';
 import { DROP_WARNING, REVERSALS, REVERSAL_WARNING, RING_RADII, getCurrentSalvo, getOuterRing, getRingAge } from '../shared/levels/rotor.ts';
@@ -22,6 +23,9 @@ export interface Ears {
   shakeBy(strength: number): void;
 }
 
+/** The cloud makes itself heard, more and more often. */
+const THUNDER_AT: readonly number[] = [9, 21, 32, 41, 48, 54, 58];
+
 export function playPlace({ level, state, from, to, focus, sound, shakeBy }: Ears): void {
   const isNow = (at: number): boolean => at > from && at <= to;
   switch (level.id) {
@@ -31,6 +35,16 @@ export function playPlace({ level, state, from, to, focus, sound, shakeBy }: Ear
       if (nearest > 16) return;
       sound.play('stamp');
       return shakeBy(clamp(0.32 - nearest * 0.018, 0.05, 0.3));
+    }
+    case 'climb': {
+      // Gloves within reach, and thunder from below all the way
+      const isPunching = GLOVES.some((glove) => Math.abs(focus.z + glove.distance) < 9 && getGloveSeconds(glove, from) < GLOVE_WARNING && getGloveSeconds(glove, to) >= GLOVE_WARNING);
+      if (isPunching) sound.play('punch');
+      if (-focus.z < FINISH_DISTANCE && THUNDER_AT.some(isNow)) {
+        sound.play('thunder');
+        shakeBy(0.12);
+      }
+      return;
     }
     case 'rotor': {
       if (REVERSALS.some((at) => isNow(at - REVERSAL_WARNING))) sound.play('warn');

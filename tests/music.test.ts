@@ -6,7 +6,7 @@ import type { MusicMoment, PieceName } from '../src/client/conductor.ts';
 const NAMES = Object.keys(PIECES) as PieceName[];
 
 function createMoment(change: Partial<MusicMoment>): MusicMoment {
-  return { isFlying: true, round: 0, isStorm: false, isHurried: false, courseTime: 0, time: 0, ...change };
+  return { isFlying: true, round: 0, isLastOneWinning: false, isHurried: false, courseTime: 0, time: 0, ...change };
 }
 
 function isWhole(count: number): boolean {
@@ -19,14 +19,14 @@ test('bass and drums come in with the start signal of every round', () => {
     assert.equal(name, 'race');
     assert.ok(Math.abs(position - drop * getBarSeconds('race')) < 1e-9);
   }
-  assert.deepEqual(new Conductor().findCue(createMoment({ round: 3, isStorm: true })), { name: 'finale', position: 4 * getBarSeconds('finale') });
+  assert.deepEqual(new Conductor().findCue(createMoment({ round: 3, isLastOneWinning: true })), { name: 'finale', position: 4 * getBarSeconds('finale') });
 });
 
 test('the countdown fits into the quiet bars before', () => {
-  for (const [round, isStorm] of [[0, false], [1, false], [2, false], [3, true]] as const) {
+  for (const [round, isLastOneWinning] of [[0, false], [1, false], [2, false], [3, true]] as const) {
     const conductor = new Conductor();
-    const early = conductor.findCue(createMoment({ round, isStorm, courseTime: -7 }));
-    const start = conductor.findCue(createMoment({ round, isStorm }));
+    const early = conductor.findCue(createMoment({ round, isLastOneWinning, courseTime: -7 }));
+    const start = conductor.findCue(createMoment({ round, isLastOneWinning }));
     assert.ok(early.position > 0);
     assert.ok(Math.abs(start.position - early.position - 7) < 1e-9);
   }

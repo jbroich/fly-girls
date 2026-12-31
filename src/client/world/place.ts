@@ -32,6 +32,8 @@ export interface Moment {
   /** Where the camera is. */
   eye: THREE.Vector3;
   poses: ReadonlyMap<number, PilotPose>;
+  /** What everybody has collected: rings, or 1 for a scarf. */
+  scores: ReadonlyMap<number, number>;
   ownId: number;
   effects: Effects;
 }
@@ -121,6 +123,7 @@ export function createMaterial(look: SolidLook): THREE.Material {
     case 'ramp': return createMat('#ff7b4f', '#ff936c', '#ffe9d4');
     case 'beam': return createMat('#35b6d6', '#5accec', '#f2fdff');
     case 'wall': return createMat('#2f7fe0', '#4c98f0', '#e8f3ff');
+    case 'cabinet': return createMat('#e2574c', '#ee6b5c', '#ffe3d6');
     case 'raft': return createMat('#ffffff', '#e9ecff', '#ffffff');
     case 'rail': case 'post': return createLacquer({ map: createStripes(PALETTE.coral, PALETTE.cream) });
     case 'barrier': return createLacquer({ map: createStripes(PALETTE.ink, PALETTE.sun) });
@@ -158,7 +161,7 @@ export interface Stand {
 const SMALL_STAND: Stand = { rows: 2, seats: 6, size: 1 };
 
 /** Moving things that a place draws itself, all of a kind together or in a way of its own. */
-const OWN_LOOKS: readonly SolidLook[] = ['raft', 'tile', 'crate', 'disc', 'stamp', 'wall', 'lawn'];
+const OWN_LOOKS: readonly SolidLook[] = ['raft', 'tile', 'crate', 'disc', 'stamp', 'wall', 'lawn', 'plaza', 'lantern'];
 
 export abstract class Place {
   abstract readonly weather: Weather;
@@ -192,13 +195,18 @@ export abstract class Place {
 
   protected readonly ropeLength: number = 0;
 
+  /** Whether something that stands still is drawn on its own anyway. */
+  protected isSingle(solid: Solid): boolean {
+    return SINGLE_LOOKS.includes(solid.look);
+  }
+
   /** Everything that stands still becomes one mesh per material, everything else its own object. */
   protected createSolids(): void {
     const still = new Map<THREE.Material, THREE.BufferGeometry[]>();
     const state = this.level.createState(1, 2);
     for (const solid of this.level.solids) {
       if (OWN_LOOKS.includes(solid.look)) continue;
-      if (solid.moves || SINGLE_LOOKS.includes(solid.look)) {
+      if (solid.moves || this.isSingle(solid)) {
         this.createMover(solid);
         continue;
       }
@@ -273,7 +281,7 @@ export abstract class Place {
     this.spinners.push({ object, axis, speed });
   }
 
-  protected addBanner(text: string, width: number, position: Vec3, background: string, turn = 0): void {
+  protected addBanner(text: string, width: number, position: Vec3, background: string, turn = 0): THREE.Mesh {
     const side = createLacquer({ color: background });
     const front = createLacquer({ map: createBanner(text, background, PALETTE.cream) });
     const banner = new THREE.Mesh(new RoundedBoxGeometry(width, 1.5, 0.35, 3, 0.15), [0, 1, 2, 3].map(() => side).concat([front, front]));
@@ -281,6 +289,7 @@ export abstract class Place {
     banner.rotation.y = turn;
     banner.castShadow = true;
     this.group.add(banner);
+    return banner;
   }
 
   /** Seagulls with flying caps on little rafts. They cheer in time with the music. `turn` leads from the seats to the course. */

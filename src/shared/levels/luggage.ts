@@ -106,9 +106,8 @@ export const LUGGAGE_LEVEL: Level = {
   name: 'Sperrgepäck',
   task: 'Finde die Lücke, bevor dich das Gepäck runterschiebt',
   hint: 'Durch die Lücken laufen, über die flachen Koffer springen',
+  goal: 'stay',
   seconds: 55,
-  isLastOneWinning: false,
-  fallHeight: -10,
   checkpoints: ONLY_START,
   slide: 0,
   course: null,
@@ -121,6 +120,8 @@ export const LUGGAGE_LEVEL: Level = {
     const columns = Math.min(10, Math.max(1, state.groupSize));
     return createVector(((place % columns) - (columns - 1) / 2) * 1.3, 0, 1 + ((Math.floor(place / columns) % 10) - 4) * 1.25);
   },
+  getFallHeight: () => -10,
+  getComeback: () => null,
   // Towards the scanner
   getFacing: () => 0,
   findSolidsNear: (point) => solidsOfColumn[findColumn(point.x)]!,

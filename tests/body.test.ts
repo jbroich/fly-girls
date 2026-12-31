@@ -106,7 +106,7 @@ test('jumping onto a helmet throws a pilot up', () => {
   const state = createState();
   let highest = 0;
   for (let step = 0; step < 90; step++) {
-    stepBody(MORNING_LEVEL, body, { ...IDLE, jump: true }, -5, state, [{ id: 2, position: { x: 0.1, y: 0, z: 0 }, velocity: { x: 0, y: 0, z: 0 }, facing: 0, action: 'move' }]);
+    stepBody(MORNING_LEVEL, body, { ...IDLE, jump: true }, -5, state, [{ id: 2, position: { x: 0.1, y: 0, z: 0 }, velocity: { x: 0, y: 0, z: 0 }, facing: 0, action: 'move', score: 0 }]);
     highest = Math.max(highest, body.position.y);
   }
   assert.ok(highest > 2.8);
@@ -120,7 +120,7 @@ test('nobody gets faster than running by steering diagonally', () => {
 
 /** Somebody right behind the pilot, looking to the finish. */
 function createShover(body: Body, behind: number, facing = 0): Neighbor {
-  return { id: 2, position: { x: body.position.x, y: body.position.y, z: body.position.z + behind }, velocity: { x: 0, y: 0, z: 0 }, facing, action: 'shove' };
+  return { id: 2, position: { x: body.position.x, y: body.position.y, z: body.position.z + behind }, velocity: { x: 0, y: 0, z: 0 }, facing, action: 'shove', score: 0 };
 }
 
 test('a shove sends whoever stands in front of the arms forward, and she cannot steer for a moment', () => {

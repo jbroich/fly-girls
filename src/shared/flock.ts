@@ -20,6 +20,8 @@ export interface Bird {
   brain: Bot | null;
   body: Body | null;
   motion: Motion;
+  /** Rings, or 1 for a scarf. */
+  score: number;
 }
 
 interface Member extends Bird {
@@ -70,8 +72,9 @@ export interface Flight {
 /** Moves the bots in fixed steps and returns the course time they have reached. */
 export function moveFlock({ level, state, from, to, birds, onEvents }: Flight): number {
   const members = birds.map((bird): Member => ({
-    ...bird, controls: bird.brain?.controls ?? NO_CONTROLS, neighbor: bird.body ? createNeighbor(bird.id, bird.body) : readNeighbor(bird.id, bird.motion),
+    ...bird, controls: bird.brain?.controls ?? NO_CONTROLS, neighbor: bird.body ? createNeighbor(bird, bird.body) : readNeighbor(bird),
   }));
+  const everybody = members.map((member) => member.neighbor);
   let courseTime = from;
   let grid = new NeighborGrid(members);
   for (let step = 0; courseTime + STEP <= to; step++) {
@@ -86,7 +89,7 @@ export function moveFlock({ level, state, from, to, birds, onEvents }: Flight): 
       if (courseTime < 0) brain.controls = NO_CONTROLS;
       // A third of them in every step, so that no step takes long.
       else if ((brain.steps + member.id) % STEPS_PER_THOUGHT === 0) {
-        brain.controls = steerBot({ level, state, bot: brain, body, pilotId: member.id, place: member.place, courseTime, neighbors });
+        brain.controls = steerBot({ level, state, bot: brain, body, pilotId: member.id, place: member.place, score: member.score, courseTime, neighbors, everybody });
       }
       stepBody(level, body, brain.controls, courseTime, state, neighbors);
       Object.assign(member.neighbor, { facing: body.facing, action: body.isOut ? 'ride' : body.action });
@@ -97,12 +100,12 @@ export function moveFlock({ level, state, from, to, birds, onEvents }: Flight): 
   return courseTime;
 }
 
-function createNeighbor(id: number, body: Body): Neighbor {
-  return { id, position: body.position, velocity: body.velocity, facing: body.facing, action: body.isOut ? 'ride' : body.action };
+function createNeighbor({ id, score }: Bird, body: Body): Neighbor {
+  return { id, score, position: body.position, velocity: body.velocity, facing: body.facing, action: body.isOut ? 'ride' : body.action };
 }
 
-export function readNeighbor(id: number, [x, y, z, velocityX, velocityY, velocityZ, facing, action]: Motion): Neighbor {
-  return { id, position: { x, y, z }, velocity: { x: velocityX, y: velocityY, z: velocityZ }, facing, action: ACTIONS[action] ?? 'move' };
+export function readNeighbor({ id, score, motion: [x, y, z, velocityX, velocityY, velocityZ, facing, action] }: Pick<Bird, 'id' | 'score' | 'motion'>): Neighbor {
+  return { id, score, position: { x, y, z }, velocity: { x: velocityX, y: velocityY, z: velocityZ }, facing, action: ACTIONS[action] ?? 'move' };
 }
 
 export function createMotion(body: Body): Motion {

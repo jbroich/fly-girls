@@ -1,6 +1,7 @@
-import { FIRST_SHOVE, SHOVE_COOLDOWN } from '../../shared/body.ts';
+import { getShoveWait } from '../../shared/body.ts';
 import type { Body } from '../../shared/body.ts';
 import { LEVELS } from '../../shared/levels/index.ts';
+import { RING_GOAL } from '../../shared/levels/rings.ts';
 import { SIGNS } from '../../shared/levels/signal.ts';
 import { clamp } from '../../shared/math.ts';
 import type { RoomView } from '../../shared/protocol.ts';
@@ -85,15 +86,20 @@ export class Hud {
   /** Called several times per second. */
   showRun(room: RoomView, facts: RunFacts): void {
     const { secondsLeft, courseTime, standings, place, puffWait } = facts;
-    const isRace = LEVELS[room.level].course !== null;
+    const { course, goal } = LEVELS[room.level];
+    const isRace = course !== null;
     setText('#timer', formatSeconds(secondsLeft));
     find('#timer').classList.toggle('short', secondsLeft < HURRY_SECONDS);
     // The last game is not over with the clock but with the last but one.
-    find('#timer').hidden = LEVELS[room.level].isLastOneWinning;
-    setText('#place', place === null ? '' : `Platz ${place}`);
+    find('#timer').hidden = goal === 'last';
+    const own = room.pilots.find((pilot) => pilot.id === this.pilotId);
+    const isFlying = own !== undefined && own.isIn && own.outAfter === null && own.finishedAfter === null;
+    setText('#place', place !== null ? `Platz ${place}` : isFlying && goal === 'rings' ? `${own.score}/${RING_GOAL} Ringe` : isFlying && goal === 'scarf' ? (own.score > 0 ? 'Mit Schal' : 'Kein Schal') : '');
+    find('#place').classList.toggle('golden', isFlying && goal === 'scarf' && own.score > 0);
     const arrived = standings.filter(({ view }) => view.finishedAfter !== null).length;
     const remaining = standings.filter(({ view }) => view.outAfter === null).length;
-    setText('#extra', isRace ? `${arrived} im Ziel` : `Noch ${remaining}`);
+    const scarves = standings.filter(({ view }) => view.score > 0).length;
+    setText('#extra', isRace ? `${arrived} im Ziel` : goal === 'rings' ? `${arrived} durch` : goal === 'scarf' ? `${scarves} Schals` : `Noch ${remaining}`);
     setText('#hint', courseTime > 0 ? this.describeHint(room, facts) : '');
     setText('#jump', puffWait === null ? 'Sprung' : 'Pusten');
     this.showSign(facts.sign);
@@ -148,8 +154,9 @@ export class Hud {
 
   /** How long until the arms can push again, as a ring that fills up and as a number. Called every frame. */
   showShove(body: Body | null, courseTime: number): void {
-    const wait = body ? Math.max(SHOVE_COOLDOWN - body.secondsSinceShove, FIRST_SHOVE - courseTime, 0) : 0;
-    const share = body ? Math.round((1 - clamp(wait / SHOVE_COOLDOWN, 0, 1)) * 100) / 100 : -1;
+    const ready = body ? getShoveWait(body, courseTime) : null;
+    const wait = ready?.seconds ?? 0;
+    const share = ready ? Math.round(ready.share * 100) / 100 : -1;
     const shown = `${share} ${Math.ceil(wait)}`;
     if (shown === this.shownShove) return;
     this.shownShove = shown;
@@ -211,8 +218,10 @@ export class Hud {
   }
 
   /** One word across the picture, and maybe a line below it. */
-  showBig(text: string, line = ''): void {
-    find('#big').replaceChildren(...[['span', text], ['p', line]].filter(([, content]) => content).map(([tag, content]) => {
+  /** With a line below it, also an empty one, it makes room for the pilot in the middle. */
+  showBig(text: string, line?: string): void {
+    find('#big').classList.toggle('high', line !== undefined);
+    find('#big').replaceChildren(...[['span', text], ['p', line ?? '']].filter(([, content]) => content).map(([tag, content]) => {
       const element = document.createElement(tag!);
       element.textContent = content!;
       return element;
@@ -234,7 +243,13 @@ export class Hud {
 
 /** What has to be done to get further, in one line. */
 function describeRule({ level, groupSize }: RoomView): string {
-  const { course, seconds, isLastOneWinning } = LEVELS[level];
-  if (isLastOneWinning) return `${groupSize} fliegen, die Letzte gewinnt`;
-  return course ? `Wer es in ${Math.round(seconds)} Sekunden schafft, ist weiter` : `Wer nach ${Math.round(seconds)} Sekunden noch oben ist, ist weiter`;
+  const { goal, seconds } = LEVELS[level];
+  const clock = `${Math.round(seconds)} Sekunden`;
+  switch (goal) {
+    case 'arrive': return `Wer es in ${clock} schafft, ist weiter`;
+    case 'stay': return `Wer nach ${clock} noch oben ist, ist weiter`;
+    case 'scarf': return `Wer nach ${clock} einen Schal trägt, ist weiter`;
+    case 'rings': return `Wer in ${clock} ${RING_GOAL} Ringe holt, ist weiter`;
+    case 'last': return `${groupSize} fliegen, die Letzte gewinnt`;
+  }
 }

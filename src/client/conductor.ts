@@ -52,8 +52,9 @@ export interface MusicMoment {
   isFlying: boolean;
   /** Counts the rounds of a flight day from 0. */
   round: number;
-  isStorm: boolean;
-  /** The last seconds of a race. */
+  /** Whether the last one wins, which is what the finale is for. */
+  isLastOneWinning: boolean;
+  /** The last seconds of a race against the clock. */
   isHurried: boolean;
   courseTime: number;
   /** Seconds of the own clock. */
@@ -67,7 +68,7 @@ export class Conductor {
   /** The course time at which the finale took over in a race. */
   private hurriedFrom: number | null = null;
 
-  findCue({ isFlying, round, isStorm, isHurried, courseTime, time }: MusicMoment): Cue {
+  findCue({ isFlying, round, isLastOneWinning, isHurried, courseTime, time }: MusicMoment): Cue {
     if (!isFlying) {
       this.hurriedFrom = null;
       if (this.mainOffset === null) {
@@ -80,7 +81,7 @@ export class Conductor {
     }
     this.mainOffset = null;
 
-    if (isStorm) return this.followCourse('finale', 0, courseTime);
+    if (isLastOneWinning) return this.followCourse('finale', 0, courseTime);
     if (!isHurried) this.hurriedFrom = null;
     // The change waits for the next beat.
     else this.hurriedFrom ??= Math.ceil(courseTime / getBeatSeconds('race')) * getBeatSeconds('race');

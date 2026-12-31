@@ -12,6 +12,14 @@ import type { Place } from './world/place.ts';
 export const TITLE_ENDS = -3.2;
 const TITLE_STARTS = -7;
 
+/** How to follow a pilot. */
+export interface Following {
+  isWatching: boolean;
+  isStarting: boolean;
+  /** Whoever falls below this height is not followed any further. */
+  lowest: number;
+}
+
 export class Director {
   readonly camera = new THREE.PerspectiveCamera(60, 1, 0.1, 700);
   private readonly input: Input;
@@ -114,7 +122,7 @@ export class Director {
   }
 
   /** Behind a pilot. Whoever watches sees a bit more of what is around her. */
-  follow(pose: PilotPose, place: Place, seconds: number, isWatching: boolean, isStarting: boolean): void {
+  follow(pose: PilotPose, place: Place, seconds: number, { isWatching, isStarting, lowest }: Following): void {
     const { position, velocity } = pose;
     const isRound = place.level.course === null;
     const portrait = this.isPortrait();
@@ -122,7 +130,7 @@ export class Director {
     const isFarAway = !isWatching && this.focus.distanceTo(new THREE.Vector3(position.x, position.y, position.z)) > 14;
     this.focus.x = mix(this.focus.x, position.x, isFarAway ? 1 : follow);
     this.focus.z = mix(this.focus.z, position.z, isFarAway ? 1 : follow);
-    this.focus.y = mix(this.focus.y, Math.max(position.y, -4) + 1.3, isFarAway ? 1 : 1 - Math.exp(-7 * seconds));
+    this.focus.y = mix(this.focus.y, Math.max(position.y, lowest) + 1.3, isFarAway ? 1 : 1 - Math.exp(-7 * seconds));
     const speed = Math.hypot(velocity.x, velocity.y * 0.6, velocity.z);
     this.rush = mix(this.rush, isWatching ? 0 : clamp((speed - 5) / 8, 0, 1), 1 - Math.exp(-5 * seconds));
     const reach = (portrait ? 8.8 : 6.2) + (isRound ? 1 : 0) + (isWatching ? 2.2 : 0) + this.rush * 0.8;

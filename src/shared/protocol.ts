@@ -13,7 +13,9 @@ export interface PilotLook {
 
 /** A whole flight day in which some have to leave after every round, or one game for practice. */
 export type Plan = 'day' | LevelId;
-export const PLANS: readonly Plan[] = ['day', 'morning', 'rotor', 'rollers', 'signal', 'luggage', 'storm'];
+export const PLANS: readonly Plan[] = ['day', 'morning', 'climb', 'rotor', 'rollers', 'scarf', 'signal', 'luggage', 'rings', 'storm', 'lanterns'];
+/** More than any level has things that react to a touch. */
+export const MOST_TOUCHABLES = 700;
 export type Phase = 'lobby' | 'countdown' | 'running' | 'results' | 'closed';
 
 export interface Settings {
@@ -34,7 +36,9 @@ export interface PilotView {
   /** Place on the start grid. */
   place: number;
   checkpointIndex: number;
-  /** Seconds after the start signal when she arrived. */
+  /** What she has collected in this round: rings, or 1 if she wears a scarf. */
+  score: number;
+  /** Seconds after the start signal when she arrived, or had all rings. */
   finishedAfter: number | null;
   /** Seconds after the start signal when she fell off. */
   outAfter: number | null;
@@ -141,7 +145,7 @@ export function readClientMessage(text: string): ClientMessage | null {
       return { type: 'motion', motion: motion as Motion };
     }
     case 'touch':
-      return isCount(message.index, 200) ? { type: 'touch', index: message.index } : null;
+      return isCount(message.index, MOST_TOUCHABLES) ? { type: 'touch', index: message.index } : null;
     case 'profile': {
       const { name, look } = message;
       if (typeof name !== 'string' || !isRecord(look)) return null;

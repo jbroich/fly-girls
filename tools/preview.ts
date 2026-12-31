@@ -26,6 +26,8 @@ interface View {
   riders?: number;
   state?: Partial<LevelState>;
   beat?: number;
+  /** Those of the pilots who wear a scarf, by their place in the list. */
+  scarves?: number[];
 }
 
 await document.fonts.load('800 40px "Unbounded Variable"');
@@ -42,7 +44,7 @@ const figures = Array.from({ length: 100 }, (_, index) => (
 ));
 const crowd = new Crowd(world.scene);
 
-function view({ level, eye, target, courseTime = 5, groupSize = 16, pilots = [], grid = 0, riders = 0, state: change = {}, beat = 0.4 }: View): void {
+function view({ level, eye, target, courseTime = 5, groupSize = 16, pilots = [], grid = 0, riders = 0, state: change = {}, beat = 0.4, scarves = [] }: View): void {
   const state = Object.assign(LEVELS[level].createState(7, groupSize), change);
   const poses = new Map<number, PilotPose>();
   pilots.forEach(({ at: [x, y, z], ...pose }, index) => poses.set(index + 1, createPose({ x, y, z }, pose)));
@@ -62,7 +64,7 @@ function view({ level, eye, target, courseTime = 5, groupSize = 16, pilots = [],
   crowd.finish();
   camera.position.set(...eye);
   camera.lookAt(...target);
-  const moment = { courseTime, state, seconds: 1 / 30, time: courseTime + 20, beat, excitement: 1, focus: { x: target[0], y: 0, z: target[2] }, eye: camera.position, poses, ownId: 1, effects };
+  const moment = { courseTime, state, seconds: 1 / 30, time: courseTime + 20, beat, excitement: 1, focus: { x: target[0], y: 0, z: target[2] }, eye: camera.position, poses, scores: new Map(scarves.map((place) => [place + 1, 1])), ownId: 1, effects };
   for (let step = 0; step < 12; step++) {
     world.update({ ...moment, courseTime: courseTime - (12 - step) / 30 });
     effects.update(1 / 30);

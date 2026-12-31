@@ -130,7 +130,8 @@ export class Crew {
     return views.flatMap((view) => {
       if (view.id === this.ownId || !isStillFlying(view)) return [];
       const { position, velocity, facing, action } = this.pilots.get(view.id)!.pose;
-      return Math.abs(position.x - x) < 3 && Math.abs(position.z - z) < 3 ? [{ id: view.id, position, velocity, facing, action }] : [];
+      const { id, score } = view;
+      return Math.abs(position.x - x) < 3 && Math.abs(position.z - z) < 3 ? [{ id, position, velocity, facing, action, score }] : [];
     });
   }
 
@@ -192,7 +193,7 @@ export class Crew {
       else if (!hasFlown || view.outAfter !== null) pilot.isShown = false;
       else if (view.finishedAfter !== null) goToRest(pilot, view, level, courseTime);
       else {
-        const hasLost = level.course !== null && !view.isIn;
+        const hasLost = !view.isIn;
         const flight = hasLost ? Math.max(0, seconds - 0.35 - (view.place % 10) * 0.05) : 0;
         const floor = flight > 0 ? null : findFloor(level, { ...pose.position, y: pose.position.y + 0.6 }, courseTime, state);
         pilot.restFrom ??= { position: { ...pose.position, y: floor?.point.y ?? pose.position.y }, at: 0 };
@@ -326,11 +327,11 @@ function goToRest(pilot: PilotOnScreen, view: PilotView, level: Level, courseTim
   // Whoever has just joined finds everybody already in their places.
   pilot.restFrom ??= { position: { ...pilot.pose.position }, at: pilot.pose.position.y < -50 ? -Infinity : courseTime };
   const { position, at } = pilot.restFrom;
-  const target = level.course!.getRestPlace(Math.max(0, view.rank - 1));
+  const target = level.getRestPlace!(Math.max(0, view.rank - 1));
   const share = clamp((courseTime - at) / REST_SECONDS, 0, 1);
   const way = smoothStep(0, 1, share);
   pilot.pose.position = {
-    x: mix(position.x, target.x, way), y: mix(position.y, target.y, way) + Math.sin(share * Math.PI) * 1.9, z: mix(position.z, target.z, way),
+    x: mix(position.x, target.x, way), y: mix(position.y, target.y, way) + Math.sin(share * Math.PI) * Math.min(6, 1.9 + Math.hypot(target.x - position.x, target.z - position.z) * 0.12), z: mix(position.z, target.z, way),
   };
   pilot.pose.velocity = { x: 0, y: share < 1 ? 4 * (1 - share * 2) : 0, z: 0 };
   // Towards those who are still running

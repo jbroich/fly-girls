@@ -8,11 +8,15 @@ import { createLacquer, setAmbience } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
 import { Sky } from '../sky.ts';
 import { createBanner } from '../textures.ts';
+import { ClimbPlace } from './climb.ts';
+import { LanternsPlace } from './lanterns.ts';
 import { LuggagePlace } from './luggage.ts';
 import { MorningPlace } from './morning.ts';
 import type { Moment, Place } from './place.ts';
+import { RingsPlace } from './rings.ts';
 import { RollersPlace } from './rollers.ts';
 import { RotorPlace } from './rotor.ts';
+import { ScarfPlace } from './scarf.ts';
 import { SignalPlace } from './signal.ts';
 import { StormPlace } from './storm.ts';
 
@@ -22,7 +26,10 @@ const SHADOW_PIXELS = 2048;
 const MOST_CONTACTS = MAX_PILOTS;
 
 const PLACES: Record<LevelId, new () => Place> = {
-  morning: MorningPlace, rotor: RotorPlace, rollers: RollersPlace, signal: SignalPlace, luggage: LuggagePlace, storm: StormPlace,
+  morning: MorningPlace, climb: ClimbPlace,
+  rotor: RotorPlace, rollers: RollersPlace, scarf: ScarfPlace,
+  signal: SignalPlace, luggage: LuggagePlace, rings: RingsPlace,
+  storm: StormPlace, lanterns: LanternsPlace,
 };
 
 /** The scene with sky and light, and in it the place of the current level. */

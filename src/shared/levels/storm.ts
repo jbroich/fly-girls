@@ -237,9 +237,8 @@ export const STORM_LEVEL: Level = {
   name: 'Gewitternacht',
   task: 'Bleib auf dem Floß, bis alle anderen unten sind',
   hint: 'Runter von den Matten, die aufleuchten',
+  goal: 'last',
   seconds: 110,
-  isLastOneWinning: true,
-  fallHeight: -9,
   checkpoints: ONLY_START,
   slide: 15,
   course: null,
@@ -253,6 +252,8 @@ export const STORM_LEVEL: Level = {
     return createVector(x, 0.12, z);
   },
   // Everybody looks to the middle.
+  getFallHeight: () => -9,
+  getComeback: () => null,
   getFacing: (place, state) => getStart(place, state).angle,
   findSolidsNear,
   getWind,

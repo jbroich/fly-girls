@@ -1,4 +1,4 @@
-import { GRAVITY, RUN_SPEED, SHOVE_COOLDOWN, canShove } from '../body.ts';
+import { GRAVITY, RUN_SPEED, canShove } from '../body.ts';
 import type { Body, Neighbor } from '../body.ts';
 import { hasSomebodyInFront } from '../bot.ts';
 import type { Aim, Situation } from '../bot.ts';
@@ -62,8 +62,7 @@ export function findLanding({ position, velocity }: Body): { x: number; z: numbe
 function changeMood({ bot, body, courseTime, neighbors }: Situation, playground: Playground): void {
   const { mood, random } = bot;
   const chance = random();
-  const isReady = body.secondsSinceShove > SHOVE_COOLDOWN && canShove(body, courseTime);
-  const prey = isReady && chance < (0.1 + bot.cheek * 0.4) * playground.boldness ? findPrey(body.position, neighbors) : null;
+  const prey = canShove(body, courseTime) && chance < (0.1 + bot.cheek * 0.4) * playground.boldness ? findPrey(body.position, neighbors) : null;
   const { x, z } = playground.pick(random);
   Object.assign(mood, {
     kind: prey ? 'hunt' : chance > 0.88 ? 'hop' : 'roam', preyId: prey?.id ?? -1, x: prey?.position.x ?? x, z: prey?.position.z ?? z,

@@ -14,7 +14,9 @@ export type SolidLook =
   | 'propeller' | 'hub' | 'belt' | 'suitcase' | 'hatch'
   | 'cushion' | 'bridge' | 'beam' | 'windbreak' | 'ramp' | 'tyre' | 'post' | 'spring' | 'mailbag'
   | 'wall' | 'door' | 'stamp' | 'raft' | 'lawn' | 'hedge'
-  | 'disc' | 'piston' | 'rotor' | 'tower' | 'roller' | 'bumper' | 'tile' | 'crate';
+  | 'disc' | 'piston' | 'rotor' | 'tower' | 'roller' | 'bumper' | 'tile' | 'crate'
+  | 'cabinet' | 'drawer' | 'record' | 'arm' | 'lift' | 'glove'
+  | 'plaza' | 'carousel' | 'balcony' | 'turnstile' | 'buoy' | 'lantern';
 
 export interface Solid {
   index: number;

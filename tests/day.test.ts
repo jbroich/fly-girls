@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { LEVELS } from '../src/shared/levels/index.ts';
 import { MAX_PILOTS } from '../src/shared/protocol.ts';
+import { hasMadeIt } from '../src/shared/ranking.ts';
 import { TIMES } from '../src/shared/room.ts';
 import { createStage } from './support.ts';
 
@@ -21,9 +23,9 @@ test('a hundred start, whoever does not make it has to leave, and one wins the f
     assert.equal(view.phase, 'results');
     assert.equal(view.isDayOver, round === 3);
     assert.equal(view.nextAt === null, round === 3);
-    for (const { id, isIn, rank, finishedAfter, outAfter, place } of view.pilots) {
-      const hasMadeIt = view.level === 'morning' ? finishedAfter !== null : outAfter === null;
-      if (place < view.groupSize && round < 3) assert.equal(isIn, hasMadeIt || rank <= view.reserve);
+    for (const pilot of view.pilots) {
+      const { id, isIn, rank, place } = pilot;
+      if (place < view.groupSize && round < 3) assert.equal(isIn, hasMadeIt(LEVELS[view.level], pilot, view.reserve));
       if (isIn) continue;
       // Nobody gets back in, and her place stays.
       assert.equal(outBefore.get(id) ?? rank, rank);
@@ -47,7 +49,7 @@ test('a hundred start, whoever does not make it has to leave, and one wins the f
   // The next day starts with everybody, but the evening goes on.
   stage.send(mia, { type: 'start' });
   const next = stage.room.createView();
-  assert.deepEqual([next.level, next.groupSize], ['morning', 100]);
+  assert.deepEqual([LEVELS[next.level].goal, next.groupSize], ['arrive', 100]);
   assert.ok(next.pilots.every((pilot) => pilot.isIn && pilot.rank === 0));
   assert.ok(next.pilots.some((pilot) => pilot.isChampion && pilot.points === 99));
 });

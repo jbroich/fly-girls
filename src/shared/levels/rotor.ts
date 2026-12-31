@@ -179,9 +179,8 @@ export const ROTOR_LEVEL: Level = {
   name: 'Luftschraube',
   task: 'Halt dich auf der Nase, bis die Zeit um ist',
   hint: 'Unteres Blatt: springen. Oberes Blatt: unten bleiben',
+  goal: 'stay',
   seconds: ROUND_SECONDS,
-  isLastOneWinning: false,
-  fallHeight: -9,
   checkpoints: ONLY_START,
   slide: 0,
   course: null,
@@ -194,6 +193,8 @@ export const ROTOR_LEVEL: Level = {
     const { x, z } = getStart(place, state);
     return createVector(x, 0, z);
   },
+  getFallHeight: () => -9,
+  getComeback: () => null,
   getFacing: (place, state) => getStart(place, state).angle,
   findSolidsNear: () => list.solids,
   getWind: () => ({ x: 0, z: 0 }),

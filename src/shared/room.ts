@@ -13,7 +13,9 @@ import { COLOR_COUNT, HAIR_COUNT, MAX_PILOTS, SKIN_COUNT, cleanName } from './pr
 import type { ClientMessage, Motion, Phase, PilotLook, RoomView, ServerMessage, Settings } from './protocol.ts';
 import { getReserve, hasMadeIt, rankPilots } from './ranking.ts';
 import { judgeRace } from './rules/race.ts';
+import { collectRings } from './rules/rings.ts';
 import type { Pilot, Round } from './rules/round.ts';
+import { handOutScarves, passScarves } from './rules/scarf.ts';
 import { blowPuff, moveRaft } from './rules/storm.ts';
 import { judgeSurvival, takeOut } from './rules/survival.ts';
 
@@ -139,11 +141,12 @@ export class Room {
       view: {
         // Whoever comes during a flight day watches until the next one.
         id, name, look, isHost, isBot: brain !== null, isOnline, isIn: this.isDayOver, place, checkpointIndex: 0,
-        finishedAfter: null, outAfter: null, rank: 0, gained: 0, points: 0, isChampion: false,
+        score: 0, finishedAfter: null, outAfter: null, rank: 0, gained: 0, points: 0, isChampion: false,
       },
       motion: this.createStartMotion(place),
       motionAt: this.options.now(),
       puffedAt: 0,
+      safeUntil: 0,
       offlineSince: -Infinity,
       bot: brain ? { brain, body: createBody(this.level, this.state, place) } : null,
     });
@@ -228,12 +231,15 @@ export class Room {
     const now = this.options.now();
     const seconds = Math.min(2, (now - pilot.motionAt) / 1000);
     const action = ACTIONS[motion[7]];
-    // Nobody gets forward faster than a catapult. In a race, coming back after a fall is free, because it only costs way.
-    const moved = this.level.course ? pilot.motion[2] - motion[2] : Math.hypot(motion[0] - pilot.motion[0], motion[2] - pilot.motion[2]);
+    const comeback = this.level.getComeback(view.checkpointIndex, view.place, this.getCourseTime(), this.state);
+    // Nobody gets forward faster than a catapult. Coming back after a fall is free, because in a race it only costs way.
+    const moved = this.level.course ? pilot.motion[2] - motion[2]
+      : comeback && action === 'respawn' ? 0
+      : Math.hypot(motion[0] - pilot.motion[0], motion[2] - pilot.motion[2]);
     if (moved > 14 * seconds + 3 || Math.abs(motion[0]) > 200) return;
     pilot.motion = motion;
     pilot.motionAt = now;
-    if (action === 'ride' && !this.level.course) takeOut(pilot, this.createRound());
+    if (action === 'ride' && !comeback) takeOut(pilot, this.createRound());
   }
 
   private touch(index: number, { view, motion }: Pilot): void {
@@ -296,12 +302,13 @@ export class Room {
 
     // Those who only watch must not leave gaps on the grid.
     [...flying, ...this.pilots.filter(({ view }) => !view.isIn)].forEach((pilot, place) => {
-      Object.assign(pilot.view, { place, checkpointIndex: 0, finishedAfter: null, outAfter: null, rank: pilot.view.isIn ? 0 : pilot.view.rank });
+      Object.assign(pilot.view, { place, checkpointIndex: 0, score: 0, finishedAfter: null, outAfter: null, rank: pilot.view.isIn ? 0 : pilot.view.rank });
       pilot.motion = this.createStartMotion(place);
       pilot.motionAt = this.startsAt;
-      pilot.puffedAt = 0;
+      pilot.puffedAt = pilot.safeUntil = 0;
       if (pilot.bot) pilot.bot = { brain: createBot(this.options.random), body: createBody(this.level, this.state, place) };
     });
+    if (this.level.goal === 'scarf') handOutScarves(flying);
   }
 
   /** Has to be called regularly, about twenty times per second. */
@@ -310,8 +317,7 @@ export class Room {
     if (this.phase === 'countdown' || this.phase === 'running') this.moveBots();
     if (this.phase === 'running') {
       const round = this.createRound();
-      if (this.level.course) judgeRace(round, this.level.course);
-      else judgeSurvival(round);
+      this.judge(round);
       if (this.level.id === 'storm') moveRaft(round);
       if (this.options.now() >= this.endsAt) this.finishRound();
     }
@@ -327,11 +333,19 @@ export class Room {
     }
   }
 
+  private judge(round: Round): void {
+    const { goal, course } = this.level;
+    if (course) judgeRace(round, course);
+    else if (goal === 'scarf') passScarves(round);
+    else if (goal === 'rings') collectRings(round);
+    else judgeSurvival(round);
+  }
+
   private moveBots(): void {
     const { level, state } = this;
     const flying = this.flying().filter(({ view }) => view.outAfter === null && view.finishedAfter === null);
     const pilotOf = new Map(flying.map((pilot) => [pilot.view.id, pilot]));
-    const birds = flying.map(({ view, motion, bot }): Bird => ({ id: view.id, place: view.place, brain: bot?.brain ?? null, body: bot?.body ?? null, motion }));
+    const birds = flying.map(({ view, motion, bot }): Bird => ({ id: view.id, place: view.place, brain: bot?.brain ?? null, body: bot?.body ?? null, motion, score: view.score }));
     const courseTime = this.getCourseTime();
     this.simulatedUntil = moveFlock({
       level, state, birds, to: courseTime,
@@ -351,7 +365,7 @@ export class Room {
     this.phase = 'results';
     this.runCount++;
     const flying = this.flying();
-    const ranks = rankPilots(this.level.course !== null, flying.map(({ view, motion }) => ({ view, distance: -motion[2] })));
+    const ranks = rankPilots(this.level.goal, flying.map(({ view, motion }) => ({ view, distance: -motion[2] })));
     this.isDayOver = this.roundIndex >= this.levels.length - 1;
     this.nextAt = this.isDayOver ? null : this.options.now() + TIMES.breakSeconds * 1000;
     for (const { view } of flying) {

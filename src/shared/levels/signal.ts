@@ -152,9 +152,8 @@ export const SIGNAL_LEVEL: Level = {
   name: 'Funkzeichen',
   task: 'Stell dich auf das Zeichen, das der Tower funkt',
   hint: 'Merk dir, wo welches Zeichen liegt',
+  goal: 'stay',
   seconds: CALLS.at(-1)!.backAt,
-  isLastOneWinning: false,
-  fallHeight: -10,
   checkpoints: ONLY_START,
   slide: 0,
   course: null,
@@ -170,6 +169,8 @@ export const SIGNAL_LEVEL: Level = {
     const middle = (columns - 1) / 2;
     return createVector(((place % columns) - middle) * spacing, 0, (Math.floor(place / columns) - middle) * spacing);
   },
+  getFallHeight: () => -10,
+  getComeback: () => null,
   getFacing: () => 0,
   findSolidsNear,
   getWind: () => ({ x: 0, z: 0 }),

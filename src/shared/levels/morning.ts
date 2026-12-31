@@ -4,6 +4,7 @@ import {
 import type { Pose, Vec3 } from '../math.ts';
 import { createLevelState } from '../level.ts';
 import type { Checkpoint, Course, Level, LevelState, Section, Touchable } from '../level.ts';
+import { sortByDistance } from '../stretches.ts';
 import { SolidList } from '../solid.ts';
 import type { Solid } from '../solid.ts';
 
@@ -626,38 +627,6 @@ function buildSolids(): readonly Solid[] {
 
 const solids = buildSolids();
 
-/** The solids by stretches of the course, so that a pilot is only compared with what is close. */
-const STRETCH_LENGTH = 6;
-const stretches = new Map<number, Solid[]>();
-
-/** From where to where a solid can be, found by watching it for a while. */
-function findStretch(solid: Solid): [from: number, to: number] {
-  const state = createState(1, 2);
-  let [from, to] = [Infinity, -Infinity];
-  for (let courseTime = -1; courseTime < (solid.moves ? 60 : 0); courseTime += 0.4) {
-    const pose = solid.getPose(courseTime, state);
-    if (!pose) continue;
-    const isTurned = pose.rotation !== NO_ROTATION;
-    const reach = (solid.shape.kind === 'box' && !isTurned ? solid.shape.half.z : solid.reach) + 1.5;
-    from = Math.min(from, -pose.position.z - reach);
-    to = Math.max(to, -pose.position.z + reach);
-  }
-  return [from, to];
-}
-
-for (const solid of solids) {
-  const [from, to] = findStretch(solid);
-  for (let stretch = Math.floor(from / STRETCH_LENGTH); stretch <= Math.floor(to / STRETCH_LENGTH); stretch++) {
-    const list = stretches.get(stretch) ?? [];
-    list.push(solid);
-    stretches.set(stretch, list);
-  }
-}
-
-function findSolidsNear(point: Vec3): readonly Solid[] {
-  return stretches.get(Math.floor(-point.z / STRETCH_LENGTH)) ?? [];
-}
-
 function createState(seed: number, groupSize: number): LevelState {
   return createLevelState(seed, groupSize, { touches: touchables.map(() => NEVER) });
 }
@@ -668,7 +637,6 @@ export const MORNING_COURSE: Course = {
   startLine: START_LINE,
   finishDistance: FINISH_DISTANCE,
   getHeight: getCourseHeight,
-  getRestPlace: (order) => createVector(((order % REST_COLUMNS) - (REST_COLUMNS - 1) / 2) * 1.2, FINISH_HEIGHT, -(FINISH_DISTANCE + 5.4 + (Math.floor(order / REST_COLUMNS) % 8) * 1.1)),
 };
 
 export const MORNING_LEVEL: Level = {
@@ -676,9 +644,8 @@ export const MORNING_LEVEL: Level = {
   name: 'Morgenflug',
   task: 'Lauf ins Ziel, bevor die Zeit um ist',
   hint: '',
+  goal: 'arrive',
   seconds: 90,
-  isLastOneWinning: false,
-  fallHeight: -11,
   checkpoints: CHECKPOINTS,
   slide: 0,
   course: MORNING_COURSE,
@@ -688,8 +655,11 @@ export const MORNING_LEVEL: Level = {
   solids,
   createState,
   getSpawn,
+  getFallHeight: () => -11,
+  getComeback: (checkpointIndex, place) => getSpawn(checkpointIndex, place),
+  getRestPlace: (order) => createVector(((order % REST_COLUMNS) - (REST_COLUMNS - 1) / 2) * 1.2, FINISH_HEIGHT, -(FINISH_DISTANCE + 5.4 + (Math.floor(order / REST_COLUMNS) % 8) * 1.1)),
   getFacing: () => 0,
-  findSolidsNear,
+  findSolidsNear: sortByDistance(solids, createState(1, 2)),
   getWind,
   getBlast: getStampBlast,
 };

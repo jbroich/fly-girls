@@ -8,7 +8,13 @@ import type { Solid } from './solid.ts';
  * browsers therefore agree on every obstacle, and only what players change has to be sent.
  */
 
-export type LevelId = 'morning' | 'rotor' | 'rollers' | 'signal' | 'luggage' | 'storm';
+export type LevelId = 'morning' | 'climb' | 'rotor' | 'rollers' | 'scarf' | 'signal' | 'luggage' | 'rings' | 'storm' | 'lanterns';
+
+/**
+ * What gets somebody further: to arrive in time, not to fall until the end, to be the last one, to wear a
+ * scarf when the clock runs out, or to collect enough rings.
+ */
+export type Goal = 'arrive' | 'stay' | 'last' | 'scarf' | 'rings';
 
 export interface Checkpoint {
   distance: number;
@@ -30,8 +36,6 @@ export interface Course {
   finishDistance: number;
   /** Height of the floor at a distance from the start. */
   getHeight(distance: number): number;
-  /** Where the pilot stands and watches who arrived after so many others. */
-  getRestPlace(order: number): Vec3;
 }
 
 /** Something that reacts to being touched, for example a cushion that gives way or a door that bursts open. */
@@ -81,16 +85,15 @@ export interface Level {
   task: string;
   /** What helps in the first seconds. */
   hint: string;
-  /** The clock of a round. Whoever has not arrived by then is out, and whoever has not fallen gets further. */
+  goal: Goal;
+  /** The clock of a round. */
   seconds: number;
-  /** Whether the round goes on until only one is left, for the final. */
-  isLastOneWinning: boolean;
-  /** Whoever gets below has fallen off. */
-  fallHeight: number;
+  /** Seconds between two shoves, where it is not the usual time. */
+  shoveCooldown?: number;
   checkpoints: readonly Checkpoint[];
   /** How fast a slope of 45 degrees would pull somebody down, in meters per second. */
   slide: number;
-  /** The way of a race, or `null` where a fall is the end. */
+  /** The way of a race, or `null` in an arena. */
   course: Course | null;
   /** From this far away the camera looks at a round place in the beginning. */
   viewReach: number;
@@ -99,13 +102,21 @@ export interface Level {
   touchables: readonly Touchable[];
   solids: readonly Solid[];
   createState(seed: number, groupSize: number): LevelState;
-  /** Where somebody starts or, in a race, comes back. */
+  /** Where somebody starts, or stands at a checkpoint. */
   getSpawn(checkpointIndex: number, place: number, state: LevelState): Vec3;
+  /** Whoever gets below has fallen off. */
+  getFallHeight(courseTime: number, checkpointIndex: number): number;
+  /** Where somebody comes back after a fall, or `null` if that is the end. */
+  getComeback(checkpointIndex: number, place: number, courseTime: number, state: LevelState): Vec3 | null;
+  /** Where the pilot stands and watches who arrived after so many others. */
+  getRestPlace?(order: number): Vec3;
   /** Direction in which a pilot looks at the start. */
   getFacing(place: number, state: LevelState): number;
   /** The solids that could touch a pilot at this point. */
   findSolidsNear(point: Vec3): readonly Solid[];
   getWind(point: Vec3, courseTime: number, state: LevelState): { x: number; z: number };
+  /** How fast the air rises here, in meters per second. */
+  getUpdraft?(point: Vec3, courseTime: number, state: LevelState): number;
   /** A blow that hits the point within the last step. */
   getBlast?(point: Vec3, courseTime: number, seconds: number, state: LevelState): Vec3 | null;
 }

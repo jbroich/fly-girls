@@ -22,7 +22,7 @@ const DIVE_SPEED = 9;
 const DIVE_REST_SECONDS = 0.95;
 /** The arms push during the first part, then she has to catch her balance. */
 const SHOVE_SECONDS = 0.45;
-/** After a shove, the arms need so long until they can push again. */
+/** After a shove, the arms usually need so long until they can push again. */
 export const SHOVE_COOLDOWN = 4;
 /** On the start grid everybody stands within reach, so nobody can shove in the first moment. */
 export const FIRST_SHOVE = 3;
@@ -36,6 +36,8 @@ const BUMP_SPEED = 2.4;
 const TACKLE_SPEED = 5;
 const TUMBLE_SECONDS = 1.25;
 const MAX_FALL_SPEED = 24;
+/** How quickly rising air takes a pilot along, much stronger than gravity. */
+const UPDRAFT_ACCELERATION = 65;
 export const BODY_RADIUS = 0.42;
 /** Three balls on top of each other are the body. */
 const BALL_HEIGHTS = [0.42, 0.8, 1.15];
@@ -60,6 +62,8 @@ export interface Neighbor {
   velocity: Vec3;
   facing: number;
   action: Action;
+  /** Rings, or 1 for a scarf. */
+  score: number;
 }
 
 export type BodyEvent = 'jump' | 'land' | 'hit' | 'glide' | 'dive' | 'fall' | 'respawn' | 'bounce' | 'bump' | 'spring' | 'shove' | 'shoved' | 'out';
@@ -81,6 +85,7 @@ export interface Body {
   wasDiveHeld: boolean;
   wasShoveHeld: boolean;
   secondsSinceShove: number;
+  shoveCooldown: number;
   secondsSinceShoved: number;
   hasDived: boolean;
   checkpointIndex: number;
@@ -109,6 +114,7 @@ export function createBody(level: Level, state: LevelState, place: number): Body
     wasDiveHeld: false,
     wasShoveHeld: false,
     secondsSinceShove: SHOVE_COOLDOWN,
+    shoveCooldown: level.shoveCooldown ?? SHOVE_COOLDOWN,
     secondsSinceShoved: 10,
     hasDived: false,
     checkpointIndex: 0,
@@ -121,7 +127,13 @@ export function createBody(level: Level, state: LevelState, place: number): Body
 
 /** Whether her arms are ready to push. */
 export function canShove(body: Body, courseTime: number): boolean {
-  return courseTime >= FIRST_SHOVE && body.secondsSinceShove >= SHOVE_COOLDOWN;
+  return courseTime >= FIRST_SHOVE && body.secondsSinceShove >= body.shoveCooldown;
+}
+
+/** Seconds until her arms are ready, and which share of the wait is over. */
+export function getShoveWait(body: Body, courseTime: number): { seconds: number; share: number } {
+  const seconds = Math.max(body.shoveCooldown - body.secondsSinceShove, FIRST_SHOVE - courseTime, 0);
+  return { seconds, share: 1 - clamp(seconds / body.shoveCooldown, 0, 1) };
 }
 
 function setAction(body: Body, action: Action): void {
@@ -203,9 +215,8 @@ function findWayOut(local: Vec3, solid: Solid, pose: Pose): Contact {
   return { normal: rotateVector(nearestExit.normal, pose.rotation), depth: nearestExit.depth + BODY_RADIUS };
 }
 
-function respawn(level: Level, body: Body, state: LevelState): void {
-  const spawn = level.getSpawn(body.checkpointIndex, body.place, state);
-  body.position = { x: spawn.x, y: spawn.y + 5, z: spawn.z };
+function respawn(level: Level, body: Body, place: Vec3, state: LevelState): void {
+  body.position = { x: place.x, y: place.y + 5, z: place.z };
   body.velocity = { x: 0, y: 0, z: 0 };
   body.facing = level.getFacing(body.place, state);
   body.glideSeconds = GLIDE_SECONDS;
@@ -323,6 +334,13 @@ export function stepBody(level: Level, body: Body, controls: Controls, courseTim
   const isFloating = body.action === 'glide' || body.action === 'respawn';
   const fallLimit = isFloating ? (body.action === 'respawn' ? 5 : GLIDE_FALL_SPEED) : MAX_FALL_SPEED;
   velocity.y = Math.max(velocity.y, -fallLimit);
+  const updraft = body.action === 'respawn' ? 0 : (level.getUpdraft?.(body.position, courseTime, state) ?? 0);
+  if (updraft > 0 && updraft > velocity.y) {
+    velocity.y = moveTowards(velocity.y, updraft, UPDRAFT_ACCELERATION * STEP);
+    body.glideSeconds = GLIDE_SECONDS;
+    body.hasDived = false;
+    if (velocity.y > 0) body.isGrounded = false;
+  }
   if (body.isGrounded && body.groundNormal.y < 0.999) {
     // Follow the slope instead of hopping down it.
     const { groundNormal } = body;
@@ -353,14 +371,15 @@ export function stepBody(level: Level, body: Body, controls: Controls, courseTim
     if (!wasGrounded && fallSpeed > 3) body.events.push('land');
   }
 
-  if (body.position.y < level.fallHeight) {
+  if (body.position.y < level.getFallHeight(courseTime, body.checkpointIndex)) {
     body.events.push('fall');
-    if (!level.course) {
+    const comeback = level.getComeback(body.checkpointIndex, body.place, courseTime, state);
+    if (!comeback) {
       body.isOut = true;
       body.events.push('out');
       return;
     }
-    respawn(level, body, state);
+    respawn(level, body, comeback, state);
   }
   const next = level.checkpoints[body.checkpointIndex + 1];
   if (next && body.isGrounded && hasReached(body.position, next)) body.checkpointIndex++;

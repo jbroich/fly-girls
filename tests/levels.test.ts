@@ -6,6 +6,7 @@ import type { Level } from '../src/shared/level.ts';
 import { LEVELS, planFlightDay } from '../src/shared/levels/index.ts';
 import { COLUMN_COUNT, getPiece } from '../src/shared/levels/luggage.ts';
 import { DOOR_WALLS, FINISH_START, HALF_WIDTH, ISLANDS, LAWN_DROP, getLawnReach } from '../src/shared/levels/morning.ts';
+import { REST_DECK } from '../src/shared/levels/rings.ts';
 import { ROLLER_COUNT, TURNS, getSurfaceSpeed } from '../src/shared/levels/rollers.ts';
 import {
   PISTON_COUNT, RING_RADII, getLowAngle, getLowSpeed, getOuterRing, getPistonAngle, getPistonHeight, getRingAge, getSafeRadius, getSalvos,
@@ -35,8 +36,12 @@ for (const level of levels) {
   });
 }
 
-test('a fall is the end in every arena', () => {
-  for (const level of arenas) {
+/** Where a fall means that a pilot is out. */
+const deadly = levels.filter(({ goal }) => goal === 'stay' || goal === 'last');
+
+test('a fall is the end where staying up is what counts', () => {
+  assert.equal(deadly.length, 6);
+  for (const level of deadly) {
     const state = level.createState(5, 36);
     const body = createBody(level, state, 3);
     body.position = { x: 60, y: 0, z: 0 };
@@ -45,8 +50,24 @@ test('a fall is the end in every arena', () => {
   }
 });
 
+test('whoever falls while hunting scarves or rings lands on the field again, wherever that is', () => {
+  for (const level of arenas.filter((arena) => !deadly.includes(arena))) {
+    for (const groupSize of [4, 60]) {
+      const state = level.createState(5, groupSize);
+      for (let place = 0; place < 12; place++) {
+        const body = createBody(level, state, place);
+        body.position = { x: 60, y: 0, z: 0 };
+        let time = 3 + place * 2.7;
+        const until = time + 7;
+        for (; time < until; time += STEP) stepBody(level, body, IDLE, time, state, []);
+        assert.ok(!body.isOut && body.position.y > -3 && Math.hypot(body.position.x, body.position.z) < 25, `${level.id}, place ${place} of ${groupSize}`);
+      }
+    }
+  }
+});
+
 test('nobody can just stand still until the end', () => {
-  for (const level of arenas) {
+  for (const level of deadly) {
     const state = level.createState(5, 20);
     const standing = Array.from({ length: 20 }, (_, place) => createBody(level, state, place));
     for (let time = 0; time < 75; time += STEP) for (const body of standing) stepBody(level, body, IDLE, time, state, []);
@@ -101,9 +122,20 @@ test('every wall of luggage has a way through, and never less than before', () =
   }
 });
 
+test('for those who are through there is a place with some space for each', () => {
+  for (const level of [LEVELS.climb, LEVELS.rings]) {
+    const places = Array.from({ length: 60 }, (_, order) => level.getRestPlace!(order));
+    places.forEach((place, order) => {
+      if (level.course) assert.ok(-place.z > level.course.finishDistance + 2 && hasFloor(level, place, 5, level.createState(1, 100)), `place ${order}`);
+      else assert.ok(Math.abs(place.x - REST_DECK.x) < REST_DECK.width / 2 && Math.abs(place.z - REST_DECK.z) < REST_DECK.depth / 2, `place ${order}`);
+      assert.ok(places.slice(0, order).every((other) => Math.hypot(other.x - place.x, other.z - place.z) > 1));
+    });
+  }
+});
+
 test('those who have arrived stand behind the finish, each in her own place', () => {
   const course = LEVELS.morning.course!;
-  const places = Array.from({ length: 60 }, (_, order) => course.getRestPlace(order));
+  const places = Array.from({ length: 60 }, (_, order) => LEVELS.morning.getRestPlace!(order));
   places.forEach((place, order) => {
     assert.ok(-place.z > course.finishDistance + 2);
     assert.ok(hasFloor(LEVELS.morning, place, 5, LEVELS.morning.createState(1, 100)), `place ${order}`);
@@ -112,15 +144,16 @@ test('those who have arrived stand behind the finish, each in her own place', ()
   assert.ok(course.finishDistance > FINISH_START);
 });
 
-test('a flight day starts with the race and ends on the raft, and in between the games change', () => {
+test('a flight day starts with a race and ends with a final, in between the games change, and every level has its turn', () => {
   const plans = [0, 0.3, 0.6, 0.99].map((chance) => planFlightDay(() => chance));
   for (const plan of plans) {
     assert.equal(plan.length, 4);
-    assert.equal(plan[0], 'morning');
-    assert.equal(plan.at(-1), 'storm');
+    assert.equal(LEVELS[plan[0]!].goal, 'arrive');
+    assert.equal(LEVELS[plan.at(-1)!].goal, 'last');
+    assert.ok(plan.slice(1, -1).every((id) => LEVELS[id].goal !== 'last'));
     assert.equal(new Set(plan).size, 4);
   }
-  assert.ok(new Set(plans.map((plan) => plan.join())).size > 1);
+  assert.deepEqual(new Set(plans.flat()), new Set(Object.keys(LEVELS)));
 });
 
 test('whoever is there in time or still up at the end gets further, everybody else is out', () => {
@@ -128,10 +161,14 @@ test('whoever is there in time or still up at the end gets further, everybody el
   const reserve = getReserve(LEVELS.morning, false, 100);
   assert.equal(hasMadeIt(LEVELS.morning, fly({ finishedAfter: 80 }), reserve), true, 'arrived late, but in time');
   assert.equal(hasMadeIt(LEVELS.morning, fly({}), reserve), false, 'still on the way');
-  for (const level of arenas.filter((arena) => !arena.isLastOneWinning)) {
+  for (const level of arenas.filter((arena) => arena.goal === 'stay')) {
     assert.equal(hasMadeIt(level, fly({}), reserve), true, `${level.id}: still up`);
     assert.equal(hasMadeIt(level, fly({ outAfter: 50 }), reserve), false, `${level.id}: fallen`);
   }
+  assert.equal(hasMadeIt(LEVELS.scarf, fly({ score: 1 }), getReserve(LEVELS.scarf, false, 60)), true, 'wears a scarf');
+  assert.equal(hasMadeIt(LEVELS.scarf, fly({ score: 0 }), getReserve(LEVELS.scarf, false, 60)), false, 'without a scarf');
+  assert.equal(hasMadeIt(LEVELS.rings, fly({ finishedAfter: 40, score: 7 }), getReserve(LEVELS.rings, false, 60)), true, 'has all rings');
+  assert.equal(hasMadeIt(LEVELS.rings, fly({ score: 6 }), getReserve(LEVELS.rings, false, 60)), false, 'one ring is missing');
   assert.equal(hasMadeIt(LEVELS.storm, fly({ rank: 2 }), getReserve(LEVELS.storm, true, 20)), false);
   assert.equal(hasMadeIt(LEVELS.storm, fly({ rank: 1 }), getReserve(LEVELS.storm, true, 20)), true);
 });

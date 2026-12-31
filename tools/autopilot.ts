@@ -34,7 +34,9 @@ async function play(link: string): Promise<void> {
   let state: LevelState = level.createState(1, 2);
   let simulated = 0;
   let bot = createBot(Math.random);
+  let everybody: Neighbor[] = [];
   let others = new NeighborGrid<{ neighbor: Neighbor }>([]);
+  const getScore = (id: number): number => room?.pilots.find((pilot) => pilot.id === id)?.score ?? 0;
 
   function prepareRound(view: RoomView): void {
     const own = view.pilots.find((pilot) => pilot.id === pilotId)!;
@@ -65,7 +67,8 @@ async function play(link: string): Promise<void> {
     } else if (message.type === 'touch') state.touches[message.index] = message.courseTime;
     else if (message.type === 'state') Object.assign(state, message.change);
     else if (message.type === 'motions') {
-      others = new NeighborGrid(message.motions.map(([id, ...motion]) => ({ neighbor: readNeighbor(id, motion) })));
+      everybody = message.motions.map(([id, ...motion]) => readNeighbor({ id, motion, score: getScore(id) }));
+      others = new NeighborGrid(everybody.map((neighbor) => ({ neighbor })));
     }
   });
   const timer = setInterval(() => {
@@ -78,7 +81,7 @@ async function play(link: string): Promise<void> {
     while (simulated + STEP <= courseTime) {
       simulated += STEP;
       const neighbors = others.find(pilot.position.x, pilot.position.z, pilotId);
-      stepBody(level, pilot, steerBot({ level, state, bot, body: pilot, pilotId, place, courseTime: simulated, neighbors }), simulated, state, neighbors);
+      stepBody(level, pilot, steerBot({ level, state, bot, body: pilot, pilotId, place, courseTime: simulated, score: getScore(pilotId), neighbors, everybody }), simulated, state, neighbors);
       for (const index of pilot.touched) send({ type: 'touch', index });
     }
     send({ type: 'motion', motion: createMotion(pilot) });

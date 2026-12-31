@@ -3,7 +3,7 @@ import { MusicPlayer } from './music.ts';
 
 /* All effects are made here, only the music is recorded. */
 
-type Effect = 'jump' | 'land' | 'hit' | 'glide' | 'dive' | 'fall' | 'bounce' | 'bump' | 'spring' | 'shove' | 'shoved' | 'respawn' | 'checkpoint' | 'finish' | 'tick' | 'go' | 'click' | 'win' | 'lose' | 'out' | 'puff' | 'warn' | 'backfire' | 'thunder' | 'door' | 'stamp' | 'signal' | 'drop' | 'ready' | 'switch';
+type Effect = 'jump' | 'land' | 'hit' | 'glide' | 'dive' | 'fall' | 'bounce' | 'bump' | 'spring' | 'shove' | 'shoved' | 'respawn' | 'checkpoint' | 'finish' | 'tick' | 'go' | 'click' | 'win' | 'lose' | 'out' | 'puff' | 'warn' | 'backfire' | 'thunder' | 'door' | 'stamp' | 'signal' | 'drop' | 'ready' | 'switch' | 'ring' | 'scarf' | 'robbed' | 'punch';
 
 const EFFECT_VOLUME = 0.8;
 const MUSIC_VOLUME = 0.5;
@@ -147,6 +147,16 @@ export class Sound {
         this.playNoise(4200, 500, 0.16, 0.6);
         this.playNoise(240, 55, 1.5, 1.1, 0.04);
         return this.playTone('sine', 110, 28, 0.9, 0.5);
+      case 'ring': return playNotes([12, 19, 24], 0.05, 0.2);
+      case 'scarf':
+        this.playNoise(900, 3200, 0.18, 0.25);
+        return playNotes([7, 12, 16, 19], 0.05, 0.22);
+      case 'robbed':
+        this.playNoise(3000, 600, 0.22, 0.3);
+        return playNotes([7, 3, -2], 0.09, 0.22);
+      case 'punch':
+        this.playNoise(500, 1700, 0.12, 0.35);
+        return this.playTone('sine', 240, 80, 0.16, 0.4, 0.08);
       case 'win': return playNotes([0, 4, 7, 12, 7, 12, 16], 0.12, 0.22);
       case 'lose': return playNotes([4, 2, 0, -5], 0.18, 0.2);
     }

@@ -1,15 +1,16 @@
 import '@fontsource-variable/unbounded/wght.css';
 import '@fontsource-variable/figtree/wght.css';
-import { FIRST_SHOVE, SHOVE_COOLDOWN, STEP, canShove, createBody, stepBody } from '../shared/body.ts';
+import { STEP, canShove, createBody, getShoveWait, stepBody } from '../shared/body.ts';
 import type { Body } from '../shared/body.ts';
 import { applyChange } from '../shared/change.ts';
 import { createMotion } from '../shared/flock.ts';
-import type { Level, LevelState } from '../shared/level.ts';
+import type { Goal, Level, LevelState } from '../shared/level.ts';
 import { LEVELS } from '../shared/levels/index.ts';
 import { FIRST_DOOR } from '../shared/levels/morning.ts';
+import { RING_GOAL } from '../shared/levels/rings.ts';
 import { getCall, getField } from '../shared/levels/signal.ts';
 import { getPuffPause } from '../shared/levels/storm.ts';
-import { clamp, mix } from '../shared/math.ts';
+import { mix } from '../shared/math.ts';
 import type { Vec3 } from '../shared/math.ts';
 import type { ClientMessage, PilotLook, PilotView, RoomView, ServerMessage } from '../shared/protocol.ts';
 import { rankPilots } from '../shared/ranking.ts';
@@ -45,8 +46,12 @@ const OWN_END_SECONDS = 2.2;
 const OTHER_END_SECONDS = 1.3;
 /** After a round everybody dances for a moment, then the curtain closes. */
 const CHEER_SECONDS = 2.5;
-/** A race gets hurried when it is over so soon. */
-const HURRY_SECONDS = 25;
+/** The last seconds of a clock that somebody runs against, when the music gets faster. */
+const HURRY_SECONDS: Record<Goal, number> = { arrive: 25, rings: 20, scarf: 15, stay: 0, last: 0 };
+/** What the end means for whoever did not make it, but has not fallen either. */
+const MISSED: Record<Goal, string> = { arrive: 'Zu spät!', rings: 'Zu wenig Ringe!', scarf: 'Kein Schal!', stay: 'Raus!', last: 'Raus!' };
+/** From here on a fall is over, and the camera stays above. */
+const FALL_VIEW = 6;
 const LAST_TICKS = 5;
 const PROFILE_KEY = 'fly-girls-profile';
 
@@ -231,7 +236,7 @@ async function start(): Promise<void> {
   }
 
   let bigTimer = 0;
-  function showForAMoment(text: string, milliseconds = 1600, line = ''): void {
+  function showForAMoment(text: string, milliseconds = 1600, line?: string): void {
     hud.showBig(text, line);
     clearTimeout(bigTimer);
     bigTimer = window.setTimeout(() => hud.showBig(''), milliseconds);
@@ -246,7 +251,7 @@ async function start(): Promise<void> {
       const eye = director.camera.position;
       const isNear = position !== undefined && Math.hypot(position.x - eye.x, position.z - eye.z) < 40;
       if (position && (isOwn || isNear)) effects.addConfetti(position, isOwn ? 130 : 16);
-      if (view && !isOwn && !view.isBot) hud.showToast(`${view.name} ist im Ziel`);
+      if (view && !isOwn && !view.isBot) hud.showToast(level.goal === 'rings' ? `${view.name} hat alle Ringe` : `${view.name} ist im Ziel`);
       if (!isOwn) return;
       sound.play('finish');
       showForAMoment(rank === 1 ? 'Erste!' : 'Geschafft!');
@@ -297,11 +302,30 @@ async function start(): Promise<void> {
       }
     }
     if (!isRound) body = null;
+    if (own && ownBefore && !isNewRound && next.phase === 'running') showScore(own, ownBefore.score);
     if (next.phase === 'results' && previous?.phase === 'running' && own) showEnd(next, own, ownBefore?.isIn ?? false);
     input.setActive(isRound, isRound && isWatching());
     updateScene(next);
     showPage(next);
     if (scene === 'menu' && previous?.settings.plan !== next.settings.plan) prepareNextLevel(next);
+  }
+
+  /** A ring more, or a scarf that has changed its owner. */
+  function showScore(own: PilotView, before: number): void {
+    if (own.score === before) return;
+    const position = crew.getPose(pilotId)?.position;
+    if (own.score < before) {
+      sound.play('robbed');
+      director.shakeBy(0.35);
+      return showForAMoment('Schal weg!', 900);
+    }
+    if (position) effects.addConfetti(position, 40);
+    if (level.goal === 'scarf') {
+      sound.play('scarf');
+      return showForAMoment('Schal!', 900);
+    }
+    sound.play('ring');
+    if (own.score < RING_GOAL) showForAMoment(`${own.score} von ${RING_GOAL}`, 800);
   }
 
   /** What the end of a round means for the own pilot, right where she is. */
@@ -312,8 +336,8 @@ async function start(): Promise<void> {
     const isNews = own.finishedAfter === null && own.outAfter === null;
     if (!hasFlown) return showForAMoment('Ende!', CHEER_SECONDS * 1000, line);
     sound.play(own.isIn ? 'win' : 'lose');
-    const hasWon = view.isDayOver && isFlightDay(view) && own.rank === 1;
-    showForAMoment(hasWon ? 'Sieg!' : !isNews ? 'Ende!' : own.isIn ? 'Weiter!' : 'Zu spät!', CHEER_SECONDS * 1000, line);
+    const hasWon = view.isDayOver && (isFlightDay(view) || level.goal === 'last') && own.rank === 1;
+    showForAMoment(hasWon ? 'Sieg!' : !isNews ? 'Ende!' : own.isIn ? 'Weiter!' : MISSED[level.goal], CHEER_SECONDS * 1000, line);
     const position = crew.getPose(pilotId)?.position;
     if (own.isIn && position) effects.addConfetti({ ...position, y: position.y + 1 }, 160);
   }
@@ -496,7 +520,7 @@ async function start(): Promise<void> {
     else if (isRiding()) director.showRider(pose, seconds);
     else {
       if (!body) input.easeYaw(level.course ? 0 : Math.atan2(pose.position.x, pose.position.z), seconds);
-      director.follow(pose, world.place, seconds, body === null, courseTime < -2.2);
+      director.follow(pose, world.place, seconds, { isWatching: body === null, isStarting: courseTime < -2.2, lowest: level.getFallHeight(courseTime, 0) + FALL_VIEW });
     }
     return pose.position;
   }
@@ -522,12 +546,12 @@ async function start(): Promise<void> {
     lastCount = count;
   }
 
-  /** The last seconds count down, and a race calls for a final sprint. */
+  /** The last seconds count down, and a clock to run against calls for a final sprint. */
   function showLastSeconds(secondsLeft: number): void {
     const isCrossing = (seconds: number): boolean => lastSecondsLeft > seconds && secondsLeft <= seconds;
     const own = findView(pilotId);
-    if (room?.phase === 'running' && !level.isLastOneWinning) {
-      if (level.course && isCrossing(HURRY_SECONDS) && own && isStillFlying(own)) {
+    if (room?.phase === 'running' && level.goal !== 'last') {
+      if (isCrossing(HURRY_SECONDS[level.goal]) && HURRY_SECONDS[level.goal] > 0 && own && isStillFlying(own)) {
         showForAMoment('Endspurt!', 1400);
         sound.play('go');
       }
@@ -538,8 +562,7 @@ async function start(): Promise<void> {
 
   function showShove(courseTime: number, time: number): void {
     hud.showShove(body, courseTime);
-    const wait = body ? Math.max(SHOVE_COOLDOWN - body.secondsSinceShove, FIRST_SHOVE - courseTime) : 0;
-    crew.showReadiness(1 - clamp(wait / SHOVE_COOLDOWN, 0, 1), time);
+    crew.showReadiness(body ? getShoveWait(body, courseTime).share : 1, time);
   }
 
   /** Everything that is not a flight: where everybody stands and what the camera looks at. */
@@ -550,7 +573,9 @@ async function start(): Promise<void> {
       crew.celebrate({ room: view, level, state, courseTime, serverNow: getServerNow() }, sinceEnd, director.camera.position);
       if (sinceEnd > CHEER_SECONDS) closeCurtain();
       const own = findView(pilotId);
-      const watched = own && own.place < view.groupSize && own.outAfter === null ? own : findView(watchedId);
+      // Whoever is out sees the one who has won, or the one she has been watching.
+      const other = level.goal === 'last' ? view.pilots.find(({ rank }) => rank === 1) : findView(watchedId);
+      const watched = own && own.place < view.groupSize && own.outAfter === null ? own : other;
       const pose = watched?.outAfter === null ? crew.getPose(watched.id) : undefined;
       const { finishDistance, getHeight } = level.course ?? { finishDistance: 0, getHeight: () => 0 };
       const focus = pose?.position ?? { x: 0, y: getHeight(finishDistance), z: -finishDistance };
@@ -595,8 +620,8 @@ async function start(): Promise<void> {
     const isFlying = isInRound();
     const secondsLeft = (room.endsAt - Math.max(getServerNow(), room.startsAt)) / 1000;
     const isLastGame = isFlightDay(room) && room.round === room.levels.length - 1;
-    const isFinale = room.phase === 'running' && (isLastGame || (level.course !== null && secondsLeft < HURRY_SECONDS + 1));
-    const cue = conductor.findCue({ isFlying, round: room.round, isStorm: level.id === 'storm', isHurried: isFinale, courseTime, time });
+    const isFinale = room.phase === 'running' && (isLastGame || secondsLeft < HURRY_SECONDS[level.goal] + 1);
+    const cue = conductor.findCue({ isFlying, round: room.round, isLastOneWinning: level.goal === 'last', isHurried: isFinale, courseTime, time });
     const beat = getBeat(cue);
 
     let focus: Vec3;
@@ -623,6 +648,7 @@ async function start(): Promise<void> {
       state: isFlying || scene === 'cheer' ? state : calmState,
       excitement: isFinale || scene === 'cheer' || scene === 'ceremony' ? 1 : 0.6,
       poses: crew.getDrawnPoses(),
+      scores: new Map(room.pilots.map(({ id, score }) => [id, score])),
     };
     world.update(moment);
     effects.update(seconds);
@@ -637,7 +663,7 @@ async function start(): Promise<void> {
     const watchable = isWatching() ? findWatchable(view) : [];
     hud.showRun(view, {
       secondsLeft, courseTime, standings,
-      place: body && level.course && courseTime > 0 ? (rankPilots(true, standings).get(pilotId) ?? null) : null,
+      place: body && level.course && courseTime > 0 ? (rankPilots(level.goal, standings).get(pilotId) ?? null) : null,
       ownDistance: body ? -body.position.z : null,
       puffWait: isRiding() ? getPuffWait(courseTime) : null,
       sign: call && courseTime > call.calledAt && courseTime < call.backAt ? getField(call, state).called : null,
