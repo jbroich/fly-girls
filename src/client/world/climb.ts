@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   CABINET_END, CABINET_START, CABINET_STEPS, CHECKPOINTS, CLIMB_LEVEL, COURSE_END, FANS, FAN_LEDGES, FAN_RADIUS, FAN_START, FINISH_DISTANCE, GLOVES, GLOVE_HALF, GLOVE_WARNING, HALF_WIDTH,
-  LIFT_COLUMNS, LIFT_DISTANCE, LIFT_END, LIFT_HALF, LIFT_RISE, LIFT_START, RECORDS, STAIRS_END, SUMMIT, getClimbHeight, getCloudHeight, getFanStrength, getGloveSeconds, getLiftX, getStairFront,
+  LIFT_COLUMNS, LIFT_DISTANCE, MARBLE_RADIUS, MARBLE_SLOT, LIFT_END, LIFT_HALF, LIFT_RISE, LIFT_START, RECORDS, STAIRS_END, SUMMIT, getClimbHeight, getCloudHeight, getFanStrength, getFanX, getGloveSeconds, getLiftX, getStairFront,
 } from '../../shared/levels/climb.ts';
 import { clamp, hashNumber } from '../../shared/math.ts';
 import type { Solid } from '../../shared/solid.ts';
@@ -11,7 +11,7 @@ import { ball, block, join, pill, ring, tube } from '../shapes.ts';
 import { MORNING } from '../sky.ts';
 import type { CloudPlan, Raft, Weather } from '../sky.ts';
 import { createChecks } from '../textures.ts';
-import { createArm, createCabinet, createCoil, createDrawer, createGlove, createLift, createRecord } from './gadgets.ts';
+import { createArm, createCabinet, createCoil, createDrawer, createGlove, createLift, createMarble, createRecord } from './gadgets.ts';
 import { getIsletDepth } from './islands.ts';
 import type { Islet } from './islands.ts';
 import { Place, createHalo, createSequence, createShell, fadeAlongY, getMaterial } from './place.ts';
@@ -50,8 +50,7 @@ export class ClimbPlace extends Place {
   private barrier: THREE.Object3D | null = null;
   private barrierDrop = 0;
   private readonly gloves: { object: THREE.Object3D; coil: THREE.Mesh; index: number }[] = [];
-  private readonly propellers: THREE.Object3D[] = [];
-  private readonly columns: THREE.Mesh[] = [];
+  private readonly fans: { object: THREE.Object3D; propeller: THREE.Object3D; column: THREE.Object3D }[] = [];
   private readonly streaks: THREE.InstancedMesh;
   private readonly puffs: THREE.InstancedMesh;
   private readonly depths: THREE.Mesh;
@@ -84,7 +83,7 @@ export class ClimbPlace extends Place {
 
   protected override createSpecial(solid: Solid): THREE.BufferGeometry | null {
     const { look, shape, variant } = solid;
-    if (shape.kind === 'cylinder') return look === 'record' ? createRecord(shape.radius, shape.halfHeight, variant) : super.createSpecial(solid);
+    if (shape.kind === 'cylinder') return look === 'record' ? createRecord(shape.radius, shape.halfHeight, variant) : look === 'marble' ? createMarble(shape.radius, variant) : super.createSpecial(solid);
     switch (look) {
       case 'drawer': return createDrawer(shape.half, variant);
       case 'arm': return createArm(shape.half);
@@ -133,6 +132,11 @@ export class ClimbPlace extends Place {
     for (const { from, to, top } of FAN_LEDGES) addLegs(from, to, top);
     addLegs(getStairFront(0), STAIRS_END, SUMMIT - 5);
     addLegs(STAIRS_END, COURSE_END, SUMMIT);
+    // The slot at the foot of the cabinet that swallows the marbles
+    parts.push(
+      block(HALF_WIDTH * 2 - 0.5, 0.03, MARBLE_RADIUS * 2 + 0.7, 0.01, '#20283f', { at: [0, 0.012, -MARBLE_SLOT] }),
+      ...[-1, 1].flatMap((side) => Array.from({ length: 14 }, (_, stripe) => block((HALF_WIDTH * 2 - 0.5) / 14, 0.07, 0.24, 0.03, stripe % 2 ? PALETTE.sun : PALETTE.ink, { at: [((stripe + 0.5) / 14 - 0.5) * (HALF_WIDTH * 2 - 0.5), 0.03, -MARBLE_SLOT + side * (MARBLE_RADIUS + 0.45)] }))),
+    );
     // The machine room that the rods of the lifts come out of
     parts.push(block(HALF_WIDTH * 2 + 1, 2.4, LIFT_HALF.z * 2 + 0.6, 0.5, PALETTE.petrol, { at: [0, lifts - 5, -LIFT_DISTANCE] }), block(HALF_WIDTH * 2 + 1.4, 0.4, LIFT_HALF.z * 2 + 1, 0.15, PALETTE.sun, { at: [0, lifts - 3.8, -LIFT_DISTANCE] }));
     for (let column = 0; column < LIFT_COLUMNS; column++) parts.push(tube(0.9, 1, 0.8, PALETTE.coral, { at: [getLiftX(column), lifts - 3.6, -LIFT_DISTANCE] }, 22));
@@ -153,23 +157,31 @@ export class ClimbPlace extends Place {
   }
 
   private createFans(): void {
-    const parts: THREE.BufferGeometry[] = [];
-    for (const { x, distance, bottom, top } of FANS) {
-      parts.push(
-        ring(FAN_RADIUS + 0.25, 0.3, PALETTE.coral, { at: [x, bottom + 0.35, -distance], turn: [Math.PI / 2, 0, 0] }), tube(FAN_RADIUS + 0.35, FAN_RADIUS * 0.7, 1.7, PALETTE.petrol, { at: [x, bottom - 0.7, -distance] }, 28),
-        tube(0.6, 0.6, 22, PALETTE.steel, { at: [x, bottom - 12, -distance] }, 16), ...[0, 1, 2].map((bar) => pill(0.06, FAN_RADIUS * 2, PALETTE.cream, { at: [x, bottom + 0.55, -distance], turn: [Math.PI / 2, 0, (bar / 3) * Math.PI] })),
-      );
-      const propeller = this.addMesh(createLyingPropeller(FAN_RADIUS * 0.95));
-      propeller.position.set(x, bottom, -distance);
+    const rails: THREE.BufferGeometry[] = [];
+    for (const { x, distance, bottom, top, sway } of FANS) {
+      const fan = new THREE.Group();
+      fan.position.set(x, bottom, -distance);
+      this.group.add(fan);
+      this.addMesh(join([
+        ring(FAN_RADIUS + 0.25, 0.3, sway ? PALETTE.cobalt : PALETTE.coral, { at: [0, 0.35, 0], turn: [Math.PI / 2, 0, 0] }), tube(FAN_RADIUS + 0.35, FAN_RADIUS * 0.7, 1.7, PALETTE.petrol, { at: [0, -0.7, 0] }, 28),
+        ...(sway ? [block(2.6, 0.7, 2.2, 0.2, PALETTE.sun, { at: [0, -1.9, 0] })] : [tube(0.6, 0.6, 22, PALETTE.steel, { at: [0, -12, 0] }, 16)]),
+        ...Array.from({ length: 10 }, (_, bolt) => ball(0.09, PALETTE.sun, { at: [Math.cos((bolt / 10) * Math.PI * 2) * (FAN_RADIUS + 0.28), 0.62, Math.sin((bolt / 10) * Math.PI * 2) * (FAN_RADIUS + 0.28)] }, 6)),
+        ...[0, 1, 2].map((bar) => pill(0.06, FAN_RADIUS * 2, PALETTE.cream, { at: [0, 0.55, 0], turn: [Math.PI / 2, 0, (bar / 3) * Math.PI] })),
+      ]), painted, fan).castShadow = false;
+      if (sway && x < 0) {
+        // The rail that both of them drive on
+        rails.push(block(HALF_WIDTH * 2 + 1, 0.4, 0.5, 0.12, PALETTE.steel, { at: [0, bottom - 2.4, -distance + 0.7] }), block(HALF_WIDTH * 2 + 1, 0.4, 0.5, 0.12, PALETTE.steel, { at: [0, bottom - 2.4, -distance - 0.7] }));
+        for (const side of [-1, 1]) rails.push(block(0.8, 1.2, 2.4, 0.2, PALETTE.coral, { at: [side * (HALF_WIDTH + 0.6), bottom - 2.2, -distance] }), pill(0.35, 22, PALETTE.steel, { at: [side * (HALF_WIDTH - 1), bottom - 13.5, -distance] }));
+      }
+      const propeller = this.addMesh(createLyingPropeller(FAN_RADIUS * 0.95), painted, fan);
       propeller.scale.y = 0.35;
-      this.propellers.push(propeller);
       const height = top - bottom;
       const column = new THREE.Mesh(fadeAlongY(new THREE.CylinderGeometry(FAN_RADIUS * 1.05, FAN_RADIUS * 0.85, height, 26, 1, true).translate(0, height / 2, 0), (share) => (1 - share) ** 0.8 * Math.min(1, share * 6)), createHalo('#bfeaff', 0.34));
-      column.position.set(x, bottom + 0.5, -distance);
-      this.columns.push(column);
-      this.group.add(column);
+      column.position.y = 0.5;
+      fan.add(column);
+      this.fans.push({ object: fan, propeller, column });
     }
-    this.addMesh(join(parts)).castShadow = false;
+    this.addMesh(join(rails)).castShadow = false;
   }
 
   private createSigns(): void {
@@ -220,9 +232,11 @@ export class ClimbPlace extends Place {
     }
     FANS.forEach((fan, index) => {
       const strength = getFanStrength(fan, courseTime);
-      this.propellers[index]!.rotation.y += seconds * (1.5 + 24 * strength);
-      this.columns[index]!.visible = strength > 0.02;
-      this.columns[index]!.scale.set(1, Math.max(0.01, strength), 1);
+      const { object, propeller, column } = this.fans[index]!;
+      object.position.x = getFanX(fan, courseTime);
+      propeller.rotation.y += seconds * (1.5 + 24 * strength);
+      column.visible = strength > 0.02;
+      column.scale.set(1, Math.max(0.01, strength), 1);
     });
     for (const { object, distance } of this.banners) {
       const isPassed = -focus.z > distance + 0.8 && distance < FINISH_DISTANCE;
@@ -244,7 +258,7 @@ export class ClimbPlace extends Place {
         const angle = streak * 2.4 + time * 0.8;
         const away = FAN_RADIUS * (0.25 + 0.6 * hashNumber(streak * 7 + index));
         const size = strength * Math.sin(way * Math.PI);
-        matrix.makeScale(size, size, size).setPosition(fan.x + Math.cos(angle) * away, fan.bottom + 0.6 + way * height, -fan.distance + Math.sin(angle) * away);
+        matrix.makeScale(size, size, size).setPosition(getFanX(fan, courseTime) + Math.cos(angle) * away, fan.bottom + 0.6 + way * height, -fan.distance + Math.sin(angle) * away);
         this.streaks.setMatrixAt(index * STREAKS_PER_FAN + streak, matrix);
       }
     });

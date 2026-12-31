@@ -175,7 +175,7 @@ export abstract class Place {
     if (look === 'suitcase' && shape.kind === 'box') return createSuitcase(shape.half, variant);
     if (look === 'tyre' && shape.kind === 'cylinder') return createTyre(shape.radius, shape.halfHeight);
     if (look === 'hedge' && shape.kind === 'box') return createHedge(shape.half);
-    if (look === 'propeller' && shape.kind === 'box') return createPropeller(shape.half.x);
+    if (look === 'propeller' && shape.kind === 'box') return createPropeller(shape.half.x, variant === 2);
     if (look === 'mailbag' && shape.kind === 'cylinder') return createMailbag(shape.radius, shape.halfHeight, this.ropeLength);
     return null;
   }

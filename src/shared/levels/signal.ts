@@ -8,7 +8,7 @@ import type { Solid } from '../solid.ts';
 /*
  * "Funkzeichen": a field of tiles with signs. The tower shows one of them, and shortly after all tiles with
  * another sign fall away. There are fewer right ones every time, and later the signs are covered as soon as
- * the tower calls, so everybody has to remember them.
+ * the tower calls, so everybody has to remember them. And now and then the tower corrects itself.
  */
 
 export interface Sign {
@@ -40,16 +40,22 @@ export interface Call {
   fallsAt: number;
   backAt: number;
   isCovered: boolean;
+  /** When the tower takes back a wrong sign and shows the right one, or `null` if it is right at once. */
+  correctedAt: number | null;
 }
+/** In these calls, the tower first shows a wrong sign for so long. */
+const CORRECTED_CALLS: readonly number[] = [2, 4, 6, 7];
+const WRONG_SECONDS = 1.25;
 
 export const CALLS: readonly Call[] = ((): Call[] => {
   const calls: Call[] = [];
   let startsAt = 0;
   for (let index = 0; index < CALL_COUNT; index++) {
     const calledAt = startsAt + Math.max(2, 3.4 - index * 0.25);
-    const fallsAt = calledAt + Math.max(1.7, 3.7 - index * 0.35);
+    const correctedAt = CORRECTED_CALLS.includes(index) ? calledAt + WRONG_SECONDS : null;
+    const fallsAt = (correctedAt ?? calledAt) + Math.max(1.7, 3.7 - index * 0.35);
     const backAt = fallsAt + GONE_SECONDS;
-    calls.push({ index, startsAt, calledAt, fallsAt, backAt, isCovered: index >= COVERED_FROM });
+    calls.push({ index, startsAt, calledAt, fallsAt, backAt, isCovered: index >= COVERED_FROM, correctedAt });
     startsAt = backAt + BACK_SECONDS;
   }
   return calls;
@@ -75,6 +81,8 @@ interface Field {
   /** The sign of every tile. */
   signs: readonly number[];
   called: number;
+  /** What the tower shows before it corrects itself. */
+  wrong: number;
 }
 let fieldsFor = NaN;
 let fields: readonly Field[] = [];
@@ -91,10 +99,16 @@ export function getField(call: Call, state: LevelState): Field {
       const order = [...tiles].sort((first, second) => hashNumber(state.seed * 7 + index * 97 + first) - hashNumber(state.seed * 7 + index * 97 + second));
       const signs = Array.from({ length: TILE_COUNT }, (_, tile) => (called + 1 + Math.floor(hashNumber(state.seed * 5 + index * 53 + tile * 3) * (SIGNS.length - 1))) % SIGNS.length);
       for (const tile of order.slice(0, rightCount)) signs[tile] = called;
-      return { signs, called };
+      return { signs, called, wrong: (called + 1 + Math.floor(hashNumber(state.seed * 13 + index * 3) * (SIGNS.length - 1))) % SIGNS.length };
     });
   }
   return fields[call.index]!;
+}
+
+/** The sign that the tower shows after a call. */
+export function getShownSign(call: Call, courseTime: number, state: LevelState): number {
+  const { called, wrong } = getField(call, state);
+  return call.correctedAt !== null && courseTime < call.correctedAt ? wrong : called;
 }
 
 export function isTileRight(tile: number, call: Call, state: LevelState): boolean {
@@ -152,6 +166,7 @@ export const SIGNAL_LEVEL: Level = {
   name: 'Funkzeichen',
   task: 'Stell dich auf das Zeichen, das der Tower funkt',
   hint: 'Merk dir, wo welches Zeichen liegt',
+  calls: CALLS.flatMap(({ correctedAt }) => (correctedAt === null ? [] : [{ at: correctedAt, text: 'Korrektur!', line: 'Der Tower meint ein anderes Zeichen' }])),
   goal: 'stay',
   seconds: CALLS.at(-1)!.backAt,
   checkpoints: ONLY_START,

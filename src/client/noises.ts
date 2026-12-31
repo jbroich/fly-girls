@@ -2,8 +2,8 @@ import type { Level, LevelState } from '../shared/level.ts';
 import { WAVES, getWave } from '../shared/levels/alarm.ts';
 import { FINISH_DISTANCE, GLOVES, GLOVE_WARNING, getGloveSeconds } from '../shared/levels/climb.ts';
 import { STAMPS, getStampHeight } from '../shared/levels/morning.ts';
-import { BUMPERS, getBumperHits } from '../shared/levels/pinball.ts';
-import { ROLLER_COUNT, TURNS, TURN_WARNING, isRollerUsed } from '../shared/levels/rollers.ts';
+import { BUMPERS, getBumperHits, getEjectors } from '../shared/levels/pinball.ts';
+import { LEAVE_WARNING, ROLLER_COUNT, TURNS, TURN_WARNING, getLeaveTime, isRollerThere, isRollerUsed } from '../shared/levels/rollers.ts';
 import { DROP_WARNING, REVERSALS, REVERSAL_WARNING, RING_RADII, getCurrentSalvo, getOuterRing, getRingAge } from '../shared/levels/rotor.ts';
 import { CALLS } from '../shared/levels/signal.ts';
 import { WALL_SPACING, getWallWay } from '../shared/levels/luggage.ts';
@@ -69,7 +69,13 @@ export function playPlace({ level, state, from, to, focus, sound, shakeBy }: Ear
     }
     case 'rollers':
       for (let roller = 0; roller < ROLLER_COUNT; roller++) {
-        if (isRollerUsed(roller, state.groupSize) && TURNS[roller]!.some((at) => isNow(at - TURN_WARNING))) sound.play('switch');
+        if (isRollerThere(roller, to, state.groupSize) && TURNS[roller]!.some((at) => isNow(at - TURN_WARNING))) sound.play('switch');
+        // They break away in pairs, so once is enough.
+        if (roller % 2 || !isRollerUsed(roller, state.groupSize)) continue;
+        if (isNow(getLeaveTime(roller, state.groupSize) - LEAVE_WARNING)) sound.play('warn');
+        if (!isNow(getLeaveTime(roller, state.groupSize))) continue;
+        sound.play('drop');
+        shakeBy(0.35);
       }
       return;
     case 'luggage':
@@ -80,6 +86,7 @@ export function playPlace({ level, state, from, to, focus, sound, shakeBy }: Ear
     case 'signal':
       for (const call of CALLS) {
         if (isNow(call.calledAt)) sound.play('signal');
+        if (call.correctedAt !== null && isNow(call.correctedAt)) sound.play('switch');
         if (isNow(call.fallsAt)) sound.play('drop');
       }
       return;
@@ -103,6 +110,10 @@ export function playPlace({ level, state, from, to, focus, sound, shakeBy }: Ear
       return shakeBy(0.12);
     }
     case 'pinball': {
+      if (isNow(getEjectors(from, state)[0]?.at ?? -1)) {
+        sound.play('backfire', { loudness: 0.7 });
+        shakeBy(0.14);
+      }
       const hit = getBumperHits(state).find(({ at }) => isNow(at));
       if (!hit) return;
       const { x, z } = BUMPERS[hit.bumper]!;

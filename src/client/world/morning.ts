@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   BEAMS, BEAM_END, BRIDGE_END, BRIDGE_START, CATAPULT_DISTANCE, COURSE_END, CUSHION_CARRY, DOORS_PER_WALL, DOOR_HALF, DOOR_WALLS, FINISH_DISTANCE, FINISH_HEIGHT, FINISH_START,
   FIRST_BEAMS, FIRST_DOOR, HALF_WIDTH, ISLANDS, LAWN_DROP, MAILBAGS, MAILBAG_PIVOT, MAILBAG_ROPE, MORNING_LEVEL, RAMP_END, RAMP_HEIGHT, RAMP_START, SECTIONS, STAMPS,
-  STAMP_HALF, START_LINE, TYRE_LANES, WIND_ZONES, getGust, getStampHeight, getTyreLaneX, isStampTrembling,
+  STAMP_HALF, START_LINE, TYRE_LANES, WIND_ZONES, getDoorKick, getGust, getGustDirection, getStampHeight, getStampX, getTyreLaneX, isRealDoor, isStampTrembling,
 } from '../../shared/levels/morning.ts';
 import { clamp, moveTowards } from '../../shared/math.ts';
 import type { Vec3 } from '../../shared/math.ts';
@@ -18,7 +18,7 @@ import { createFlowers, createIsland, getIsletDepth } from './islands.ts';
 import type { Hull, Islet } from './islands.ts';
 import { Place, createMaterial, createSequence, createShell } from './place.ts';
 import type { Moment } from './place.ts';
-import { createBalloon, createBiplane, createCushion, createDoor, createSpring, createStamp } from './toys.ts';
+import { createBalloon, createBiplane, createCushion, createDoor, createDoorCoil, createSpring, createStamp } from './toys.ts';
 
 /** The audience sits too high for anybody to jump up to it. */
 const SEAT_HEIGHT = 2.3;
@@ -37,10 +37,8 @@ const HANGAR_WALL = 13.7;
 /** Something large that becomes transparent while it stands between the camera and the pilot. */
 interface Screen {
   materials: THREE.Material[];
-  x: number;
   z: number;
-  halfWidth: number;
-  isInTheWay(): boolean;
+  isInTheWay(focus: Vec3): boolean;
 }
 const FADED_OPACITY = 0.12;
 
@@ -68,14 +66,14 @@ export class MorningPlace extends Place {
   };
   readonly podium = { x: 0, y: FINISH_HEIGHT, z: -(FINISH_DISTANCE + 7.4) };
   protected override readonly ropeLength = MAILBAG_ROPE;
-  private readonly fans: { object: THREE.Object3D; zone: number; angle: number }[] = [];
+  private readonly fans: { object: THREE.Object3D; zone: number; side: number; angle: number }[] = [];
   private readonly floaters: { object: THREE.Object3D; height: number; phase: number; drift: number }[] = [];
   private readonly windsocks: THREE.Object3D[] = [];
   private barrier: THREE.Object3D | null = null;
   private barrierDrop = 0;
   private readonly springs: THREE.Object3D[] = [];
-  private readonly doors: { object: THREE.Object3D; position: Vec3; door: number }[] = [];
-  private readonly stamps: { object: THREE.Mesh; wasDown: boolean }[] = [];
+  private readonly doors: { object: THREE.Object3D; coil: THREE.Mesh; position: Vec3; door: number }[] = [];
+  private readonly stamps: { object: THREE.Mesh; print: THREE.Mesh; carriage: THREE.Mesh; wasDown: boolean }[] = [];
   private readonly screens: Screen[] = [];
 
   constructor() {
@@ -102,7 +100,8 @@ export class MorningPlace extends Place {
     const object = super.createMover(solid);
     if (solid.look === 'spring') this.springs.push(object.children[0]!);
     if (solid.look === 'barrier') this.barrier = object;
-    if (solid.look === 'door') this.doors.push({ object, position: { ...this.level.touchables[solid.touchable]!.position }, door: solid.touchable - FIRST_DOOR });
+    // Behind every door waits a coil, but only the ones of the dummies ever come out.
+    if (solid.look === 'door') this.doors.push({ object, coil: this.addMesh(createDoorCoil()), position: { ...this.level.touchables[solid.touchable]!.position }, door: solid.touchable - FIRST_DOOR });
     return object;
   }
 
@@ -182,7 +181,7 @@ export class MorningPlace extends Place {
       for (const { object, door } of this.doors) {
         if (Math.floor(door / DOORS_PER_WALL) === wall) (object.children[0] as THREE.Mesh).material = doorMaterial;
       }
-      this.screens.push({ materials: [wallMaterial, doorMaterial], x: 0, z: -distance, halfWidth: Infinity, isInTheWay: () => true });
+      this.screens.push({ materials: [wallMaterial, doorMaterial], z: -distance, isInTheWay: () => true });
     });
   }
 
@@ -192,20 +191,22 @@ export class MorningPlace extends Place {
     const mark = new THREE.PlaneGeometry(STAMP_HALF * 2 + 0.3, STAMP_HALF * 2 + 0.3).rotateX(-Math.PI / 2);
     const print = createLacquer({ map: createPrint(), transparent: true, polygonOffset: true, polygonOffsetFactor: -1 });
     const frame: THREE.BufferGeometry[] = [];
+    const carriage = join([tube(0.6, 0.6, 1.3, PALETTE.sun, { at: [0, 10.3, 0] }), block(2.2, 0.5, 1.5, 0.2, PALETTE.coral, { at: [0, 11.1, 0] }), ...[-0.7, 0.7].map((x) => ball(0.3, PALETTE.cream, { at: [x, 11.1, 0], scale: [1, 1, 2.8] }, 12))]);
     for (const { x, distance } of STAMPS) {
       const material = createLacquer({ transparent: true }, true);
       const stamp = this.addMesh(geometry, material);
       stamp.position.set(x, 5, -distance);
-      this.screens.push({ materials: [material], x, z: -distance, halfWidth: STAMP_HALF + 1.6, isInTheWay: () => stamp.position.y < 4.2 });
-      this.stamps.push({ object: stamp, wasDown: false });
+      this.screens.push({ materials: [material], z: -distance, isInTheWay: (focus) => stamp.position.y < 4.2 && Math.abs(focus.x - stamp.position.x) < STAMP_HALF + 1.6 });
       const place = this.addMesh(mark, print);
       place.castShadow = false;
       place.position.set(x, 0.012, -distance);
+      const wheels = this.addMesh(carriage);
+      wheels.position.set(x, 0, -distance);
+      this.stamps.push({ object: stamp, print: place, carriage: wheels, wasDown: false });
     }
     for (const distance of new Set(STAMPS.map((stamp) => stamp.distance))) {
       for (const side of [-1, 1]) frame.push(pill(0.3, 14, PALETTE.petrol, { at: [side * (HALF_WIDTH + 0.7), 3.6, -distance] }));
       frame.push(block(HALF_WIDTH * 2 + 2.2, 0.8, 1.1, 0.3, PALETTE.petrol, { at: [0, 10.6, -distance] }));
-      for (const { x } of STAMPS.slice(0, 3)) frame.push(tube(0.6, 0.6, 1.3, PALETTE.sun, { at: [x, 10.3, -distance] }));
     }
     this.addMesh(join(frame));
   }
@@ -215,12 +216,12 @@ export class MorningPlace extends Place {
 
     // Fans of the Windgasse
     WIND_ZONES.forEach((zone, zoneIndex) => {
-      for (const share of [0.25, 0.75]) {
+      for (const [share, side] of [[0.25, -1], [0.75, -1], [0.25, 1], [0.75, 1]] as const) {
         const distance = zone.from + (zone.to - zone.from) * share;
-        const x = -zone.direction * 10.2;
-        still.push(pill(0.35, 9, PALETTE.steel, { at: [x - zone.direction * 0.6, -4, -distance] }));
-        still.push(ring(2.1, 0.32, PALETTE.cobalt, { at: [x, 1.7, -distance], turn: [0, Math.PI / 2, 0] }));
-        still.push(ball(0.55, PALETTE.petrol, { at: [x - zone.direction * 0.5, 1.7, -distance] }));
+        const x = side * 10.2;
+        still.push(pill(0.35, 9, PALETTE.steel, { at: [x + side * 0.6, -4, -distance] }));
+        still.push(ring(2.1, 0.32, side > 0 ? PALETTE.cobalt : PALETTE.coral, { at: [x, 1.7, -distance], turn: [0, Math.PI / 2, 0] }));
+        still.push(ball(0.55, PALETTE.petrol, { at: [x + side * 0.5, 1.7, -distance] }));
         const blades = this.addMesh(join([
           ball(0.42, PALETTE.sun),
           ...[0, 1, 2, 3].map((blade) => pill(0.34, 0.95, blade % 2 ? PALETTE.cream : PALETTE.coral, {
@@ -228,7 +229,7 @@ export class MorningPlace extends Place {
           })),
         ]));
         blades.position.set(x, 1.7, -distance);
-        this.fans.push({ object: blades, zone: zoneIndex, angle: 0 });
+        this.fans.push({ object: blades, zone: zoneIndex, side, angle: 0 });
       }
     });
 
@@ -321,7 +322,9 @@ export class MorningPlace extends Place {
     this.updateScreens(moment);
     this.updateStamps(moment);
     for (const fan of this.fans) {
-      fan.angle += seconds * (1.5 + 24 * getGust(WIND_ZONES[fan.zone]!, courseTime + 0.45));
+      const zone = WIND_ZONES[fan.zone]!;
+      const isBlowing = getGustDirection(zone, courseTime + 0.45) === -fan.side;
+      fan.angle += seconds * (1 + (isBlowing ? 26 * getGust(zone, courseTime + 0.45) : 0));
       fan.object.rotation.x = fan.angle;
     }
     for (const { object, height, phase, drift } of this.floaters) {
@@ -338,7 +341,8 @@ export class MorningPlace extends Place {
     for (const zone of WIND_ZONES) {
       if (Math.abs(-focus.z - (zone.from + zone.to) / 2) > 45) continue;
       if (Math.random() > getGust(zone, courseTime) * seconds * 60) continue;
-      effects.addWind({ x: -zone.direction * 8.6, y: 0.3 + Math.random() * 2.4, z: -(zone.from + Math.random() * (zone.to - zone.from)) }, zone.direction);
+      const direction = getGustDirection(zone, courseTime);
+      effects.addWind({ x: -direction * 8.6, y: 0.3 + Math.random() * 2.4, z: -(zone.from + Math.random() * (zone.to - zone.from)) }, direction);
     }
   }
 
@@ -350,9 +354,20 @@ export class MorningPlace extends Place {
     camera.y += behind * 0.7;
   }
 
-  /** A real door falls over and stays on the floor like a mat, which shows everybody the way. */
+  /** A real door falls over and stays on the floor like a mat, which shows everybody the way. A dummy shoots out on its coil. */
   private updateDoors({ courseTime, state, effects }: Moment): void {
-    for (const { object, position, door } of this.doors) {
+    for (const { object, coil, position, door } of this.doors) {
+      const kick = getDoorKick(door, courseTime, state);
+      coil.visible = kick > 0.05;
+      if (coil.visible) {
+        coil.position.set(position.x, position.y, position.z - 0.15);
+        coil.scale.z = kick;
+        const swing = kick > 0.2 ? Math.sin(courseTime * 38) * 0.06 : 0;
+        object.rotation.set(0, 0.12 + swing, 0.05 - swing);
+        object.visible = true;
+        continue;
+      }
+      if (!isRealDoor(door, state.seed)) continue;
       const age = courseTime - state.touches[FIRST_DOOR + door]!;
       const share = state.touches[FIRST_DOOR + door]! > 0 ? clamp(age / 0.28, 0, 1) ** 2 : 0;
       object.visible = true;
@@ -364,8 +379,8 @@ export class MorningPlace extends Place {
   }
 
   private updateScreens({ eye, focus, seconds }: Moment): void {
-    for (const { materials, x, z, halfWidth, isInTheWay } of this.screens) {
-      const isHiding = eye.z > z && focus.z < z - 0.7 && Math.abs(focus.x - x) < halfWidth && isInTheWay();
+    for (const { materials, z, isInTheWay } of this.screens) {
+      const isHiding = eye.z > z && focus.z < z - 0.7 && isInTheWay(focus);
       for (const material of materials) {
         material.opacity = moveTowards(material.opacity, isHiding ? FADED_OPACITY : 1, seconds * 5);
         // Seen through, it must not hide what lies behind it.
@@ -379,10 +394,12 @@ export class MorningPlace extends Place {
       const entry = this.stamps[index]!;
       const height = getStampHeight(stamp, courseTime);
       const shake = isStampTrembling(stamp, courseTime) ? Math.sin(courseTime * 70) * 0.09 : 0;
-      entry.object.position.set(stamp.x + shake, height, -stamp.distance);
+      const x = getStampX(stamp, courseTime);
+      entry.object.position.set(x + shake, height, -stamp.distance);
+      entry.print.position.x = entry.carriage.position.x = x;
       const isDown = height < 0.05;
       if (isDown && !entry.wasDown && Math.abs(focus.z + stamp.distance) < 40) {
-        for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) effects.addDust({ x: stamp.x + x * STAMP_HALF, y: 0, z: -stamp.distance + z * STAMP_HALF }, 4, 1.9);
+        for (const [across, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) effects.addDust({ x: x + across * STAMP_HALF, y: 0, z: -stamp.distance + z * STAMP_HALF }, 4, 1.9);
       }
       entry.wasDown = isDown;
     });

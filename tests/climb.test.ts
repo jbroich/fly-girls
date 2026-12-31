@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { STEP, createBody, stepBody } from '../src/shared/body.ts';
 import type { Body, Controls } from '../src/shared/body.ts';
 import {
-  CABINET_STEPS, CHECKPOINTS, CLIMB_LEVEL, CLIMB_SECONDS, DRAWER_COLUMNS, FANS, FAN_LEDGES, FINISH_DISTANCE, LIFT_COLUMNS, SUMMIT, getClimbHeight, getCloudHeight, getDrawerRest, getFanRest, getFanStrength, getLiftRest,
+  CABINET_STEPS, CHECKPOINTS, CLIMB_LEVEL, CLIMB_SECONDS, DRAWER_COLUMNS, FANS, FAN_LEDGES, FINISH_DISTANCE, GLOVES, LIFT_COLUMNS, MARBLE_COUNT, MARBLE_RADIUS, RECORDS, SUMMIT,
+  getClimbHeight, getCloudHeight, getDrawerRest, getFanRest, getFanStrength, getFanX, getGloveShare, getLiftRest, getMarble, getRecordAngle,
 } from '../src/shared/levels/climb.ts';
 import { createStage } from './support.ts';
 
@@ -33,24 +34,54 @@ test('there is always a way up before long: a drawer, a lift and a fan', () => {
   for (const row of [FANS.slice(0, 3), FANS.slice(3)]) assert.ok(measureLongestWait(row.length, (fan, time) => getFanRest(row[fan]!, time) > 1) < 2, 'fans');
 });
 
+test('there is always a moment to get up every stair, also between two gloves', () => {
+  for (let step = 0; step < 5; step++) {
+    const gloves = GLOVES.filter((glove) => glove.step === step);
+    assert.equal(gloves.length, step < 2 ? 1 : 2);
+    assert.ok(measureLongestWait(1, (_, time) => [0, 0.2, 0.4, 0.6].every((ahead) => gloves.every((glove) => getGloveShare(glove, time + ahead) < 0.1))) < 2.6, `stair ${step}`);
+  }
+});
+
+test('marbles hop from step to step without a jump, and never sink into a step', () => {
+  for (let marble = 0; marble < MARBLE_COUNT; marble++) {
+    for (let time = 0; time < 30; time += STEP) {
+      const [before, after] = [getMarble(marble, time), getMarble(marble, time + STEP)];
+      if (!before || !after || before.x !== after.x || before.distance < after.distance) continue;
+      // In the slot at the bottom it may fall as fast as it wants.
+      if (before.distance < 6.7) continue;
+      assert.ok(Math.abs(after.y - before.y) < 0.4 && before.distance - after.distance < 0.1, `marble ${marble} at ${time}`);
+      assert.ok(before.y - MARBLE_RADIUS > getClimbHeight(before.distance) - 0.05, `marble ${marble} at ${time}: ${before.y}`);
+    }
+  }
+});
+
+test('records turn on without a jump, although somebody scratches', () => {
+  for (const record of RECORDS) {
+    const steps = Array.from({ length: 1800 }, (_, step) => (getRecordAngle(record, (step + 1) * STEP) - getRecordAngle(record, step * STEP)) / STEP);
+    assert.ok(Math.max(...steps.map(Math.abs)) < 3, 'nobody is thrown off by the turn itself');
+    assert.ok(steps.some((speed) => speed > 0.3) && steps.some((speed) => speed < -0.3), 'it turns both ways');
+  }
+});
+
 test('a fan carries a pilot above the next ledge, and nobody hangs in the air while it takes a break', () => {
   const state = CLIMB_LEVEL.createState(1, 40);
   FANS.forEach((fan, index) => {
     const ledge = FAN_LEDGES[index < 3 ? 0 : 1]!;
-    const place = (): Body => Object.assign(createBody(CLIMB_LEVEL, state, 0), { position: { x: fan.x, y: ledge.top - 3, z: -fan.distance }, checkpointIndex: 3 });
+    const place = (time: number): Body => Object.assign(createBody(CLIMB_LEVEL, state, 0), { position: { x: getFanX(fan, time), y: ledge.top - 3, z: -fan.distance }, checkpointIndex: 3 });
     let blows = 20;
     while (getFanStrength(fan, blows) > 0 || getFanStrength(fan, blows + 0.3) === 0) blows += 0.05;
-    const rising = place();
+    const rising = place(blows + 0.35);
     let highest = -Infinity;
     for (let time = blows + 0.35; time < blows + 2.2; time += STEP) {
-      stepBody(CLIMB_LEVEL, rising, IDLE, time, state, []);
+      // Whoever flies has to follow a fan that drives away.
+      stepBody(CLIMB_LEVEL, rising, { ...IDLE, moveX: Math.max(-1, Math.min(1, (getFanX(fan, time + 0.2) - rising.position.x) * 2)) }, time, state, []);
       highest = Math.max(highest, rising.position.y);
     }
     assert.ok(highest > ledge.top + 0.3, `fan ${index} only reaches ${highest - ledge.top}`);
     let rests = blows;
     while (getFanStrength(fan, rests) === 0) rests += 0.05;
     while (getFanStrength(fan, rests) > 0) rests += 0.05;
-    const falling = place();
+    const falling = place(rests);
     for (let time = rests; time < rests + 0.4; time += STEP) stepBody(CLIMB_LEVEL, falling, IDLE, time, state, []);
     assert.ok(falling.position.y < ledge.top - 3.5, `fan ${index} still carries`);
   });

@@ -1,6 +1,6 @@
 import { RUN_SPEED } from '../body.ts';
 import type { Aim, Situation } from '../bot.ts';
-import { BALLS, BUMPERS, FLIPPER_PIVOT, TABLE_HALF, getBall, getPull } from '../levels/pinball.ts';
+import { BALLS, BUMPERS, EJECTOR_RADIUS, EJECTOR_WARNING, FLIPPER_PIVOT, TABLE_HALF, getBall, getEjectors, getPull } from '../levels/pinball.ts';
 import { hashNumber } from '../math.ts';
 import { followMood } from './mood.ts';
 
@@ -56,6 +56,11 @@ function measureDanger({ bot, courseTime, state, pilotId }: Situation, x: number
       if (room < 1) danger = Math.max(danger, 1 - Math.max(0, room) * 0.9 - ahead * 0.15);
     }
   });
+  for (const ejector of getEjectors(courseTime, state)) {
+    // Some notice the light at once, others only when the plate is almost full.
+    const isNoticed = courseTime > ejector.at - EJECTOR_WARNING * (0.3 + bot.skill * 0.7) && courseTime < ejector.at + 0.1;
+    if (isNoticed) danger = Math.max(danger, 1.1 - Math.max(0, Math.hypot(ejector.x - x, ejector.z - z) - EJECTOR_RADIUS) * 0.9);
+  }
   return danger;
 }
 

@@ -20,11 +20,13 @@ export const HALF_WIDTH = 8;
 
 const PROPELLER_START = 8;
 const DOOR_START = 35;
-const BELT_START = 58.5;
+export const BELT_START = 58.5;
 export const BELT_COUNT = 3;
 const BELT_DEPTH = 3.6;
 const BELT_STRIP = 1.2;
-const BELT_END = BELT_START + BELT_STRIP * (BELT_COUNT + 1) + BELT_DEPTH * BELT_COUNT;
+const LYING_SUITCASES = 4;
+const WHEELED_SUITCASES = 3;
+export const BELT_END = BELT_START + BELT_STRIP * (BELT_COUNT + 1) + BELT_DEPTH * BELT_COUNT;
 const CUSHION_START = 78.5;
 const CUSHION_END = 99.5;
 const STAMP_START = 105;
@@ -59,14 +61,14 @@ export const CHECKPOINTS: readonly Checkpoint[] = [
 ];
 
 export const SECTIONS: readonly Section[] = [
-  { from: PROPELLER_START, to: 30, name: 'Propellergasse', hint: 'Spring über die Blätter' },
-  { from: DOOR_START, to: 54, name: 'Hangartore', hint: 'Nicht jedes Tor geht auf' },
-  { from: BELT_START, to: BELT_END, name: 'Gepäckband', hint: 'Die Bänder ziehen dich zur Seite' },
-  { from: CUSHION_START, to: CUSHION_END, name: 'Wolkenkissen', hint: 'Jedes Kissen trägt nur kurz' },
-  { from: STAMP_START, to: STAMP_END, name: 'Stempelwerk', hint: 'Durch, solange der Stempel oben ist' },
+  { from: PROPELLER_START, to: 30, name: 'Propellergasse', hint: 'Über die unteren Blätter springen, unter den blauen bleiben' },
+  { from: DOOR_START, to: 54, name: 'Hangartore', hint: 'Attrappen schlagen zurück' },
+  { from: BELT_START, to: BELT_END, name: 'Gepäckband', hint: 'Rollkoffer sind schneller als das Band' },
+  { from: CUSHION_START, to: CUSHION_END, name: 'Wolkenkissen', hint: 'Jedes trägt nur kurz, manche treiben' },
+  { from: STAMP_START, to: STAMP_END, name: 'Stempelwerk', hint: 'Achte auf den Abdruck, manche wandern' },
   { from: BRIDGE_START - 5, to: BRIDGE_END, name: 'Zugbrücken', hint: 'Sie fahren aus und wieder ein' },
-  { from: BRIDGE_END, to: BEAM_END, name: 'Windgasse', hint: 'Lehn dich gegen die Böen' },
-  { from: RAMP_START, to: RAMP_END, name: 'Reifenhang', hint: 'Ausweichen oder drüberspringen' },
+  { from: BRIDGE_END, to: BEAM_END, name: 'Windgasse', hint: 'Die Böen kommen von beiden Seiten' },
+  { from: RAMP_START, to: RAMP_END, name: 'Reifenhang', hint: 'Den großen Reifen musst du ausweichen' },
   { from: CATAPULT_DISTANCE - 2, to: FINISH_START, name: 'Katapulte', hint: 'Auf ein Katapult, dann gleiten' },
 ];
 
@@ -101,19 +103,26 @@ export function getObstacleTime(courseTime: number): number {
 
 // ---------------------------------------------------------------- Propellers
 
-const PROPELLERS = [
-  { x: -4, distance: 13, speed: 1.2, halfLength: 3.7, blades: 1 },
-  { x: 4, distance: 13, speed: -1.2, halfLength: 3.7, blades: 1 },
-  { x: 0, distance: 19.5, speed: 0.9, halfLength: 5.6, blades: 2 },
-  { x: -4, distance: 26, speed: -1.45, halfLength: 3.7, blades: 1 },
-  { x: 4, distance: 26, speed: 1.35, halfLength: 3.7, blades: 1 },
+/** Low blades have to be jumped over. A high one passes above everybody who stays on the ground, and only hits who jumps. */
+const LOW_BLADE = 0.5;
+export const HIGH_BLADE = 2.2;
+/** Two hubs per row, so that nobody gets past without a blade. The ones in the middle turn on two floors. */
+export const PROPELLERS = [
+  { x: -4, distance: 13, speed: 1.2, halfLength: 3.7, blades: 1, height: LOW_BLADE },
+  { x: 4, distance: 13, speed: -1.2, halfLength: 3.7, blades: 1, height: LOW_BLADE },
+  { x: -4, distance: 19.8, speed: 1.35, halfLength: 3.7, blades: 1, height: LOW_BLADE },
+  { x: -4, distance: 19.8, speed: -0.85, halfLength: 3.4, blades: 1, height: HIGH_BLADE },
+  { x: 4, distance: 19.8, speed: -1.3, halfLength: 3.7, blades: 1, height: LOW_BLADE },
+  { x: 4, distance: 19.8, speed: 0.95, halfLength: 3.4, blades: 1, height: HIGH_BLADE },
+  { x: -4, distance: 26.6, speed: -1.05, halfLength: 3.7, blades: 2, height: LOW_BLADE },
+  { x: 4, distance: 26.6, speed: 1, halfLength: 3.7, blades: 2, height: LOW_BLADE },
 ] as const;
 
 // ---------------------------------------------------------------- Doors
 
 export const DOOR_WALLS: readonly number[] = [DOOR_START + 4.5, DOOR_START + 10.5, DOOR_START + 16.5];
 /** How many of the doors in each wall can be opened. */
-const REAL_DOORS: readonly number[] = [3, 2, 2];
+const REAL_DOORS: readonly number[] = [2, 2, 1];
 export const DOORS_PER_WALL = 6;
 const DOOR_PITCH = 2.6;
 export const DOOR_HALF = createVector(1.1, 1.35, 0.14);
@@ -138,21 +147,37 @@ export function isRealDoor(door: number, seed: number): boolean {
   return realDoors[door]!;
 }
 
+/** How far a dummy shoots out when somebody runs into it, and when it can do so again. */
+const KICK_REACH = 1.05;
+const KICK_SECONDS = 0.16;
+const KICK_AGAIN = 1.5;
+/** Afterwards it stays a little open, so that everybody else can see that there is no way. */
+const DUMMY_GAP = 0.14;
+
+/** How far a dummy stands out of its wall, in meters. */
+export function getDoorKick(door: number, courseTime: number, state: LevelState): number {
+  const touchedAt = state.touches[FIRST_DOOR + door]!;
+  if (touchedAt === NEVER || isRealDoor(door, state.seed)) return 0;
+  const age = courseTime - touchedAt;
+  return DUMMY_GAP * smoothStep(0, KICK_SECONDS, age) + (KICK_REACH - DUMMY_GAP) * smoothStep(0, KICK_SECONDS, age) * (1 - smoothStep(0.5, 1.2, age));
+}
+
 // ---------------------------------------------------------------- Cushions
 
 export interface Cushion {
   x: number;
   distance: number;
   height: number;
+  row: number;
 }
 
 const CUSHION_ROWS = 5;
-export const CUSHION_RADIUS = 1.4;
+export const CUSHION_RADIUS = 1.35;
 const CUSHION_HALF_HEIGHT = 0.45;
 /** How long a cushion carries after the first touch, is gone, and needs to come back. */
-export const CUSHION_CARRY = 1.5;
-const CUSHION_GONE = 2.1;
-const CUSHION_BACK = 2.3;
+export const CUSHION_CARRY = 1.8;
+const CUSHION_GONE = 2.15;
+const CUSHION_BACK = 2.2;
 const NEVER = -1000;
 
 export const CUSHIONS: readonly Cushion[] = Array.from({ length: CUSHION_ROWS }, (_, row) => {
@@ -161,8 +186,15 @@ export const CUSHIONS: readonly Cushion[] = Array.from({ length: CUSHION_ROWS },
     x: (column - (count - 1) / 2) * 2.9,
     distance: CUSHION_START + 2.7 + row * 3.95,
     height: Math.sin(row * 1.1) * 0.35,
+    row,
   }));
 }).flat();
+
+/** Every second row drifts from side to side. */
+export function getCushionX(cushionIndex: number, courseTime: number): number {
+  const { x, row } = CUSHIONS[cushionIndex]!;
+  return row % 2 ? x + 0.9 * Math.sin(courseTime * 1.05 + row) : x;
+}
 
 export function isCushionReady(state: LevelState, cushionIndex: number, courseTime: number): boolean {
   const age = courseTime - state.touches[cushionIndex]!;
@@ -195,7 +227,10 @@ const touchables: readonly Touchable[] = [
     const door = wall * DOORS_PER_WALL + index;
     return {
       position: createVector(getDoorX(index), 0, -distance), isFloor: false,
-      isReady: (_, state) => isRealDoor(door, state.seed) && state.touches[FIRST_DOOR + door] === NEVER,
+      isReady: (courseTime, state) => {
+        const touchedAt = state.touches[FIRST_DOOR + door]!;
+        return touchedAt === NEVER || (!isRealDoor(door, state.seed) && courseTime - touchedAt > KICK_AGAIN);
+      },
     };
   })),
 ];
@@ -204,7 +239,10 @@ const touchables: readonly Touchable[] = [
 
 /** A rubber stamp as big as a car. It hangs up there, trembles, comes down and leaves its mark. */
 export interface Stamp {
+  /** Where it hangs in the middle of its way. */
   x: number;
+  /** How far it wanders to both sides on its rail. */
+  sway: number;
   distance: number;
   offset: number;
 }
@@ -216,11 +254,16 @@ const STAMP_FALLS = 1.3;
 const STAMP_HITS = 1.42;
 const STAMP_RISES = 1.95;
 export const STAMPS: readonly Stamp[] = [0, 1, 2].flatMap((row) => [0, 1, 2].map((column) => ({
-  x: (column - 1) * 5.2, distance: STAMP_START + 3.5 + row * 5.8, offset: (row * 1.1 + column * 0.95) % STAMP_PERIOD,
+  x: (column - 1) * 5.2, sway: row * (row % 2 ? 1.5 : -0.95), distance: STAMP_START + 3.5 + row * 5.8, offset: (row * 1.1 + column * 0.95) % STAMP_PERIOD,
 })));
 
 function getStampPhase(stamp: Stamp, courseTime: number): number {
   return wrap(getObstacleTime(courseTime) + stamp.offset, STAMP_PERIOD);
+}
+
+/** A whole row wanders together, so there is always the same room between its stamps. */
+export function getStampX({ x, sway }: Stamp, courseTime: number): number {
+  return x + sway * Math.sin(courseTime * 0.95);
 }
 
 export function getStampHeight(stamp: Stamp, courseTime: number): number {
@@ -245,7 +288,7 @@ export function isStampSafe(stamp: Stamp, courseTime: number, seconds: number): 
 function getStampBlast(point: Vec3, courseTime: number, seconds: number): Vec3 | null {
   if (point.y > 2.5 || point.y < -1) return null;
   for (const stamp of STAMPS) {
-    const away = { x: point.x - stamp.x, z: point.z + stamp.distance };
+    const away = { x: point.x - getStampX(stamp, courseTime), z: point.z + stamp.distance };
     if (Math.abs(away.x) > STAMP_HALF + 0.25 || Math.abs(away.z) > STAMP_HALF + 0.25) continue;
     const phase = getStampPhase(stamp, courseTime);
     if (phase < STAMP_HITS || getStampPhase(stamp, courseTime - seconds) >= STAMP_HITS) continue;
@@ -282,8 +325,9 @@ export interface Mailbag {
   offset: number;
 }
 export const MAILBAGS: readonly Mailbag[] = [
-  { distance: BRIDGE_START + 3, speed: 1.05, offset: 0 },
-  { distance: BRIDGE_START + 7.3, speed: 1.22, offset: 1.6 },
+  { distance: BRIDGE_START + 2.3, speed: 1.05, offset: 0 },
+  { distance: BRIDGE_START + 5.1, speed: 1.3, offset: 1.6 },
+  { distance: BRIDGE_START + 7.9, speed: 1.16, offset: 3.7 },
 ];
 export const MAILBAG_PIVOT = 12;
 export const MAILBAG_ROPE = 10.5;
@@ -301,17 +345,15 @@ export const BEAMS: readonly number[] = [-6.4, -3.2, 0, 3.2, 6.4];
 export interface WindZone {
   from: number;
   to: number;
-  /** 1 blows to the right. */
-  direction: number;
   offset: number;
 }
 
 export const WIND_ZONES: readonly WindZone[] = [
-  { from: FIRST_BEAMS - 0.3, to: FIRST_BEAMS + BEAM_LENGTH, direction: 1, offset: 0 },
-  { from: SECOND_BEAMS, to: BEAM_END + 0.3, direction: -1, offset: 2.1 },
+  { from: FIRST_BEAMS - 0.3, to: FIRST_BEAMS + BEAM_LENGTH, offset: 0 },
+  { from: SECOND_BEAMS, to: BEAM_END + 0.3, offset: 2.1 },
 ];
 const WIND_PERIOD = 4.4;
-export const WIND_SPEED = 3.3;
+export const WIND_SPEED = 3.6;
 
 /** Strength from 0 to 1. The fans need more than half a second to start, which is the warning. */
 export function getGust(zone: WindZone, courseTime: number): number {
@@ -319,10 +361,15 @@ export function getGust(zone: WindZone, courseTime: number): number {
   return smoothStep(1.5, 2.3, phase) * (1 - smoothStep(3.7, 4.2, phase));
 }
 
+/** Where a gust blows to, 1 is to the right. Nobody knows before the fans start. */
+export function getGustDirection(zone: WindZone, courseTime: number): 1 | -1 {
+  return hashNumber(Math.floor((courseTime + zone.offset) / WIND_PERIOD) * 13 + zone.from) > 0.5 ? 1 : -1;
+}
+
 function getWind(point: Vec3, courseTime: number): { x: number; z: number } {
   const distance = -point.z;
   for (const zone of WIND_ZONES) {
-    if (distance > zone.from && distance < zone.to && point.y > -3) return { x: zone.direction * WIND_SPEED * getGust(zone, courseTime), z: 0 };
+    if (distance > zone.from && distance < zone.to && point.y > -3) return { x: getGustDirection(zone, courseTime) * WIND_SPEED * getGust(zone, courseTime), z: 0 };
   }
   return { x: 0, z: 0 };
 }
@@ -394,20 +441,23 @@ function buildSolids(): readonly Solid[] {
   // Propellergasse
   list.addFloor('deck', PROPELLER_START, 30, width);
   for (const propeller of PROPELLERS) {
-    list.addStatic('hub', { kind: 'cylinder', radius: 0.65, halfHeight: 0.6 }, createVector(propeller.x, 0.6, -propeller.distance));
+    if (propeller.height === LOW_BLADE) {
+      const top = PROPELLERS.some(({ x, distance, height }) => height === HIGH_BLADE && x === propeller.x && distance === propeller.distance) ? HIGH_BLADE + 0.3 : 1.2;
+      list.addStatic('hub', { kind: 'cylinder', radius: 0.65, halfHeight: top / 2 }, createVector(propeller.x, top / 2, -propeller.distance));
+    }
     for (let blade = 0; blade < propeller.blades; blade++) {
-      const position = createVector(propeller.x, 0.5, -propeller.distance);
+      const position = createVector(propeller.x, propeller.height, -propeller.distance);
       list.add({
         look: 'propeller',
         shape: { kind: 'box', half: createVector(propeller.halfLength, 0.2, 0.26) },
         moves: true,
         knock: 6,
-        variant: blade,
+        variant: propeller.height === HIGH_BLADE ? 2 : blade,
         getPose: (courseTime) => ({
           position,
           rotation: rotateAroundY(
             // Now faster, now slower: jumping by heart does not work.
-            getObstacleTime(courseTime) * propeller.speed + 0.55 * Math.sin(courseTime * 0.9 + propeller.distance + propeller.x) + (blade * Math.PI) / 2,
+            getObstacleTime(courseTime) * propeller.speed + 0.55 * Math.sin(courseTime * 0.9 + propeller.distance + propeller.x + propeller.height) + (blade * Math.PI) / 2,
           ),
         }),
       });
@@ -428,9 +478,14 @@ function buildSolids(): readonly Solid[] {
         shape: { kind: 'box', half: DOOR_HALF },
         moves: true,
         bounce: 3.5,
+        knock: 1.5,
         touchable: FIRST_DOOR + door,
         variant: door,
-        getPose: (_, state) => (state.touches[FIRST_DOOR + door] === NEVER ? pose : null),
+        getPose: (courseTime, state) => {
+          if (state.touches[FIRST_DOOR + door] === NEVER) return pose;
+          if (isRealDoor(door, state.seed)) return null;
+          return { position: { ...pose.position, z: getDoorKick(door, courseTime, state) - distance }, rotation: NO_ROTATION };
+        },
       });
     }
   });
@@ -446,21 +501,25 @@ function buildSolids(): readonly Solid[] {
     const beltStart = stripStart + BELT_STRIP;
     list.addFloor('belt', beltStart, beltStart + BELT_DEPTH, width, { beltSpeed: direction * speed, variant: belt }, 0, -0.02);
     list.addBlock('hatch', -direction * (HALF_WIDTH + 0.3), beltStart + BELT_DEPTH / 2, createVector(1.6, 2.1, BELT_DEPTH - 0.2), 0, { variant: direction });
-    const spacing = 5.6;
-    const count = 4;
-    for (let suitcase = 0; suitcase < count; suitcase++) {
-      const variant = belt * count + suitcase;
-      const half = createVector(0.55, 0.38 + 0.08 * hashNumber(variant), 0.75);
-      const distance = beltStart + BELT_DEPTH / 2 + (hashNumber(variant + 50) - 0.5) * 2;
+    // One lane for those that lie on the belt, and one for tall ones on wheels that overtake them.
+    const wheeledLane = belt % 2 ? -0.95 : 0.95;
+    for (let suitcase = 0; suitcase < LYING_SUITCASES + WHEELED_SUITCASES; suitcase++) {
+      const isWheeled = suitcase >= LYING_SUITCASES;
+      const count = isWheeled ? WHEELED_SUITCASES : LYING_SUITCASES;
+      const spacing = isWheeled ? 7.6 : 5.6;
+      const pace = isWheeled ? speed + 2.4 : speed;
+      const variant = belt * (LYING_SUITCASES + WHEELED_SUITCASES) + suitcase;
+      const half = isWheeled ? createVector(0.6, 1, 0.62) : createVector(0.55, 0.38 + 0.08 * hashNumber(variant), 0.7);
+      const distance = beltStart + BELT_DEPTH / 2 + (isWheeled ? wheeledLane : -wheeledLane);
       list.add({
         look: 'suitcase',
         shape: { kind: 'box', half },
         moves: true,
-        knock: 1.6,
+        knock: isWheeled ? 3 : 1.6,
         variant,
         getPose: (courseTime) => {
-          const way = wrap(courseTime * speed + suitcase * spacing + belt * 2.3, spacing * count);
-          const beyondEdge = Math.max(0, way - width - 0.5) / speed;
+          const way = wrap(courseTime * pace + (suitcase % LYING_SUITCASES) * spacing + belt * 2.3, spacing * count);
+          const beyondEdge = Math.max(0, way - width - 0.5) / pace;
           const drop = 11 * beyondEdge ** 2;
           if (drop > 14) return null;
           return {
@@ -485,7 +544,7 @@ function buildSolids(): readonly Solid[] {
         const drop = getCushionDrop(courseTime - state.touches[cushionIndex]!);
         if (drop === null) return null;
         return {
-          position: createVector(cushion.x, cushion.height - CUSHION_HALF_HEIGHT + drop, -cushion.distance),
+          position: createVector(getCushionX(cushionIndex, courseTime), cushion.height - CUSHION_HALF_HEIGHT + drop, -cushion.distance),
           rotation: NO_ROTATION,
         };
       },
@@ -504,7 +563,7 @@ function buildSolids(): readonly Solid[] {
       getPose: (courseTime) => {
         const height = getStampHeight(stamp, courseTime);
         if (height > 1.7 || getStampPhase(stamp, courseTime) < STAMP_HITS) return null;
-        return { position: createVector(stamp.x, height + 1.5, -stamp.distance), rotation: NO_ROTATION };
+        return { position: createVector(getStampX(stamp, courseTime), height + 1.5, -stamp.distance), rotation: NO_ROTATION };
       },
     });
   });
@@ -549,7 +608,7 @@ function buildSolids(): readonly Solid[] {
   list.addFloor('deck', BRIDGE_END, FIRST_BEAMS, width);
   for (const x of BEAMS) {
     list.addFloor('beam', FIRST_BEAMS, BEAM_PAUSE, 1.9, { variant: 0 }, x);
-    list.addFloor('beam', SECOND_BEAMS, BEAM_END, 1.9, { variant: 1 }, x);
+    list.addFloor('beam', SECOND_BEAMS, BEAM_END, 1.6, { variant: 1 }, x);
   }
   list.addFloor('deck', BEAM_PAUSE, SECOND_BEAMS, width);
   for (const x of [-4.8, -1.6, 1.6, 4.8]) list.addBlock('windbreak', x, (BEAM_PAUSE + SECOND_BEAMS) / 2, createVector(0.45, 1.6, 1.3));
@@ -572,47 +631,48 @@ function buildSolids(): readonly Solid[] {
     const distance = RAMP_START + along;
     list.addStatic('post', { kind: 'cylinder', radius: 0.28, halfHeight: 1 }, createVector(x, getCourseHeight(distance) + 0.8, -distance));
   }
-  const tyreRadius = 0.6;
   const tyreSpeed = 5.6;
   const tyreLoop = 34;
   const tyreTurned = rotateAroundZ(Math.PI / 2);
-  for (let lane = 0; lane < TYRE_LANES; lane++) {
-    for (let tyre = 0; tyre < 2; tyre++) {
-      const variant = lane * 2 + tyre;
-      list.add({
-        look: 'tyre',
-        shape: { kind: 'cylinder', radius: tyreRadius, halfHeight: 0.45 },
-        moves: true,
-        knock: 5,
-        variant,
-        getPose: (courseTime) => {
-          const totalWay = getObstacleTime(courseTime) * tyreSpeed + tyre * (tyreLoop / 2) + lane * 7.3 + hashNumber(variant) * 5;
-          const round = Math.floor(totalWay / tyreLoop);
-          // Some rounds stay empty, so that no lane has a rhythm to learn by heart.
-          if (hashNumber(round * 31 + variant * 7) < 0.2) return null;
-          const way = totalWay - round * tyreLoop;
-          const dropWay = 4;
-          const onRamp = way - dropWay;
-          const beyondEnd = Math.max(0, onRamp - (rampLength - 1.3)) / tyreSpeed;
-          const fallingIn = 5 * (1 - Math.min(1, way / dropWay) ** 2);
-          const drop = 13 * beyondEnd ** 2;
-          if (drop > 14) return null;
-          // Every second tyre comes down in leaps.
-          const leap = tyre === 1 && onRamp > 0 && beyondEnd === 0 ? wrap(onRamp, 5) / 5 : 0;
-          const leapHeight = 4 * 1.1 * leap * (1 - leap);
-          const distance = RAMP_END - 1.5 - Math.max(0, onRamp) * Math.cos(rampAngle);
-          return {
-            position: createVector(
-              getTyreLaneX(lane),
-              Math.max(0, getCourseHeight(Math.max(distance, RAMP_START))) + tyreRadius / Math.cos(rampAngle) + fallingIn + leapHeight - drop,
-              -distance,
-            ),
-            rotation: combineRotations(rotateAroundX(Math.max(0, onRamp) / tyreRadius), tyreTurned),
-          };
-        },
-      });
-    }
-  }
+  // Now and then a tyre as tall as a pilot comes down instead of a small one. Nobody jumps over that.
+  const tyres = Array.from({ length: TYRE_LANES }, (_, lane) => [[lane, 0, false], [lane, 0, true], [lane, 1, false]] as const).flat();
+  tyres.forEach(([lane, tyre, isGiant]) => {
+    const variant = lane * 2 + tyre;
+    const tyreRadius = isGiant ? 1.15 : 0.6;
+    list.add({
+      look: 'tyre',
+      shape: { kind: 'cylinder', radius: tyreRadius, halfHeight: isGiant ? 0.62 : 0.45 },
+      moves: true,
+      knock: isGiant ? 7 : 5,
+      variant,
+      getPose: (courseTime) => {
+        const totalWay = getObstacleTime(courseTime) * tyreSpeed + tyre * (tyreLoop / 2) + lane * 7.3 + hashNumber(variant) * 5;
+        const round = Math.floor(totalWay / tyreLoop);
+        // Some rounds stay empty, so that no lane has a rhythm to learn by heart.
+        const luck = hashNumber(round * 31 + variant * 7);
+        if (luck < 0.2 || (tyre === 0 && luck > 0.7) !== isGiant) return null;
+        const way = totalWay - round * tyreLoop;
+        const dropWay = 4;
+        const onRamp = way - dropWay;
+        const beyondEnd = Math.max(0, onRamp - (rampLength - 1.3)) / tyreSpeed;
+        const fallingIn = 5 * (1 - Math.min(1, way / dropWay) ** 2);
+        const drop = 13 * beyondEnd ** 2;
+        if (drop > 14) return null;
+        // Every second tyre comes down in leaps.
+        const leap = tyre === 1 && onRamp > 0 && beyondEnd === 0 ? wrap(onRamp, 5) / 5 : 0;
+        const leapHeight = 4 * 1.1 * leap * (1 - leap);
+        const distance = RAMP_END - 1.5 - Math.max(0, onRamp) * Math.cos(rampAngle);
+        return {
+          position: createVector(
+            getTyreLaneX(lane),
+            Math.max(0, getCourseHeight(Math.max(distance, RAMP_START))) + tyreRadius / Math.cos(rampAngle) + fallingIn + leapHeight - drop,
+            -distance,
+          ),
+          rotation: combineRotations(rotateAroundX(Math.max(0, onRamp) / tyreRadius), tyreTurned),
+        };
+      },
+    });
+  });
 
   // Katapulte and the finish on the other side of the gap
   list.addFloor('checkpoint', RAMP_END, CATAPULT_DISTANCE - 1.9, width, {}, 0, RAMP_HEIGHT);
@@ -646,7 +706,7 @@ export const MORNING_LEVEL: Level = {
   task: 'Lauf ins Ziel, bevor die Zeit um ist',
   hint: '',
   goal: 'arrive',
-  seconds: 79,
+  seconds: 90,
   checkpoints: CHECKPOINTS,
   slide: 0,
   course: MORNING_COURSE,

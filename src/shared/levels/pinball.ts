@@ -1,4 +1,4 @@
-import { NO_ROTATION, combineRotations, createVector, hashNumber, mix, rotateAroundX, rotateAroundY, rotateVector, smoothStep, wrap } from '../math.ts';
+import { NO_ROTATION, combineRotations, createVector, hashNumber, mix, rotateAroundX, rotateAroundY, rotateBack, rotateVector, smoothStep, wrap } from '../math.ts';
 import type { Pose, Quaternion, Vec3 } from '../math.ts';
 import { ONLY_START, createLevelState } from '../level.ts';
 import type { Level, LevelState } from '../level.ts';
@@ -7,7 +7,8 @@ import { SolidList } from '../solid.ts';
 
 /*
  * "Flipper": a pinball table as large as a square. It leans towards its open end, more and more, and steel
- * balls roll down between the bumpers. The flippers throw up again whoever has slid too far down.
+ * balls roll down between the bumpers. The flippers throw up again whoever has slid too far down, and
+ * ejectors below the table throw everybody into the air who stands on them when they fire.
  *
  * Places on the table are x and z as if it lay flat. The way of the balls is worked out in the beginning,
  * with nothing but sums and roots, so that it is the same on every machine.
@@ -103,6 +104,57 @@ export function getFlipperShare(side: 1 | -1, courseTime: number): number {
 /** Angle above the line from the pivot to the middle. */
 function getFlipperAngle(side: 1 | -1, courseTime: number): number {
   return FLIPPER_REST + FLIPPER_SWEEP * getFlipperShare(side, courseTime);
+}
+
+// ---------------------------------------------------------------- Ejectors
+
+/** A round plate in the table that lights up, fills with light and then throws up whoever is on it. */
+export interface Ejector {
+  x: number;
+  z: number;
+  at: number;
+}
+export const EJECTOR_RADIUS = 1.75;
+export const EJECTOR_WARNING = 1.35;
+const FIRST_EJECTION = 9;
+const EJECTION_PAUSE = 3.4;
+const EJECTION_COUNT = Math.floor((PINBALL_SECONDS - FIRST_EJECTION) / EJECTION_PAUSE) + 1;
+export const MOST_EJECTORS = 5;
+
+let ejectionsFor = NaN;
+let ejections: readonly (readonly Ejector[])[] = [];
+
+/** The ejectors that fire next, or have just fired. */
+export function getEjectors(courseTime: number, { seed }: LevelState): readonly Ejector[] {
+  if (seed !== ejectionsFor) {
+    ejectionsFor = seed;
+    ejections = Array.from({ length: EJECTION_COUNT }, (_, ejection) => {
+      const ejectors: Ejector[] = [];
+      const count = Math.min(MOST_EJECTORS, 2 + Math.floor(ejection / 3));
+      // Places that have room beside the bumpers and beside each other
+      for (let attempt = 0; attempt < 60 && ejectors.length < count; attempt++) {
+        const chance = seed * 37 + ejection * 53 + attempt * 3;
+        const [x, z] = [(hashNumber(chance) - 0.5) * (TABLE_HALF.x * 2 - 4.4), mix(-12.5, 5, hashNumber(chance + 1))];
+        const hasRoom = BUMPERS.every((bumper) => Math.hypot(bumper.x - x, bumper.z - z) > bumper.radius + EJECTOR_RADIUS + 0.2)
+          && ejectors.every((other) => Math.hypot(other.x - x, other.z - z) > EJECTOR_RADIUS * 2 + 0.4);
+        if (hasRoom) ejectors.push({ x, z, at: FIRST_EJECTION + ejection * EJECTION_PAUSE });
+      }
+      return ejectors;
+    });
+  }
+  return ejections[Math.max(0, Math.ceil((courseTime - 0.6 - FIRST_EJECTION) / EJECTION_PAUSE))] ?? [];
+}
+
+function getBlast(point: Vec3, courseTime: number, seconds: number, state: LevelState): Vec3 | null {
+  for (const { x, z, at } of getEjectors(courseTime, state)) {
+    if (courseTime < at || courseTime - at >= seconds) continue;
+    const place = rotateBack(point, getTableRotation(courseTime));
+    const away = { x: place.x - x, z: place.z - z };
+    const distance = Math.hypot(away.x, away.z);
+    // Always a good piece downhill as well
+    if (distance < EJECTOR_RADIUS && place.y > -0.5 && place.y < 2) return { x: (away.x / (distance || 1)) * 4, y: 10, z: 3.5 + (away.z / (distance || 1)) * 3 };
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------- Balls
@@ -309,7 +361,7 @@ export const PINBALL_LEVEL: Level = {
   id: 'pinball',
   name: 'Flipper',
   task: 'Bleib auf dem Tisch und weich den Kugeln aus',
-  hint: 'Lauf bergauf, die Kugeln rollen von oben',
+  hint: 'Lauf bergauf und runter von den Platten, die aufleuchten',
   calls: TILTS.slice(1).map(({ at }) => ({ at, text: 'Tilt!', line: 'Der Tisch kippt weiter' })),
   goal: 'stay',
   seconds: PINBALL_SECONDS,
@@ -331,4 +383,5 @@ export const PINBALL_LEVEL: Level = {
   getFacing: () => 0,
   findSolidsNear: () => list.solids,
   getWind: () => ({ x: 0, z: 0 }),
+  getBlast,
 };

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { ROLLERS_LEVEL, ROLLER_COUNT, ROLLER_RADIUS, ROLLER_WIDTH, TURNS, TURN_WARNING, countRollers, getRollerX, getSurfaceSpeed, isRollerUsed } from '../../shared/levels/rollers.ts';
+import { BUMPERS, LEAVE_WARNING, ROLLERS_LEVEL, ROLLER_COUNT, ROLLER_RADIUS, ROLLER_WIDTH, TURNS, TURN_WARNING, countRollers, getLeaveTime, getRollerX, getSurfaceSpeed, isRollerThere } from '../../shared/levels/rollers.ts';
 import type { Solid } from '../../shared/solid.ts';
-import { createGlow, painted } from '../materials.ts';
+import { createGlow, createLacquer, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
 import { ball, block, join, pill, ring, tube } from '../shapes.ts';
 import { MORNING } from '../sky.ts';
@@ -30,13 +30,25 @@ export class RollersPlace extends ArenaPlace {
   private readonly signs: THREE.InstancedMesh;
   private readonly arrows: THREE.InstancedMesh;
   private readonly supports: THREE.Object3D[] = [];
+  /** The rollers and their beams glow together before they break away. */
+  private readonly rollers: { object: THREE.Object3D; roller: number }[] = [];
+  private readonly glowing = Array.from({ length: ROLLER_COUNT }, () => createLacquer({ emissive: '#ff3b1f', emissiveIntensity: 0 }, true));
+  private readonly axle: THREE.Object3D;
 
   constructor() {
     super(ROLLERS_LEVEL, {
       seatsAt: 27, islandsAt: 50, height: 2.2, podium: { x: 0, y: 0, z: 46 }, feet: [{ x: -21, y: -18, z: 0 }, { x: 21, y: -18, z: 0 }],
     });
     this.createSolids();
+    for (const { solid, object } of this.movers) {
+      const roller = solid.look === 'roller' ? solid.variant : BUMPERS[solid.variant]!.roller;
+      (object.children[0] as THREE.Mesh).material = this.glowing[roller]!;
+      this.rollers.push({ object, roller });
+    }
     for (const side of [-1, 1]) this.createSupport(side);
+    // What is left when the outer rollers are gone
+    this.axle = this.addMesh(join([tube(0.7, 0.7, 1, PALETTE.steel, { turn: [0, 0, Math.PI / 2] }, 20)]));
+    this.axle.position.y = -ROLLER_RADIUS;
     this.signs = this.addInstances(join([
       block(4.6, 3.1, 0.5, 0.24, PALETTE.ink), block(4.9, 0.45, 0.7, 0.18, PALETTE.sun, { at: [0, 1.6, 0] }), ball(0.95, '#ffffff', { at: [-1.5, -1.9, 0], scale: [1.3, 0.7, 1], finish: 'fluff' }), ball(1.1, '#ffffff', { at: [0.9, -1.9, 0], scale: [1.4, 0.7, 1], finish: 'fluff' }),
     ]), painted, ROLLER_COUNT * 2);
@@ -75,6 +87,16 @@ export class RollersPlace extends ArenaPlace {
     super.update(moment);
     const reach = (countRollers(moment.state.groupSize) * ROLLER_WIDTH) / 2 + 0.15;
     this.supports.forEach((support, index) => support.position.set(index ? reach : -reach, 0, 0));
+    this.axle.scale.x = reach * 2;
+    const { courseTime, state, time } = moment;
+    for (const { object, roller } of this.rollers) {
+      const age = courseTime - getLeaveTime(roller, state.groupSize);
+      if (age > -LEAVE_WARNING && age < 0) object.position.x += Math.sin(time * 55 + roller) * 0.05 * (1 + age / LEAVE_WARNING);
+    }
+    this.glowing.forEach((material, roller) => {
+      const age = courseTime - getLeaveTime(roller, state.groupSize);
+      material.emissiveIntensity = age > -LEAVE_WARNING && age < 3 ? 0.35 + 0.35 * Math.sin((age + LEAVE_WARNING) ** 2 * 3.2) : 0;
+    });
     this.updateSigns(moment);
   }
 
@@ -84,7 +106,7 @@ export class RollersPlace extends ArenaPlace {
     const rotation = new THREE.Quaternion();
     for (let index = 0; index < ROLLER_COUNT * 2; index++) {
       const [roller, side] = [index >> 1, index % 2 ? 1 : -1];
-      const isUsed = isRollerUsed(roller, state.groupSize);
+      const isUsed = isRollerThere(roller, courseTime, state.groupSize);
       const scale = new THREE.Vector3().setScalar(isUsed ? 1 : 0);
       const [x, y, z] = [getRollerX(roller), SIGN.y + Math.sin(time * 1.3 + index) * 0.12, side * SIGN.z];
       const isTurning = TURNS[roller]!.some((at) => courseTime > at - TURN_WARNING && courseTime < at + 0.4);

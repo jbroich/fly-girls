@@ -2,7 +2,7 @@ import { RUN_SPEED } from '../body.ts';
 import type { Aim, Situation } from '../bot.ts';
 import {
   BRUSH_COUNT, BRUSH_RADIUS, DUCK_COUNT, DUCK_RADIUS, FOAM_COUNT, FOAM_RADIUS, FOAM_SPEED, HALF_WIDTH, HILL_END, HILL_START, JETS, JET_HALF_WIDTH, POOL_END, POOL_START, ROOF_BRUSHES, ROOF_RADIUS, SOAP_END, SOAP_START, SPONGE_COUNT, SPONGE_HALF,
-  getBrushDistance, getBrushX, getDuckLane, getDuckX, getFoam, getJetRest, getLaneDistance, getLaneSpeed, getRoofRest, getSpongeDistance, getSpongeX,
+  getBrushDistance, getBrushX, getDuckLane, getDuckRest, getDuckX, getFoam, getFoamRadius, getJetRest, getLaneDistance, getLaneSpeed, getRoofRest, getSpongeDistance, getSpongeX,
 } from '../levels/wash.ts';
 import { clamp } from '../math.ts';
 
@@ -27,12 +27,12 @@ export function steerInWash(situation: Situation): Aim {
 function runUphill(situation: Situation, distance: number, lane: number): Aim {
   const { bot, body, courseTime } = situation;
   const { x } = body.position;
-  const coming = Array.from({ length: FOAM_COUNT }, (_, ball) => getFoam(ball, courseTime)).filter((foam) => foam !== null).filter((foam) => foam.distance > distance - 0.3 && foam.distance < distance + 6 + bot.skill * 5);
-  const danger = coming.filter((foam) => Math.abs(foam.x - x) < FOAM_RADIUS + 0.9).sort((first, second) => first.distance - second.distance)[0];
+  const coming = Array.from({ length: FOAM_COUNT }, (_, ball) => ({ foam: getFoam(ball, courseTime), radius: getFoamRadius(ball) })).flatMap(({ foam, radius }) => (foam ? [{ ...foam, radius }] : [])).filter((foam) => foam.distance > distance - 0.3 && foam.distance < distance + 6 + bot.skill * 5);
+  const danger = coming.filter((foam) => Math.abs(foam.x - x) < foam.radius + 0.9).sort((first, second) => first.distance - second.distance)[0];
   if (!danger || courseTime < bot.dreamsUntil) return { x: mixLane(x, lane), z: -(distance + 3), mayStop: false, jump: false };
   const side = Math.abs(danger.x) > HALF_WIDTH - 2.4 ? -Math.sign(danger.x) : Math.sign(x - danger.x) || 1;
   const seconds = (danger.distance - distance) / (FOAM_SPEED + 3);
-  return { x: clamp(danger.x + side * (FOAM_RADIUS + 1.6), -HALF_WIDTH + 0.9, HALF_WIDTH - 0.9), z: -(distance + 1.6), mayStop: false, jump: seconds > 0.12 && seconds < 0.3 };
+  return { x: clamp(danger.x + side * (danger.radius + 1.6), -HALF_WIDTH + 0.9, HALF_WIDTH - 0.9), z: -(distance + 1.6), mayStop: false, jump: danger.radius === FOAM_RADIUS && seconds > 0.12 && seconds < 0.3 };
 }
 
 /** The place with the most room, not too far away. */
@@ -111,16 +111,21 @@ function hopOverDucks({ bot, body, courseTime }: Situation, distance: number): A
   const isInAir = !body.isGrounded;
   const flight = Math.max(0.1, (getLaneDistance(lane) - distance) / (RUN_SPEED * 0.85));
   const getLanding = (duck: number): number => getDuckX(duck, courseTime) + getLaneSpeed(lane) * flight;
-  const reachable = lanes.filter((duck) => Math.abs(getLanding(duck)) < HALF_WIDTH + 2);
+  // Good ones see when a duck shakes, others jump onto it all the same.
+  const reachable = lanes.filter((duck) => Math.abs(getLanding(duck)) < HALF_WIDTH + 2 && (getDuckRest(duck, courseTime + flight) > 0.25 + bot.skill * 0.5 || (bot.stage === 300 + duck && isInAir)));
   if (reachable.length === 0) return { x: position.x, z: position.z, mayStop: true, mayJumpOff: false };
   const target = reachable.reduce((best, duck) => (Math.abs(getLanding(duck) - position.x) < Math.abs(getLanding(best) - position.x) ? duck : best));
   const x = getLanding(target);
   const aside = Math.abs(x - position.x);
+  if (isInAir) bot.stage = 300 + target;
   if (isInAir) return { x: getDuckX(target, courseTime) + getLaneSpeed(lane) * 0.15, z: -getLaneDistance(lane), mayStop: true, mayGlide: true };
   const isOnTime = aside < DUCK_RADIUS * (0.75 + (1 - bot.skill) * 0.5);
   if (isOnTime) return { x, z: -getLaneDistance(lane), mayStop: false };
   // On the edge, or on the front of the duck she stands on, she waits for the next one.
   const wait = lane === 0 ? POOL_START - 0.75 : getLaneDistance(lane - 1) + 0.7;
+  const own = lane > 0 ? Array.from({ length: DUCK_COUNT }, (_, duck) => duck).find((duck) => getDuckLane(duck) === lane - 1 && Math.abs(getDuckX(duck, courseTime) - position.x) < DUCK_RADIUS) : undefined;
+  // Rather a long jump than going down with her own duck
+  if (own !== undefined && getDuckRest(own, courseTime) < 0.3 && courseTime > bot.dreamsUntil) return { x, z: -getLaneDistance(lane), mayStop: false, jump: true };
   const here = lane === 0 ? clamp(position.x + clamp(x - position.x, -1.2, 1.2), -HALF_WIDTH + 1, HALF_WIDTH - 1) : position.x + getLaneSpeed(lane - 1) * 0.1;
   return { x: here, z: -wait, mayStop: true, mayJumpOff: false, jump: false };
 }

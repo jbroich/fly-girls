@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
-  BRUSH_COUNT, BRUSH_HEIGHT, CHECKPOINTS, COURSE_END, DUCK_REACH, FINISH_DISTANCE, FOAM_SPEED, GROUND, HALF_WIDTH, HILL_END, HILL_START, JETS, JET_HALF_WIDTH, POOL_END, POOL_START, ROOF_BRUSHES, ROOF_LIFT, ROOF_RADIUS, SOAP_END, SOAP_START, SUMMIT, WASH_LEVEL,
-  getBrushDistance, getDuckLane, getJetStrength, getLaneSpeed, getWashHeight, isJetDripping,
+  BRUSH_COUNT, BRUSH_HEIGHT, CHECKPOINTS, COURSE_END, DUCK_REACH, FINISH_DISTANCE, FOAM_SPEED, GROUND, HALF_WIDTH, HILL_END, HILL_START, JETS, JET_END, JET_HALF_WIDTH, JET_START, POOL_END, POOL_START, ROOF_BRUSHES, ROOF_LIFT, ROOF_RADIUS, SOAP_END, SOAP_START, SUMMIT, WASH_LEVEL,
+  getBrushDistance, getDuckLane, getDuckRest, getDuckShake, getFoamRadius, getJetStrength, getLaneSpeed, getWashHeight, isJetDripping,
 } from '../../shared/levels/wash.ts';
 import { hashNumber } from '../../shared/math.ts';
 import type { Solid } from '../../shared/solid.ts';
@@ -48,7 +48,8 @@ export class WashPlace extends Place {
   private barrier: THREE.Object3D | null = null;
   private barrierDrop = 0;
   private readonly brushes: { object: THREE.Object3D; speed: number }[] = [];
-  private readonly foamBalls: THREE.Object3D[] = [];
+  private readonly foamBalls: { object: THREE.Object3D; radius: number }[] = [];
+  private readonly ducks: { object: THREE.Object3D; duck: number; wasBelow: boolean }[] = [];
   private readonly drops: THREE.InstancedMesh;
   private readonly bubbles: THREE.InstancedMesh;
   private readonly poolFoam: THREE.InstancedMesh;
@@ -78,7 +79,7 @@ export class WashPlace extends Place {
     const { radius, halfHeight } = shape;
     switch (look) {
       case 'brush': return createBrush(radius, halfHeight * 2, BRUSH_COLORS[(variant + Math.floor(variant / 3)) % BRUSH_COLORS.length]!);
-      case 'roofbrush': return createBrush(radius, halfHeight * 2, variant ? BRUSH_COLORS[0]! : BRUSH_COLORS[1]!);
+      case 'roofbrush': return createBrush(radius, halfHeight * 2, BRUSH_COLORS[[1, 0, 3][variant % 3]!]!);
       case 'duck': return createDuck(radius, halfHeight, variant);
       case 'foam': return createFoamBall(radius);
       default: return super.createSpecial(solid);
@@ -92,7 +93,8 @@ export class WashPlace extends Place {
     if (solid.look === 'brush') this.brushes.push({ object: inside, speed: solid.variant % 2 ? 7 : -7 });
     if (solid.look === 'roofbrush') this.brushes.push({ object: inside, speed: 9 });
     if (solid.look === 'duck') inside.rotation.y = getLaneSpeed(getDuckLane(solid.variant)) > 0 ? 0 : Math.PI;
-    if (solid.look === 'foam') this.foamBalls.push(inside);
+    if (solid.look === 'duck') this.ducks.push({ object, duck: solid.variant, wasBelow: false });
+    if (solid.look === 'foam') this.foamBalls.push({ object: inside, radius: getFoamRadius(solid.variant) });
     return object;
   }
 
@@ -142,6 +144,10 @@ export class WashPlace extends Place {
     }
     for (const { distance, side } of JETS) parts.push(createNozzle(3, JET_HALF_WIDTH).rotateY(side > 0 ? 0 : Math.PI).translate(-side * (HALF_WIDTH + 0.4), GROUND - 0.3, -distance));
     this.addMesh(join(parts));
+    // Water that stays on the floor below the jets
+    const puddle = this.addMesh(new THREE.PlaneGeometry(HALF_WIDTH * 2 - 0.4, JET_END - JET_START - 0.3).rotateX(-Math.PI / 2), createLacquer({ color: '#7fd6ff', transparent: true, opacity: 0.42, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.02, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }));
+    puddle.castShadow = false;
+    puddle.position.set(0, GROUND + 0.012, -(JET_START + JET_END) / 2);
     const bottles = ([[-17, 25, 15], [19, 47, 17], [-20, 63, 19], [21, 88, 15], [-19, 106, 17], [19, 126, 15]] as const).map(([x, distance, height], index) => createBottle(height, BOTTLE_COLORS[index % BOTTLE_COLORS.length]!).rotateY(x > 0 ? -0.9 : 0.9).translate(x, getWashHeight(distance) - 9, -distance));
     this.addMesh(join(bottles)).castShadow = false;
     for (const [index, [x, y, z, size]] of ([[-26, 13, -14, 1], [28, 9, -48, 1.2], [-30, 14, -92, 1.3], [0, 17, -(COURSE_END + 14), 1.7]] as const).entries()) {
@@ -191,7 +197,16 @@ export class WashPlace extends Place {
       this.barrier.visible = this.barrierDrop < 1 && courseTime > -100;
     }
     for (const { object, speed } of this.brushes) object.rotation.y += speed * seconds;
-    for (const foam of this.foamBalls) foam.rotation.x += (FOAM_SPEED / 0.72) * seconds;
+    for (const { object, radius } of this.foamBalls) object.rotation.x += (FOAM_SPEED / radius) * seconds;
+    for (const entry of this.ducks) {
+      const shake = getDuckShake(entry.duck, courseTime);
+      entry.object.rotation.z = Math.sin(time * 34) * 0.16 * shake;
+      entry.object.position.y += Math.abs(Math.sin(time * 17)) * 0.05 * shake;
+      const isBelow = getDuckRest(entry.duck, courseTime) === 0;
+      const { x, z } = entry.object.position;
+      if (isBelow !== entry.wasBelow && Math.abs(focus.z - z) < 30) for (const away of [-1, 0, 1]) moment.effects.addDust({ x: x + away, y: GROUND - 0.3, z }, 5, 2.2);
+      entry.wasBelow = isBelow;
+    }
     for (const { object, distance } of this.banners) {
       const isPassed = -focus.z > distance + 0.8 && distance < FINISH_DISTANCE;
       object.scale.y += ((isPassed ? 0 : 1) - object.scale.y) * Math.min(1, seconds * 10);

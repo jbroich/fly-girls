@@ -5,8 +5,8 @@ import type { Body, Controls, Neighbor } from '../src/shared/body.ts';
 import { findFloor } from '../src/shared/level.ts';
 import type { Level, LevelState } from '../src/shared/level.ts';
 import {
-  BEAMS, BRIDGES, CUSHIONS, CUSHION_CARRY, DOORS_PER_WALL, DOOR_WALLS, FIRST_BEAMS, FIRST_DOOR, MORNING_LEVEL, SPRINGS, STAMPS, START_LINE, WIND_ZONES,
-  getBridgeProgress, getCourseHeight, getDoorX, getGust, getObstacleTime, getStampHeight, isBridgeSafe, isRealDoor, isStampSafe,
+  BEAMS, BRIDGES, CUSHIONS, CUSHION_CARRY, DOORS_PER_WALL, DOOR_WALLS, FIRST_BEAMS, FIRST_DOOR, HIGH_BLADE, MORNING_LEVEL, PROPELLERS, SPRINGS, STAMPS, START_LINE, WIND_ZONES,
+  getBridgeProgress, getCourseHeight, getCushionX, getDoorKick, getDoorX, getGust, getGustDirection, getObstacleTime, getStampHeight, getStampX, isBridgeSafe, isRealDoor, isStampSafe,
 } from '../src/shared/levels/morning.ts';
 
 const IDLE: Controls = { moveX: 0, moveZ: 0, jump: false, dive: false, shove: false };
@@ -67,11 +67,47 @@ test('a propeller throws whoever stands in its way', () => {
 });
 
 test('a belt carries sideways until the pilot drops off and comes back at the checkpoint', () => {
+  // Without suitcases, because they would throw her off the belt.
+  const empty: Level = { ...MORNING_LEVEL, findSolidsNear: (point) => MORNING_LEVEL.findSolidsNear(point).filter(({ look }) => look !== 'suitcase') };
   const body = placeBody(2, 0.2, 61.5);
   body.checkpointIndex = 2;
-  const events = simulate(body, {}, 12);
+  const state = createState();
+  const events: string[] = [];
+  for (let time = 0; time < 12; time += STEP) {
+    stepBody(empty, body, IDLE, time, state, []);
+    events.push(...body.events);
+  }
   assert.ok(events.includes('fall'));
   assert.ok(Math.abs(-body.position.z - 56) < 3, `came back at ${-body.position.z}`);
+});
+
+test('suitcases on wheels overtake the belt and throw over whoever rides on it', () => {
+  const wheeled = MORNING_LEVEL.solids.find(({ look, shape }) => look === 'suitcase' && shape.kind === 'box' && shape.half.y > 0.8)!;
+  const state = createState();
+  let time = 5;
+  while (Math.abs((wheeled.getPose(time, state)?.position.x ?? 9) + 5) > 0.2) time += STEP;
+  const { position } = wheeled.getPose(time, state)!;
+  const body = placeBody(position.x + 2.4, 0.05, -position.z);
+  body.checkpointIndex = 2;
+  assert.ok(simulate(body, {}, 1.4, time, state).includes('hit'));
+});
+
+test('a high blade passes above whoever stands, and hits whoever jumps', () => {
+  const high = PROPELLERS.find(({ height }) => height === HIGH_BLADE)!;
+  const above = MORNING_LEVEL.solids.filter((solid) => solid.look !== 'propeller' || solid.getPose(0, createState())!.position.y === HIGH_BLADE);
+  const level: Level = { ...MORNING_LEVEL, findSolidsNear: () => above };
+  const wait = (jump: boolean): boolean => {
+    const body = placeBody(high.x + 2.4, 0, high.distance);
+    const state = createState();
+    for (let step = 0; step < 360; step++) {
+      // A new press for every jump
+      stepBody(level, body, { ...IDLE, jump: jump && step % 50 < 25 }, 4 + step * STEP, state, []);
+      if (body.events.includes('hit')) return true;
+    }
+    return false;
+  };
+  assert.ok(!wait(false));
+  assert.ok(wait(true));
 });
 
 test('a cushion gives way after a while and comes back', () => {
@@ -86,6 +122,30 @@ test('a cushion gives way after a while and comes back', () => {
   assert.ok(second.isGrounded);
 });
 
+test('a drifting cushion takes along whoever stands on it', () => {
+  const index = CUSHIONS.findIndex(({ row }) => row === 1);
+  const cushion = CUSHIONS[index]!;
+  let from = 0;
+  while (getCushionX(index, from + 1.2) - getCushionX(index, from) < 0.8) from += 0.1;
+  const start = getCushionX(index, from);
+  const body = placeBody(start, cushion.height + 0.05, cushion.distance);
+  body.checkpointIndex = 3;
+  simulate(body, {}, 1.2, from);
+  assert.ok(body.position.x - start > 0.6, `only ${body.position.x - start}`);
+});
+
+test('gusts come from both sides, and never turn around while they blow', () => {
+  for (const zone of WIND_ZONES) {
+    const directions = new Set<number>();
+    for (let time = 0; time < 40; time += 0.05) {
+      if (getGust(zone, time) === 0) continue;
+      directions.add(getGustDirection(zone, time));
+      if (getGust(zone, time + 0.05) > 0) assert.equal(getGustDirection(zone, time + 0.05), getGustDirection(zone, time));
+    }
+    assert.equal(directions.size, 2);
+  }
+});
+
 test('leaning against the wind keeps a pilot on the beam', () => {
   const zone = WIND_ZONES[0]!;
   let gustAt = 0;
@@ -96,7 +156,7 @@ test('leaning against the wind keeps a pilot on the beam', () => {
   const careful = placeBody(BEAMS[2]!, 0.1, FIRST_BEAMS + 3.5);
   const state = createState();
   for (let step = 0; step < 150; step++) {
-    stepBody(MORNING_LEVEL, careful, { ...IDLE, moveX: Math.max(-1, Math.min(1, -careful.position.x * 3 - 0.5 * getGust(zone, gustAt + step * STEP))) }, gustAt + step * STEP, state, []);
+    stepBody(MORNING_LEVEL, careful, { ...IDLE, moveX: Math.max(-1, Math.min(1, -careful.position.x * 3 - 0.5 * getGustDirection(zone, gustAt + step * STEP) * getGust(zone, gustAt + step * STEP))) }, gustAt + step * STEP, state, []);
   }
   assert.ok(careful.isGrounded);
 });
@@ -254,7 +314,7 @@ test('whoever steps on a drawbridge in time gets across, and at some moments a b
   });
 });
 
-test('every wall has doors that burst open and painted ones that stop everybody', () => {
+test('every wall has doors that burst open and dummies that throw everybody back', () => {
   for (let seed = 1; seed < 40; seed++) {
     DOOR_WALLS.forEach((_, wall) => {
       const real = Array.from({ length: DOORS_PER_WALL }, (_, door) => isRealDoor(wall * DOORS_PER_WALL + door, seed)).filter(Boolean).length;
@@ -266,10 +326,13 @@ test('every wall has doors that burst open and painted ones that stop everybody'
   for (let door = 0; door < DOORS_PER_WALL; door++) {
     const body = placeBody(getDoorX(door), 0, distance - 2.5);
     body.checkpointIndex = 1;
-    simulate(body, { moveZ: -1 }, 1.6, 5, state);
+    const events = simulate(body, { moveZ: -1 }, 1.1, 5, state);
     const isThrough = -body.position.z > distance + 1;
     assert.equal(isThrough, isRealDoor(door, state.seed), `door ${door} at ${-body.position.z}`);
-    assert.equal(state.touches[FIRST_DOOR + door]! > 0, isThrough);
+    assert.equal(events.includes('hit'), !isThrough, `door ${door}`);
+    // A dummy stays a little open for everybody to see, and is ready for the next one soon.
+    assert.equal(getDoorKick(door, 30, state) > 0.1, !isThrough);
+    assert.equal(MORNING_LEVEL.touchables[FIRST_DOOR + door]!.isReady(30, state), !isThrough);
   }
 });
 
@@ -277,6 +340,7 @@ test('a stamp flattens whoever stands below it, and leaves enough time to run th
   const stamp = STAMPS[0]!;
   let comesDownAt = 5;
   while (getStampHeight(stamp, comesDownAt) > 0.1) comesDownAt += STEP;
+  assert.equal(getStampX(stamp, comesDownAt), stamp.x, 'the first row hangs still');
   const body = placeBody(stamp.x, 0, stamp.distance);
   body.checkpointIndex = 4;
   assert.ok(simulate(body, {}, 1, comesDownAt - 0.8).includes('hit'));

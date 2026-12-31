@@ -56,6 +56,14 @@ export function createSuitcase(half: Vec3, variant: number): THREE.BufferGeometr
     ring(0.2, 0.055, PALETTE.ink, { at: [0, half.y, 0], turn: [0, Math.PI / 2, 0] }, Math.PI),
     ball(0.24, PALETTE.cream, { at: [half.x, 0.06, 0], scale: [0.12, 1, 1] }),
     ball(0.24, PALETTE.sun, { at: [-half.x, -0.05, half.z * 0.1], scale: [0.12, 0.8, 1.1] }),
+    // Corners of brass, two locks, and wheels with a long handle for the tall ones that roll
+    ...[-1, 1].flatMap((x) => [-1, 1].flatMap((z) => [-1, 1].map((y) => ball(0.13, '#f0b63a', { at: [x * (half.x - 0.05), y * (half.y - 0.05), z * (half.z - 0.05)], finish: 'metal' }, 8)))),
+    ...[-0.5, 0.5].flatMap((share) => [-1, 1].map((side) => block(0.06, 0.16, 0.2, 0.03, '#f0b63a', { at: [side * (half.x + 0.03), half.y * 0.55, half.z * share], finish: 'metal' }))),
+    ...(half.y < 0.7 ? [] : [
+      ...[-1, 1].flatMap((x) => [-1, 1].map((z) => ball(0.17, PALETTE.ink, { at: [x * (half.x - 0.12), -half.y + 0.08, z * (half.z - 0.1)], scale: [1, 1, 0.6] }, 12))),
+      ...[-1, 1].map((side) => pill(0.045, 0.7, PALETTE.steel, { at: [half.x * 0.7, half.y + 0.3, side * 0.24] })), pill(0.07, 0.5, PALETTE.ink, { at: [half.x * 0.7, half.y + 0.66, 0], turn: [Math.PI / 2, 0, 0] }),
+      ...[-0.45, 0, 0.45].map((share) => block(half.x * 2 + 0.04, 0.06, half.z * 1.5, 0.02, '#ffffff', { at: [0, share * half.y, 0] })),
+    ]),
   ]);
 }
 
@@ -73,13 +81,19 @@ export function createTyre(radius: number, halfHeight: number): THREE.BufferGeom
   ]);
 }
 
-export function createPropeller(halfLength: number): THREE.BufferGeometry {
-  const parts = [tube(0.6, 0.72, 0.5, PALETTE.sun, { at: [0, 0.32, 0] }), ball(0.5, PALETTE.coral, { at: [0, 0.6, 0], scale: [1, 0.75, 1] })];
+/** The low ones are red. A high one is blue and has lights below, because it is another kind of danger. */
+export function createPropeller(halfLength: number, isHigh = false): THREE.BufferGeometry {
+  const [color, cap] = isHigh ? [PALETTE.cobalt, PALETTE.sun] : [PALETTE.coral, PALETTE.coral];
+  const parts = [tube(0.6, 0.72, 0.5, isHigh ? PALETTE.cream : PALETTE.sun, { at: [0, 0.32, 0] }), ball(0.5, cap, { at: [0, 0.6, 0], scale: [1, 0.75, 1] })];
   for (const side of [-1, 1]) {
     for (let part = 0; part < 4; part++) {
       const length = halfLength / 4;
-      parts.push(paint(place(new RoundedBoxGeometry(length * 1.03, 0.48, 0.46 + part * 0.07, 3, 0.18), { at: [side * (part + 0.5) * length, 0, 0] }), part % 2 ? PALETTE.cream : PALETTE.coral));
+      parts.push(paint(place(new RoundedBoxGeometry(length * 1.03, 0.48, 0.46 + part * 0.07, 3, 0.18), { at: [side * (part + 0.5) * length, 0, 0] }), part % 2 ? PALETTE.cream : color));
+      // Rivets along the blade, and a grip where the parts meet
+      parts.push(ball(0.07, PALETTE.sun, { at: [side * (part + 0.5) * length, 0.22, 0.1] }, 6), ball(0.07, PALETTE.sun, { at: [side * (part + 0.5) * length, 0.22, -0.1] }, 6));
+      if (isHigh) parts.push(ball(0.11, '#fff2a8', { at: [side * (part + 0.5) * length, -0.24, 0] }, 8));
     }
+    parts.push(ball(0.27, PALETTE.ink, { at: [side * (halfLength - 0.02), 0, 0], scale: [0.5, 0.9, 1.1] }, 12));
   }
   return join(parts);
 }
@@ -148,6 +162,12 @@ export function createDoor(half: Vec3): THREE.BufferGeometry {
     ]),
     ring(0.42, 0.09, PALETTE.sun, { at: [0, height * 0.24, 0] }), tube(0.4, 0.4, 0.26, '#8fe0ee', { at: [0, height * 0.24, 0], turn: [Math.PI / 2, 0, 0], finish: 'glass' }),
   ]);
+}
+
+/** One meter of a spring that leads to positive z. A dummy door sits on its end. */
+export function createDoorCoil(): THREE.BufferGeometry {
+  const turns = 5;
+  return join(Array.from({ length: turns * 2 }, (_, half) => ring(0.42, 0.07, half % 2 ? PALETTE.steel : PALETTE.sun, { at: [0, 0, (half + 0.5) / (turns * 2)], turn: [half % 2 ? 0.1 : -0.1, 0, 0] })));
 }
 
 /** A rubber stamp that hangs on its handle. Its origin is the middle of the rubber below. */

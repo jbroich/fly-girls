@@ -37,7 +37,7 @@ export interface Bot {
   target: number;
   /** For which part of the level that is, for example for which wall. */
   stage: number;
-  /** What did not work there, one bit each. */
+  /** How many rings she had when she last looked, to notice a new one. */
   tried: number;
   jumpSeconds: number;
   mood: Mood;

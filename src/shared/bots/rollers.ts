@@ -1,5 +1,5 @@
 import type { Aim, Situation } from '../bot.ts';
-import { BUMPERS, ROLLER_COUNT, ROLLER_RADIUS, ROLLER_WIDTH, findRoller, getBumperAngle, getRollerX, getSurfaceSpeed, isRollerUsed } from '../levels/rollers.ts';
+import { BUMPERS, ROLLER_COUNT, ROLLER_RADIUS, ROLLER_WIDTH, findRoller, getBumperAngle, getRollerX, getSurfaceSpeed, isRollerThere } from '../levels/rollers.ts';
 import { clamp } from '../math.ts';
 import { followMood } from './mood.ts';
 
@@ -13,7 +13,10 @@ export function steerOnRollers(situation: Situation): Aim {
   // The good ones have already seen the lamps blink and turn around in time.
   const speed = getSurfaceSpeed(here, courseTime + (courseTime > bot.dreamsUntil ? bot.skill * 0.7 : -0.3));
   const direction = Math.sign(speed);
-  const canGoTo = (x: number): boolean => Math.abs(x) < (ROLLER_COUNT * ROLLER_WIDTH) / 2 - 0.6 && isRollerUsed(findRoller(x), state.groupSize);
+  // Some only leave a roller that glows when it is almost too late.
+  const until = courseTime + 0.5 + bot.skill * 2.2;
+  const canGoTo = (x: number): boolean => Math.abs(x) < (ROLLER_COUNT * ROLLER_WIDTH) / 2 - 0.6 && isRollerThere(findRoller(x), until, state.groupSize) && isRollerThere(findRoller(x + Math.sign(x) * 0.6), until, state.groupSize);
+  const mustLeave = !canGoTo(position.x);
   const isInTrouble = Math.abs(position.z) > SAFE_REACH;
 
   let aim = isInTrouble ? { x: position.x, z: 0, mayStop: false, mayJumpOff: false } : followMood(situation, {
@@ -25,6 +28,7 @@ export function steerOnRollers(situation: Situation): Aim {
     isInside: (x, z) => canGoTo(x) && Math.abs(z) < SAFE_REACH,
     boldness: 0.1,
   });
+  if (mustLeave) aim = { ...aim, x: position.x - Math.sign(position.x) * 3, mayStop: false };
   // A little beyond the top, so that there is some room when something goes wrong.
   aim.z = clamp(aim.z - direction * (0.2 + bot.skill * 0.9), -SAFE_REACH, SAFE_REACH);
 

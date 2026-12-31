@@ -1,6 +1,6 @@
 import type { Aim, Situation } from '../bot.ts';
 import {
-  FLAME_RADIUS, FLAME_WARNING, HIGH_ARRIVES, PISTON_RADIUS, PISTON_REACH, TOWER_RADIUS, getCurrentSalvo, getHighAngle, getLowAngle, getSafeRadius,
+  CROSS_ARRIVES, FLAME_RADIUS, FLAME_WARNING, HIGH_ARRIVES, PISTON_RADIUS, PISTON_REACH, TOWER_RADIUS, getCurrentSalvo, getHighAngle, getLowAngle, getSafeRadius,
 } from '../levels/rotor.ts';
 import { clamp, wrap } from '../math.ts';
 import { findLanding, followMood } from './mood.ts';
@@ -12,10 +12,10 @@ const HEAD_IS_HIGH = { from: 0.05, to: 0.6 };
 /** On a lifted piston, the upper blade hits her without a jump. */
 const LIFTED = 0.3;
 
-/** Seconds until one half of a blade passes this angle, and how fast it comes. Whoever runs towards it meets it earlier. */
-function findPass(getAngle: (courseTime: number) => number, angle: number, turning: number, courseTime: number): { seconds: number; speed: number } {
+/** Seconds until an arm of a blade passes this angle, and how fast it comes. Whoever runs towards it meets it earlier. */
+function findPass(getAngle: (courseTime: number) => number, angle: number, turning: number, courseTime: number, betweenArms = Math.PI): { seconds: number; speed: number } {
   const speed = (getAngle(courseTime + 0.1) - getAngle(courseTime)) / 0.1 - turning;
-  const way = wrap(Math.sign(speed) * (angle - getAngle(courseTime)), Math.PI);
+  const way = wrap(Math.sign(speed) * (angle - getAngle(courseTime)), betweenArms);
   return { seconds: speed === 0 ? Infinity : way / Math.abs(speed), speed };
 }
 
@@ -28,7 +28,7 @@ export function steerAroundRotor(situation: Situation): Aim {
   const outer = getSafeRadius(courseTime + 0.4 + bot.skill * 2, state) - 0.9;
   const inner = TOWER_RADIUS + 1.6;
   const turning = (position.z * velocity.x - position.x * velocity.z) / Math.max(4, position.x ** 2 + position.z ** 2);
-  const low = findPass(getLowAngle, angle, turning, courseTime);
+  const low = findPass(getLowAngle, angle, turning, courseTime, courseTime > CROSS_ARRIVES - 0.5 ? Math.PI / 2 : Math.PI);
   const high = findPass(getHighAngle, angle, turning, courseTime);
 
   let aim: Aim;
@@ -76,7 +76,7 @@ export function steerAroundRotor(situation: Situation): Aim {
   if (!body.isGrounded && Math.hypot(landing.x, landing.z) > outer - 0.6) aim = { x: 0, z: 0, mayStop: false, mayJumpOff: false };
 
   // Everybody misjudges it now and then, more and more with the speed.
-  const error = (1 - bot.skill) * 0.1 * Math.sin(courseTime * 1.7 + bot.laneX * 20) + Math.min(0.05, courseTime * 0.001) * Math.sin(courseTime * 2.9 + place);
+  const error = (1 - bot.skill) * 0.08 * Math.sin(courseTime * 1.7 + bot.laneX * 20) + Math.min(0.05, courseTime * 0.001) * Math.sin(courseTime * 2.9 + place);
   const isBladeClose = low.seconds < JUMP_AHEAD + error && courseTime > 1.5;
   const wouldHitHead = courseTime > HIGH_ARRIVES - 0.5 && high.seconds > HEAD_IS_HIGH.from && high.seconds < HEAD_IS_HIGH.to;
   // Off the piston before the upper blade comes.

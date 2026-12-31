@@ -4,15 +4,15 @@ import { STEP, createBody, stepBody } from '../src/shared/body.ts';
 import { hasFloor } from '../src/shared/level.ts';
 import type { Level } from '../src/shared/level.ts';
 import { LEVELS, planFlightDay } from '../src/shared/levels/index.ts';
-import { COLUMN_COUNT, getPiece } from '../src/shared/levels/luggage.ts';
+import { COLUMN_COUNT, getPiece, getPieceAt, getRollingPiece, getRollingShare } from '../src/shared/levels/luggage.ts';
 import { DOOR_WALLS, FINISH_START, HALF_WIDTH, ISLANDS, LAWN_DROP, getLawnReach } from '../src/shared/levels/morning.ts';
 import { REST_DECK } from '../src/shared/levels/rings.ts';
-import { ROLLER_COUNT, TURNS, getSurfaceSpeed } from '../src/shared/levels/rollers.ts';
+import { ROLLER_COUNT, TURNS, countRollers, getLeaveTime, getSurfaceSpeed, isRollerThere, isRollerUsed } from '../src/shared/levels/rollers.ts';
 import {
-  PISTON_COUNT, RING_RADII, getLowAngle, getLowSpeed, getOuterRing, getPistonAngle, getPistonHeight, getRingAge, getSafeRadius, getSalvos,
+  CROSS_ARRIVES, LOW_BLADE, PISTON_COUNT, RING_RADII, getCrossHeight, getLowAngle, getLowSpeed, getOuterRing, getPistonAngle, getPistonHeight, getRingAge, getSafeRadius, getSalvos,
 } from '../src/shared/levels/rotor.ts';
 import type { Flame } from '../src/shared/levels/rotor.ts';
-import { CALLS, TILE_COUNT, areSignsVisible, getCall, getField, getTilePlace, isTileUsed } from '../src/shared/levels/signal.ts';
+import { CALLS, TILE_COUNT, areSignsVisible, getCall, getField, getShownSign, getTilePlace, isTileUsed } from '../src/shared/levels/signal.ts';
 import type { PilotView } from '../src/shared/protocol.ts';
 import { getReserve, hasMadeIt } from '../src/shared/ranking.ts';
 
@@ -92,6 +92,24 @@ test('the rings of the airscrew drop one after the other from the outside', () =
   }
 });
 
+test('when the tower corrects itself, it says so, and leaves as much time as after any other call', () => {
+  const corrected = CALLS.filter(({ correctedAt }) => correctedAt !== null);
+  assert.ok(corrected.length >= 3 && CALLS[0]!.correctedAt === null, 'the first call is always right');
+  assert.deepEqual(LEVELS.signal.calls!.map(({ at }) => at), corrected.map(({ correctedAt }) => correctedAt));
+  for (let seed = 1; seed < 20; seed++) {
+    const state = LEVELS.signal.createState(seed, 30);
+    for (const call of CALLS) {
+      const { called } = getField(call, state);
+      assert.equal(getShownSign(call, call.fallsAt - 0.1, state), called);
+      if (call.correctedAt === null) assert.equal(getShownSign(call, call.calledAt, state), called);
+      else {
+        assert.notEqual(getShownSign(call, call.calledAt, state), called);
+        assert.ok(call.fallsAt - call.correctedAt >= 1.7);
+      }
+    }
+  }
+});
+
 test('for every call there is a tile with the right sign, within reach of everybody', () => {
   for (let seed = 1; seed < 60; seed++) {
     for (const groupSize of [4, 36]) {
@@ -120,6 +138,31 @@ test('every wall of luggage has a way through, and never less than before', () =
       assert.ok(pieces.filter((piece) => piece !== 'high').length >= 2);
     }
   }
+});
+
+test('a trunk on wheels opens one gap while it closes another one, so there is always a way through', () => {
+  let count = 0;
+  for (let seed = 1; seed < 30; seed++) {
+    const state = LEVELS.luggage.createState(seed, 36);
+    for (let wall = 0; wall < 30; wall++) {
+      const rolling = getRollingPiece(wall, state);
+      if (!rolling) continue;
+      count++;
+      assert.ok(wall >= 3 && Math.abs(rolling.column - rolling.other) === 1);
+      assert.ok(getPiece(wall, rolling.column, state) === 'high' && getPiece(wall, rolling.other, state) === 'gap');
+      let [own, other] = [0, 0];
+      for (let time = 20; time < 30; time += 0.05) {
+        const share = getRollingShare(wall, time);
+        assert.ok(share >= 0 && share <= 1 && Math.abs(getRollingShare(wall, time + 0.05) - share) < 0.2, 'it drives and never jumps');
+        const pieces = Array.from({ length: COLUMN_COUNT }, (_, column) => getPieceAt(wall, column, time, state));
+        assert.ok(pieces.includes('gap') || pieces.includes('low'));
+        if (pieces[rolling.column] === 'gap') own++;
+        if (pieces[rolling.other] === 'gap') other++;
+      }
+      assert.ok(own > 30 && other > 30, 'both gaps are open for a while');
+    }
+  }
+  assert.ok(count > 200, 'most walls have one');
 });
 
 test('for those who are through there is a place with some space for each', () => {
@@ -198,10 +241,21 @@ test('the lower blade turns around now and then, without a jump', () => {
   assert.equal(directions.size, 2);
 });
 
+test('the second lower blade comes down in time and only counts once it is there', () => {
+  const blade = LEVELS.rotor.solids.find(({ look, variant }) => look === 'rotor' && variant === 2)!;
+  const state = LEVELS.rotor.createState(1, 40);
+  assert.equal(blade.getPose(CROSS_ARRIVES - 0.05, state), null);
+  assert.ok(Math.abs(blade.getPose(CROSS_ARRIVES + 0.05, state)!.position.y - LOW_BLADE) < 0.01);
+  assert.ok(getCrossHeight(CROSS_ARRIVES - 3) > 5 && Math.abs(getCrossHeight(CROSS_ARRIVES) - LOW_BLADE) < 0.01);
+  assert.ok(LEVELS.rotor.calls!.some(({ at }) => at < CROSS_ARRIVES - 2 && at > CROSS_ARRIVES - 4), 'it is called out');
+});
+
 test('a piston is flat whenever a blade passes over it', () => {
   for (let time = 5; time < LEVELS.rotor.seconds; time += 0.02) {
     for (let piston = 0; piston < PISTON_COUNT; piston++) {
-      if (Math.abs(Math.sin(getPistonAngle(piston) - getLowAngle(time))) < 0.05) assert.ok(getPistonHeight(piston, time) < 0.06);
+      const angle = getPistonAngle(piston) - getLowAngle(time);
+      const isBelow = Math.abs(Math.sin(angle)) < 0.05 || (time > CROSS_ARRIVES && Math.abs(Math.cos(angle)) < 0.05);
+      if (isBelow) assert.ok(getPistonHeight(piston, time) < 0.06, `piston ${piston} at ${time}`);
     }
   }
 });
@@ -224,6 +278,25 @@ test('rollers turn around one by one', () => {
     for (const at of TURNS[roller]!) {
       assert.ok(getSurfaceSpeed(roller, at - 1) * getSurfaceSpeed(roller, at + 1) < 0);
       for (const other of [roller - 1, roller + 1]) for (const otherAt of TURNS[other] ?? []) assert.ok(Math.abs(otherAt - at) > 1.5, `${roller} and ${other}`);
+    }
+  }
+});
+
+test('the outer rollers break away in pairs, and the two in the middle stay', () => {
+  for (const groupSize of [6, 30, 100]) {
+    const used = Array.from({ length: ROLLER_COUNT }, (_, roller) => roller).filter((roller) => isRollerUsed(roller, groupSize));
+    const count = (time: number): number => used.filter((roller) => isRollerThere(roller, time, groupSize)).length;
+    assert.equal(count(0), countRollers(groupSize));
+    assert.equal(count(LEVELS.rollers.seconds), 2);
+    const state = LEVELS.rollers.createState(1, groupSize);
+    for (const roller of used) {
+      const at = getLeaveTime(roller, groupSize);
+      assert.equal(at, getLeaveTime(ROLLER_COUNT - 1 - roller, groupSize));
+      if (at === Infinity) continue;
+      const solid = LEVELS.rollers.solids.find(({ look, variant }) => look === 'roller' && variant === roller)!;
+      assert.ok(Math.abs(solid.getPose(at - 0.1, state)!.position.y - solid.getPose(0, state)!.position.y) < 0.001);
+      assert.ok(solid.getPose(at + 1, state)!.position.y < solid.getPose(0, state)!.position.y - 5);
+      assert.equal(solid.getPose(at + 3, state), null);
     }
   }
 });

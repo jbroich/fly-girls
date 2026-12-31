@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  COLUMN_COUNT, COLUMN_WIDTH, CRATE_HALF_DEPTH, DRIFT_SHARE, FIELD_HALF, GEARS, HIGH_HEIGHT, LOW_HEIGHT, LUGGAGE_LEVEL, SCANNER_Z, WALL_SLOTS, getGear, getWall, getWallSpeed, getWallWay,
+  COLUMN_COUNT, COLUMN_WIDTH, CRATE_HALF_DEPTH, DRIFT_SHARE, FIELD_HALF, GEARS, HIGH_HEIGHT, LOW_HEIGHT, LUGGAGE_LEVEL, SCANNER_Z, WALL_SLOTS, getGear, getRollingPiece, getWall, getWallSpeed, getWallWay,
 } from '../../shared/levels/luggage.ts';
 import { createGlow, createLacquer, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
@@ -29,6 +29,8 @@ export class LuggagePlace extends ArenaPlace {
   readonly weather = AFTERNOON;
   private readonly lows: THREE.InstancedMesh[];
   private readonly highs: THREE.InstancedMesh[];
+  /** The tall ones on wheels, in a color of their own. */
+  private readonly rolling: THREE.InstancedMesh;
   private readonly strips: THREE.Mesh[] = [];
   private readonly belt = createArrows('#3c5a66', '#ffc22e');
   private readonly rollers: THREE.Mesh[] = [];
@@ -44,6 +46,7 @@ export class LuggagePlace extends ArenaPlace {
     const half = { x: COLUMN_WIDTH / 2 - 0.05, z: CRATE_HALF_DEPTH };
     this.lows = Array.from({ length: KIND_COUNT }, (_, kind) => this.addInstances(createSuitcase({ x: half.x, y: LOW_HEIGHT / 2, z: half.z }, kind), painted, most));
     this.highs = Array.from({ length: KIND_COUNT }, (_, kind) => this.addInstances(createTrunk(half.x, HIGH_HEIGHT / 2, half.z, kind), painted, most));
+    this.rolling = this.addInstances(createRollingTrunk(half.x, HIGH_HEIGHT / 2, half.z), painted, WALL_SLOTS);
     this.addMesh(createIsland({ width: 6.9, depth: 11.9, height: 8, hull: 'cobalt', at: [0, -0.6, 0], hasLawn: false })).castShadow = false;
     this.createBelt();
     this.createScanner();
@@ -101,20 +104,21 @@ export class LuggagePlace extends ArenaPlace {
     super.update(moment);
     const { courseTime, state, time, effects } = moment;
     const matrix = new THREE.Matrix4();
-    for (const mesh of [...this.lows, ...this.highs]) mesh.count = 0;
+    for (const mesh of [...this.lows, ...this.highs, this.rolling]) mesh.count = 0;
     for (const solid of LUGGAGE_LEVEL.solids) {
       if (solid.look !== 'crate') continue;
       const pose = solid.getPose(courseTime, state);
       if (!pose) continue;
       const wall = getWall(Math.floor(solid.variant / 2 / COLUMN_COUNT), courseTime)!;
       const kind = (wall.number * 2 + Math.floor(solid.variant / 2)) % KIND_COUNT;
-      const mesh = (solid.variant % 2 ? this.highs : this.lows)[kind]!;
+      const isRolling = solid.variant % 2 === 1 && getRollingPiece(wall.number, state)?.column === Math.floor(solid.variant / 2) % COLUMN_COUNT;
+      const mesh = isRolling ? this.rolling : (solid.variant % 2 ? this.highs : this.lows)[kind]!;
       // Heavy pieces rumble along.
       const rumble = Math.abs(Math.sin(time * 9 + solid.variant)) * 0.03;
       mesh.setMatrixAt(mesh.count++, matrix.makeTranslation(pose.position.x, pose.position.y + rumble, pose.position.z));
       if (Math.random() < 0.03 && wall.z < FIELD_HALF.z) effects.addDust({ x: pose.position.x, y: 0, z: pose.position.z + CRATE_HALF_DEPTH }, 1, 0.8);
     }
-    for (const mesh of [...this.lows, ...this.highs]) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of [...this.lows, ...this.highs, this.rolling]) mesh.instanceMatrix.needsUpdate = true;
 
     const gear = getGear(courseTime);
     const isFlashing = gear > 0 && courseTime - GEARS[gear]!.at < FLASH_SECONDS && (time * 6) % 1 < 0.5;
@@ -130,6 +134,23 @@ export class LuggagePlace extends ArenaPlace {
       strip.rotation.x += (swing - strip.rotation.x) * 0.25;
     });
   }
+}
+
+/** Yellow with arrows to both sides and big wheels, so that everybody sees that it drives. */
+function createRollingTrunk(halfWidth: number, halfHeight: number, halfDepth: number): THREE.BufferGeometry {
+  const createArrow = (side: number, y: number, depth: number): THREE.BufferGeometry => {
+    const arrow = new THREE.Shape([[0.12, 0.1], [0.42, 0.1], [0.42, 0.3], [0.8, 0], [0.42, -0.3], [0.42, -0.1], [0.12, -0.1]].map(([x, height]) => new THREE.Vector2(x! * side, height)));
+    return paint(place(new THREE.ShapeGeometry(arrow), { at: [0, y, depth] }), PALETTE.ink);
+  };
+  return join([
+    block(halfWidth * 2, halfHeight * 2 - 0.3, halfDepth * 2, 0.18, '#ffc93a', { at: [0, 0.15, 0] }), block(halfWidth * 2 + 0.05, 0.3, halfDepth * 2 + 0.05, 0.06, PALETTE.ink, { at: [0, -halfHeight + 0.42, 0] }),
+    block(halfWidth * 1.7, 0.95, 0.05, 0.02, PALETTE.cream, { at: [0, halfHeight * 0.3, halfDepth + 0.01] }), ...[-1, 1].map((side) => createArrow(side, halfHeight * 0.3, halfDepth + 0.05)),
+    ...[-1, 1].flatMap((side) => [
+      block(0.16, halfHeight * 2 - 0.4, halfDepth * 2 + 0.06, 0.05, PALETTE.coral, { at: [side * halfWidth * 0.84, 0.15, 0] }),
+      ...[-1, 1].map((face) => tube(0.24, 0.24, 0.2, PALETTE.rubber, { at: [side * halfWidth * 0.6, -halfHeight + 0.24, face * halfDepth * 0.7], turn: [Math.PI / 2, 0, 0] }, 14)),
+    ]),
+    pill(0.07, 0.5, PALETTE.steel, { at: [0, halfHeight + 0.05, 0], turn: [0, 0, Math.PI / 2] }), ball(0.16, PALETTE.coral, { at: [0, halfHeight * 0.82, halfDepth + 0.05] }, 12),
+  ]);
 }
 
 /** A wardrobe trunk that nobody jumps over. */

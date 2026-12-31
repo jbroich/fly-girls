@@ -46,11 +46,31 @@ export function createRecord(radius: number, halfHeight: number, variant: number
   ]);
 }
 
-/** The arm of a record player, from the middle of the record to its rim. */
+/** The double arm of a record player, from rim to rim across the middle. */
 export function createArm({ x, y, z }: Vec3): THREE.BufferGeometry {
   return join([
-    pill(z * 0.8, x * 2 - 0.5, PALETTE.cream, { turn: [0, 0, Math.PI / 2] }), block(0.95, y * 2.1, z * 3, 0.12, PALETTE.coral, { at: [x - 0.35, 0, 0] }), ball(y * 1.35, PALETTE.sun, { at: [-x + 0.05, 0, 0] }, 16),
-    ...[-0.35, 0.1].map((at) => ring(z * 0.95, 0.05, PALETTE.petrol, { at: [x * at, 0, 0], turn: [0, Math.PI / 2, 0] })),
+    pill(z * 0.8, x * 2 - 0.5, PALETTE.cream, { turn: [0, 0, Math.PI / 2] }), ball(y * 1.5, PALETTE.sun, {}, 16), ring(y * 1.3, 0.07, PALETTE.petrol, { at: [0, 0.05, 0], turn: [Math.PI / 2, 0, 0] }),
+    ...[-1, 1].flatMap((side) => [
+      block(0.95, y * 2.1, z * 3, 0.12, side > 0 ? PALETTE.coral : PALETTE.cobalt, { at: [side * (x - 0.42), 0, 0] }), block(0.5, 0.05, z * 1.6, 0.02, PALETTE.cream, { at: [side * (x - 0.42), y * 1.05, 0] }),
+      pill(0.05, 0.4, PALETTE.steel, { at: [side * (x - 0.1), y * 0.4, 0], turn: [0, 0, side * -1.1] }), ...[0.3, 0.55].map((at) => ring(z * 0.95, 0.05, PALETTE.petrol, { at: [side * x * at, 0, 0], turn: [0, Math.PI / 2, 0] })),
+    ]),
+  ]);
+}
+
+const MARBLE_COLORS: readonly (readonly [string, string, string])[] = [['#7fd8ff', '#ff5f6b', '#ffd24a'], ['#b6f2c8', '#2d6bff', '#ffffff'], ['#ffd0e6', '#8a4fe0', '#ffc22e'], ['#ffe6a8', '#ff7a3d', '#1fb883']];
+
+/** A glass marble with a twisted ribbon of color inside. */
+export function createMarble(radius: number, variant: number): THREE.BufferGeometry {
+  const [glass, first, second] = MARBLE_COLORS[variant % MARBLE_COLORS.length]!;
+  const bands = 5;
+  return join([
+    ball(radius * 0.985, glass, { finish: 'glass' }, 26),
+    ...Array.from({ length: bands * 7 }, (_, piece) => {
+      const [band, step] = [Math.floor(piece / 7), piece % 7];
+      const latitude = ((step + 0.5) / 7 - 0.5) * 2.3;
+      const angle = (band / bands) * Math.PI * 2 + latitude * 0.9;
+      return ball(radius * 0.2, band % 2 ? first : second, { at: [Math.cos(angle) * Math.cos(latitude) * radius * 0.86, Math.sin(latitude) * radius * 0.86, Math.sin(angle) * Math.cos(latitude) * radius * 0.86], finish: 'glass' }, 8);
+    }),
   ]);
 }
 

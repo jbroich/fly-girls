@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  FIELD_SIDE, SIGNAL_LEVEL, SIGNS, TILE_COUNT, TILE_SIZE, areSignsVisible, getCall, getField, isTileRight, isTileUsed,
+  FIELD_SIDE, SIGNAL_LEVEL, SIGNS, TILE_COUNT, TILE_SIZE, areSignsVisible, getCall, getField, getShownSign, isTileRight, isTileUsed,
 } from '../../shared/levels/signal.ts';
 import { createGlow, createLacquer, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
@@ -133,7 +133,10 @@ export class SignalPlace extends ArenaPlace {
 
     this.cube.position.set(0, CUBE_HEIGHT + Math.sin(time * 0.8) * 0.25, 0);
     this.cube.rotation.y = Math.sin(time * 0.3) * 0.12;
-    for (const screen of this.screens) screen.material = isCalled ? this.screenMaterials[called]! : this.darkScreen;
+    // While it corrects itself, the picture flickers for a moment.
+    const isFlickering = call.correctedAt !== null && Math.abs(courseTime - call.correctedAt) < 0.22 && Math.sin(time * 70) > 0;
+    const shown = isCalled ? getShownSign(call, courseTime, state) : 0;
+    for (const screen of this.screens) screen.material = isCalled && !isFlickering ? this.screenMaterials[shown]! : this.darkScreen;
   }
 }
 

@@ -6,8 +6,8 @@ import { SolidList } from '../solid.ts';
 
 /*
  * "Rollfeld": an airfield that takes its name at its word. Huge rollers lie side by side, neighbors turn
- * against each other and all of them get faster. Now and then one of them changes its direction. Whoever
- * does not keep running goes over the edge.
+ * against each other and all of them get faster. Now and then one of them changes its direction, and the
+ * outer ones break away. Whoever does not keep running goes over the edge.
  */
 
 export const ROLLER_COUNT = 6;
@@ -34,6 +34,34 @@ export function countRollers(groupSize: number): number {
 
 export function isRollerUsed(roller: number, groupSize: number): boolean {
   return Math.abs(roller - (ROLLER_COUNT - 1) / 2) < countRollers(groupSize) / 2;
+}
+
+const FIRST_LEAVE = 23;
+const LEAVE_PAUSE = 16;
+/** Smaller groups lose their only pair later. */
+const SMALL_GROUP_EXTRA = 9;
+/** Before a roller breaks away, it shakes and glows for so long. */
+export const LEAVE_WARNING = 3;
+/** So long it can still be seen while it falls. */
+const LEAVE_FALL = 1.7;
+
+/** Course time at which a roller breaks away: the outermost ones first, until the two in the middle are left. */
+export function getLeaveTime(roller: number, groupSize: number): number {
+  const place = Math.floor(Math.abs(roller - (ROLLER_COUNT - 1) / 2));
+  const pairs = countRollers(groupSize) / 2;
+  return place === 0 ? Infinity : FIRST_LEAVE + (pairs < 3 ? SMALL_GROUP_EXTRA : 0) + (pairs - 1 - place) * LEAVE_PAUSE;
+}
+
+/** Whether a roller carries somebody at this time. */
+export function isRollerThere(roller: number, courseTime: number, groupSize: number): boolean {
+  return isRollerUsed(roller, groupSize) && courseTime < getLeaveTime(roller, groupSize);
+}
+
+/** How far a roller has fallen, or `null` when it is gone. */
+function getRollerDrop(roller: number, courseTime: number, groupSize: number): number | null {
+  if (!isRollerUsed(roller, groupSize)) return null;
+  const age = courseTime - getLeaveTime(roller, groupSize);
+  return age > LEAVE_FALL ? null : 10 * Math.max(0, age) ** 2;
 }
 
 const getFirstDirection = (roller: number): number => (roller % 2 === 0 ? 1 : -1);
@@ -91,19 +119,22 @@ export function getBumperAngle({ roller, place }: Bumper, courseTime: number): n
 const lying = rotateAroundZ(Math.PI / 2);
 const list = new SolidList();
 for (let roller = 0; roller < ROLLER_COUNT; roller++) {
-  const position = createVector(getRollerX(roller), -ROLLER_RADIUS, 0);
   list.add({
     look: 'roller', shape: { kind: 'cylinder', radius: ROLLER_RADIUS, halfHeight: ROLLER_WIDTH / 2 - 0.03 }, moves: true, variant: roller,
-    getPose: (courseTime, state) => (isRollerUsed(roller, state.groupSize) ? { position, rotation: combineRotations(rotateAroundX(getRollerAngle(roller, courseTime)), lying) } : null),
+    getPose: (courseTime, state) => {
+      const drop = getRollerDrop(roller, courseTime, state.groupSize);
+      return drop === null ? null : { position: createVector(getRollerX(roller), -ROLLER_RADIUS - drop, 0), rotation: combineRotations(rotateAroundX(getRollerAngle(roller, courseTime)), lying) };
+    },
   });
 }
 BUMPERS.forEach(({ roller, x, half, place }, variant) => list.add({
   look: 'bumper', shape: { kind: 'box', half }, moves: true, variant,
   getPose: (courseTime, state) => {
-    if (!isRollerUsed(roller, state.groupSize)) return null;
+    const drop = getRollerDrop(roller, courseTime, state.groupSize);
+    if (drop === null) return null;
     const angle = getRollerAngle(roller, courseTime) + place;
     const reach = ROLLER_RADIUS + BUMPER_LIFT;
-    return { position: createVector(x, Math.cos(angle) * reach - ROLLER_RADIUS, Math.sin(angle) * reach), rotation: rotateAroundX(angle) };
+    return { position: createVector(x, Math.cos(angle) * reach - ROLLER_RADIUS - drop, Math.sin(angle) * reach), rotation: rotateAroundX(angle) };
   },
 }));
 
@@ -125,7 +156,7 @@ export const ROLLERS_LEVEL: Level = {
   id: 'rollers',
   name: 'Rollfeld',
   task: 'Lauf gegen die Walzen an, bis die Zeit um ist',
-  hint: 'Blinkt eine Walze, dreht sie gleich andersrum',
+  hint: 'Blinkt der Pfeil, dreht sie um. Glüht die Walze, fällt sie ab',
   goal: 'stay',
   seconds: ROUND_SECONDS,
   checkpoints: ONLY_START,

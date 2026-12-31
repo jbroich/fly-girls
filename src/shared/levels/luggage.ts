@@ -1,4 +1,4 @@
-import { NO_ROTATION, clamp, createVector, hashNumber } from '../math.ts';
+import { NO_ROTATION, clamp, createVector, hashNumber, smoothStep, wrap } from '../math.ts';
 import { ONLY_START, createLevelState } from '../level.ts';
 import type { Level, LevelState } from '../level.ts';
 import { SolidList } from '../solid.ts';
@@ -6,7 +6,8 @@ import { SolidList } from '../solid.ts';
 /*
  * "Sperrgepäck": everybody stands on a belt that runs towards the edge, and out of a scanner come whole walls
  * of luggage that knock over whoever is in their way. Every wall has a few gaps and a few low pieces to jump
- * over. The belt shifts up several times, and with every gear there are fewer ways through.
+ * over. Later, a trunk on wheels drives to and fro in every wall and closes one gap while it opens another
+ * one. The belt shifts up several times, and with every gear there are fewer ways through.
  */
 
 export const COLUMN_COUNT = 7;
@@ -73,7 +74,7 @@ const piecesOfWalls: (readonly Piece[])[] = [];
 export function getPiece(wall: number, column: number, state: LevelState): Piece {
   if (piecesFor !== state.seed) {
     piecesFor = state.seed;
-    piecesOfWalls.length = 0;
+    piecesOfWalls.length = rollingOfWalls.length = 0;
   }
   return (piecesOfWalls[wall] ??= createPieces(wall, state.seed))[column]!;
 }
@@ -86,6 +87,44 @@ function createPieces(wall: number, seed: number): readonly Piece[] {
     const rank = chances.filter((other) => other > chance).length;
     return rank < gaps ? 'gap' : rank < gaps + lows ? 'low' : 'high';
   });
+}
+
+/** From this wall on, one of the tall pieces of every wall is on wheels. */
+const FIRST_ROLLING = 3;
+const ROLLING_PERIOD = 2.8;
+/** So long it needs from one column to the other, and then stays there. */
+const ROLLING_MOVE = 0.55;
+
+/** A tall piece that drives between its own column and a gap beside it. */
+export interface RollingPiece {
+  column: number;
+  /** The column of the gap that it closes. */
+  other: number;
+}
+const rollingOfWalls: (RollingPiece | null)[] = [];
+
+export function getRollingPiece(wall: number, state: LevelState): RollingPiece | null {
+  const isKnown = piecesFor === state.seed && wall in rollingOfWalls;
+  if (isKnown) return rollingOfWalls[wall]!;
+  const isPiece = (column: number, piece: Piece): boolean => column >= 0 && column < COLUMN_COUNT && getPiece(wall, column, state) === piece;
+  const chances = Array.from({ length: COLUMN_COUNT }, (_, column) => [-1, 1].map((side) => ({ column, other: column + side }))).flat()
+    .filter(({ column, other }) => isPiece(column, 'high') && isPiece(other, 'gap'));
+  const chosen = wall < FIRST_ROLLING ? undefined : chances[Math.floor(hashNumber(state.seed * 29 + wall * 13) * chances.length)];
+  return (rollingOfWalls[wall] = chosen ?? null);
+}
+
+/** Where it is, from 0 in its own column to 1 in the gap. */
+export function getRollingShare(wall: number, courseTime: number): number {
+  const seconds = wrap(courseTime + wall * 0.9, ROLLING_PERIOD);
+  return smoothStep(0, ROLLING_MOVE, seconds) - smoothStep(ROLLING_PERIOD / 2, ROLLING_PERIOD / 2 + ROLLING_MOVE, seconds);
+}
+
+/** What stands in a column at this time. A piece on wheels blocks both of its columns while it drives. */
+export function getPieceAt(wall: number, column: number, courseTime: number, state: LevelState): Piece {
+  const rolling = getRollingPiece(wall, state);
+  if (!rolling || (column !== rolling.column && column !== rolling.other)) return getPiece(wall, column, state);
+  const share = getRollingShare(wall, courseTime);
+  return (column === rolling.column ? share : 1 - share) > 0.9 ? 'gap' : 'high';
 }
 
 export function getColumnX(column: number): number {
@@ -111,7 +150,10 @@ for (let slot = 0; slot < WALL_SLOTS; slot++) {
           if (!wall || getPiece(wall.number, column, state) !== (index === 0 ? 'low' : 'high')) return null;
           const beyond = Math.max(0, wall.z - FIELD_HALF.z - CRATE_HALF_DEPTH) / getWallSpeed(courseTime);
           const drop = 12 * beyond ** 2;
-          return drop > 14 ? null : { position: createVector(getColumnX(column), height / 2 + 0.01 - drop, wall.z), rotation: NO_ROTATION };
+          if (drop > 14) return null;
+          const rolling = getRollingPiece(wall.number, state);
+          const x = getColumnX(column) + (rolling?.column === column ? (getColumnX(rolling.other) - getColumnX(column)) * getRollingShare(wall.number, courseTime) : 0);
+          return { position: createVector(x, height / 2 + 0.01 - drop, wall.z), rotation: NO_ROTATION };
         },
       });
     }
@@ -119,7 +161,7 @@ for (let slot = 0; slot < WALL_SLOTS; slot++) {
 }
 
 const solidsOfColumn = Array.from({ length: COLUMN_COUNT }, (_, column) => list.solids.filter((solid) => (
-  solid.look !== 'crate' || Math.abs((Math.floor(solid.variant / 2) % COLUMN_COUNT) - column) <= 1
+  solid.look !== 'crate' || Math.abs((Math.floor(solid.variant / 2) % COLUMN_COUNT) - column) <= 2
 )));
 
 /** The column of crates somebody at this place belongs to. */
@@ -131,7 +173,7 @@ export const LUGGAGE_LEVEL: Level = {
   id: 'luggage',
   name: 'Sperrgepäck',
   task: 'Finde die Lücke, bevor dich das Gepäck runterschiebt',
-  hint: 'Durch die Lücken laufen, über die flachen Koffer springen',
+  hint: 'Durch die Lücken laufen. Gelbe Koffer fahren hin und her',
   calls: GEARS.slice(1).map(({ at }, index) => ({ at, text: `Gang ${index + 2}!`, line: 'Das Band wird schneller' })),
   goal: 'stay',
   seconds: 55,

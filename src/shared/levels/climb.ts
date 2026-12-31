@@ -1,4 +1,4 @@
-import { NO_ROTATION, clamp, createVector, hashNumber, mix, rotateAroundY, smoothStep, wrap } from '../math.ts';
+import { NO_ROTATION, clamp, createVector, hashNumber, mix, rotateAroundX, rotateAroundY, smoothStep, wrap } from '../math.ts';
 import type { Vec3 } from '../math.ts';
 import { createLevelState } from '../level.ts';
 import type { Checkpoint, Course, Level, LevelState, Section } from '../level.ts';
@@ -27,8 +27,8 @@ export const DRAWER_PITCH = 3;
 export const DRAWER_TOP = 1.1;
 export const DRAWER_REACH = 1.9;
 const DRAWER_HALF = createVector(1.22, 0.42, 1);
-const DRAWER_CYCLE = 4.6;
-const DRAWER_OPEN_SECONDS = 2.7;
+const DRAWER_CYCLE = 4.2;
+const DRAWER_OPEN_SECONDS = 2.05;
 const DRAWER_SLIDE = 0.45;
 
 export const CABINET_END = CABINET_START + CABINET_STEPS * STEP_DEPTH + 2.6;
@@ -59,9 +59,34 @@ export function getDrawerRest(step: number, column: number, courseTime: number):
   return seconds < DRAWER_SLIDE * 0.5 ? 0 : Math.max(0, DRAWER_OPEN_SECONDS - seconds);
 }
 
+/** Marbles as tall as a pilot hop down the steps, one of them in every moment and each time in front of other drawers. */
+export const MARBLE_RADIUS = 0.72;
+export const MARBLE_COUNT = 6;
+const MARBLE_HOP_SECONDS = 1.1;
+const MARBLE_GRAVITY = 12;
+const MARBLE_CYCLE = 7.5;
+/** At the bottom they fall into this slot. */
+export const MARBLE_SLOT = CABINET_START - STEP_DEPTH / 2;
+
+export function getMarble(marble: number, courseTime: number): { x: number; distance: number; y: number } | null {
+  const time = courseTime + (marble / MARBLE_COUNT) * MARBLE_CYCLE;
+  const seconds = wrap(time, MARBLE_CYCLE);
+  const hop = Math.floor(seconds / MARBLE_HOP_SECONDS) - 1;
+  if (courseTime < 0 || hop > CABINET_STEPS) return null;
+  const x = getDrawerX(Math.floor(hashNumber(marble * 37 + Math.floor(time / MARBLE_CYCLE) * 11) * DRAWER_COLUMNS));
+  // First it drops onto the uppermost step, then it hops from the middle of each step to the middle of the next one.
+  const step = CABINET_STEPS - Math.max(0, hop);
+  const age = seconds - (hop + 1) * MARBLE_HOP_SECONDS;
+  const floor = Math.max(0, step * STEP_HEIGHT) + MARBLE_RADIUS;
+  if (hop < 0) return { x, distance: getStepFront(CABINET_STEPS - 1) + STEP_DEPTH / 2, y: floor + (MARBLE_GRAVITY / 2) * (MARBLE_HOP_SECONDS ** 2 - age ** 2) };
+  if (step === 0) return { x, distance: MARBLE_SLOT, y: floor - MARBLE_GRAVITY * age ** 2 };
+  const lift = (MARBLE_GRAVITY / 2) * MARBLE_HOP_SECONDS - STEP_HEIGHT / MARBLE_HOP_SECONDS;
+  return { x, distance: getStepFront(step - 1) + STEP_DEPTH / 2 - (age / MARBLE_HOP_SECONDS) * STEP_DEPTH, y: floor + lift * age - (MARBLE_GRAVITY / 2) * age ** 2 };
+}
+
 // ---------------------------------------------------------------- Plattenteller
 
-/** Records that turn, each row a jump higher than the one before. An arm lies across every record and turns with it. */
+/** Records that turn, each row a jump higher than the one before. An arm lies across the whole record, and somebody scratches: they turn back for a moment again and again. */
 export interface RecordDisc {
   x: number;
   distance: number;
@@ -78,10 +103,22 @@ const RECORD_PITCH = 6.1;
 export const RECORDS: readonly RecordDisc[] = Array.from({ length: RECORD_ROWS }, (_, row) => (
   (row % 2 === 0 ? [-6.5, 0, 6.5] : [-3.3, 3.3]).map((x, column) => ({
     x, row, distance: FIRST_RECORDS + row * RECORD_PITCH, top: CABINET_TOP + (row + 1) * RECORD_RISE,
-    speed: (1.05 + row * 0.2) * ((column + row) % 2 ? -1 : 1),
+    speed: (0.95 + row * 0.2) * ((column + row) % 2 ? -1 : 1),
   }))
 )).flat();
-export const ARM_HALF = createVector(1.5, 0.28, 0.24);
+/** Reaches from one edge to the other, so it comes past twice per turn. */
+export const ARM_HALF = createVector(2.75, 0.28, 0.24);
+const SCRATCH_PERIOD = 4.4;
+const SCRATCH_SECONDS = 0.9;
+const SCRATCH_BACK = 1.5;
+
+/** How far a record has turned. In each scratch it goes back by a good piece within a moment. */
+export function getRecordAngle({ speed, row, x }: RecordDisc, courseTime: number): number {
+  const time = courseTime + row * 1.3 + (x > 0 ? 2.1 : x < 0 ? 0.7 : 0);
+  // Both from the same number, otherwise they could disagree about the moment a new round begins.
+  const round = Math.floor(time / SCRATCH_PERIOD);
+  return speed * courseTime - Math.sign(speed) * SCRATCH_BACK * (round + smoothStep(0, SCRATCH_SECONDS, time - round * SCRATCH_PERIOD));
+}
 const RECORDS_END = FIRST_RECORDS + (RECORD_ROWS - 1) * RECORD_PITCH + RECORD_RADIUS + 0.9;
 const RECORDS_TOP = CABINET_TOP + (RECORD_ROWS + 1) * RECORD_RISE;
 
@@ -91,8 +128,8 @@ export const LIFT_COLUMNS = 5;
 const LIFT_PITCH = 3.1;
 export const LIFT_HALF = createVector(1.42, 0.35, 1.75);
 export const LIFT_RISE = 6.4;
-const LIFT_HOLD = 1.5;
-const LIFT_MOVE = 1.7;
+const LIFT_HOLD = 1.15;
+const LIFT_MOVE = 1.6;
 const LIFT_CYCLE = 2 * (LIFT_HOLD + LIFT_MOVE);
 export const LIFT_START = RECORDS_END + PLATFORM_LENGTH;
 export const LIFT_END = LIFT_START + LIFT_HALF.z * 2 + 0.3;
@@ -129,14 +166,16 @@ export interface Fan {
   bottom: number;
   top: number;
   phase: number;
+  /** How far it drives to both sides on its rail. */
+  sway: number;
 }
-export const FAN_RADIUS = 1.75;
+export const FAN_RADIUS = 1.7;
 const FAN_SPEED = 9.5;
 const FAN_RISE = 3.2;
 const FAN_GAP = 6;
 const FAN_LEDGE = 4;
 const FAN_CYCLE = 5;
-const FAN_ON_SECONDS = 3.7;
+const FAN_ON_SECONDS = 3.2;
 export const FAN_START = LIFT_END + PLATFORM_LENGTH + 0.5;
 export const FAN_LEDGES: readonly { from: number; to: number; top: number }[] = [
   { from: FAN_START + FAN_GAP, to: FAN_START + FAN_GAP + FAN_LEDGE, top: LIFT_TOP + FAN_RISE },
@@ -144,9 +183,13 @@ export const FAN_LEDGES: readonly { from: number; to: number; top: number }[] = 
 ];
 export const FANS: readonly Fan[] = [0, 1].flatMap((row) => (row === 0 ? [-5, 0, 5] : [-3.2, 3.2]).map((x, column) => ({
   x, distance: FAN_LEDGES[row]!.from - FAN_GAP / 2, bottom: LIFT_TOP + row * FAN_RISE - 3.4, top: LIFT_TOP + (row + 1) * FAN_RISE + 1.7,
-  phase: column * 1.65 + row * 0.9,
+  phase: column * 1.65 + row * 0.9, sway: row * 2.3,
 })));
 const FANS_TOP = FAN_LEDGES[1]!.top;
+
+export function getFanX({ x, sway }: Fan, courseTime: number): number {
+  return x + sway * Math.sin(courseTime * 0.95);
+}
 
 /** How strongly a fan blows, from 0 to 1. */
 export function getFanStrength(fan: Fan, courseTime: number): number {
@@ -161,7 +204,7 @@ export function getFanRest(fan: Fan, courseTime: number): number {
 
 function getUpdraft(point: Vec3, courseTime: number): number {
   for (const fan of FANS) {
-    if (Math.hypot(point.x - fan.x, point.z + fan.distance) > FAN_RADIUS || point.y < fan.bottom || point.y > fan.top + 0.6) continue;
+    if (Math.hypot(point.x - getFanX(fan, courseTime), point.z + fan.distance) > FAN_RADIUS || point.y < fan.bottom || point.y > fan.top + 0.6) continue;
     return FAN_SPEED * getFanStrength(fan, courseTime) * clamp((fan.top - point.y) / 1.6, 0, 1);
   }
   return 0;
@@ -169,33 +212,41 @@ function getUpdraft(point: Vec3, courseTime: number): number {
 
 // ---------------------------------------------------------------- Boxhandschuhe
 
-/** Stairs with a glove for every step that shoots out from the side. */
+/** Stairs with a glove for every step that shoots out from the side. On the upper ones, a second one comes from the other side. */
 export interface Glove {
   step: number;
   side: 1 | -1;
   distance: number;
   height: number;
   phase: number;
+  cycle: number;
 }
 const STAIR_COUNT = 5;
+/** From this step on, there are two gloves. */
+const FIRST_PAIR = 2;
 const STAIR_DEPTH = 3.4;
 export const STAIR_RISE = 1;
 const STAIRS_START = FAN_LEDGES[1]!.to;
 const GLOVE_CYCLE = 2.7;
+const PAIR_CYCLE = 3.8;
 /** The glove trembles, shoots, stays and creeps back. */
 export const GLOVE_WARNING = 0.55;
 const GLOVE_SHOT = 0.42;
 const GLOVE_STAY = 0.2;
 const GLOVE_BACK = 0.8;
-const GLOVE_REACH = HALF_WIDTH * 2 - 2.6;
+export const GLOVE_REACH = HALF_WIDTH * 2 - 2.6;
 export const GLOVE_HALF = createVector(1, 0.6, 0.85);
-export const GLOVES: readonly Glove[] = Array.from({ length: STAIR_COUNT }, (_, step) => ({
-  step, side: step % 2 ? -1 : 1, distance: STAIRS_START + (step + 0.62) * STAIR_DEPTH, height: FANS_TOP + (step + 1) * STAIR_RISE, phase: hashNumber(step * 17 + 3) * GLOVE_CYCLE,
-}));
+export const GLOVES: readonly Glove[] = Array.from({ length: STAIR_COUNT }, (_, step) => {
+  const cycle = step < FIRST_PAIR ? GLOVE_CYCLE : PAIR_CYCLE;
+  const glove: Glove = {
+    step, side: step % 2 ? -1 : 1, distance: STAIRS_START + (step + 0.62) * STAIR_DEPTH, height: FANS_TOP + (step + 1) * STAIR_RISE, phase: hashNumber(step * 17 + 3) * cycle, cycle,
+  };
+  return step < FIRST_PAIR ? [glove] : [glove, { ...glove, side: -glove.side as 1 | -1, phase: glove.phase + cycle / 2 }];
+}).flat();
 
 /** Seconds since this glove began to tremble. */
 export function getGloveSeconds(glove: Glove, courseTime: number): number {
-  return wrap(courseTime + glove.phase, GLOVE_CYCLE);
+  return wrap(courseTime + glove.phase, glove.cycle);
 }
 
 /** How far a glove reaches over its step, from 0 to 1. */
@@ -219,9 +270,9 @@ export const COURSE_END = STAIRS_END + 16.5;
 
 // ---------------------------------------------------------------- The cloud
 
-export const CLIMB_SECONDS = 54;
+export const CLIMB_SECONDS = 60;
 const CLOUD_START = -9;
-const CLOUD_WAITS = 7;
+const CLOUD_WAITS = 9;
 /** It arrives at the top together with the end of the clock. */
 export function getCloudHeight(courseTime: number): number {
   const share = clamp((courseTime - CLOUD_WAITS) / (CLIMB_SECONDS - CLOUD_WAITS), 0, 1);
@@ -239,11 +290,11 @@ export const CHECKPOINTS: readonly Checkpoint[] = [
 ];
 
 const SECTIONS: readonly Section[] = [
-  { from: CABINET_START, to: CABINET_END, name: 'Werkzeugschrank', hint: 'Über die offenen Schubladen nach oben' },
-  { from: CABINET_END + 1, to: RECORDS_END, name: 'Plattenteller', hint: 'Von Platte zu Platte springen' },
+  { from: CABINET_START, to: CABINET_END, name: 'Werkzeugschrank', hint: 'Über offene Schubladen hoch, Murmeln ausweichen' },
+  { from: CABINET_END + 1, to: RECORDS_END, name: 'Plattenteller', hint: 'Spring über den Arm, auch wenn die Platte scratcht' },
   { from: LIFT_START, to: LIFT_END, name: 'Hebebühnen', hint: 'Warte, bis eine unten ist' },
-  { from: FAN_START, to: FAN_LEDGES[1]!.from, name: 'Gebläse', hint: 'Spring in den Aufwind und lehn dich nach vorn' },
-  { from: STAIRS_START, to: STAIRS_END, name: 'Boxtreppe', hint: 'Warte, bis der Handschuh zurückfährt' },
+  { from: FAN_START, to: FAN_LEDGES[1]!.from, name: 'Gebläse', hint: 'Rein in den Aufwind, die hinteren fahren hin und her' },
+  { from: STAIRS_START, to: STAIRS_END, name: 'Boxtreppe', hint: 'Weiter oben kommen sie von beiden Seiten' },
 ];
 
 export function getClimbHeight(distance: number): number {
@@ -279,17 +330,25 @@ for (let step = 0; step < CABINET_STEPS; step++) {
   }
 }
 
-RECORDS.forEach(({ x, distance, top, speed }, index) => {
+for (let marble = 0; marble < MARBLE_COUNT; marble++) {
+  list.add({
+    look: 'marble', shape: { kind: 'cylinder', radius: MARBLE_RADIUS, halfHeight: MARBLE_RADIUS * 0.9 }, moves: true, knock: 2.5, variant: marble,
+    getPose(courseTime) {
+      const place = getMarble(marble, courseTime);
+      return place && { position: createVector(place.x, place.y, -place.distance), rotation: rotateAroundX(-courseTime * 4) };
+    },
+  });
+}
+
+RECORDS.forEach((record, index) => {
+  const { x, distance, top } = record;
   list.add({
     look: 'record', shape: { kind: 'cylinder', radius: RECORD_RADIUS, halfHeight: 0.35 }, moves: true, variant: index,
-    getPose: (courseTime) => ({ position: createVector(x, top - 0.35, -distance), rotation: rotateAroundY(courseTime * speed) }),
+    getPose: (courseTime) => ({ position: createVector(x, top - 0.35, -distance), rotation: rotateAroundY(getRecordAngle(record, courseTime)) }),
   });
   list.add({
     look: 'arm', shape: { kind: 'box', half: ARM_HALF }, moves: true, variant: index,
-    getPose: (courseTime) => {
-      const angle = courseTime * speed;
-      return { position: createVector(x + Math.cos(angle) * ARM_HALF.x, top + ARM_HALF.y, -distance - Math.sin(angle) * ARM_HALF.x), rotation: rotateAroundY(angle) };
-    },
+    getPose: (courseTime) => ({ position: createVector(x, top + ARM_HALF.y, -distance), rotation: rotateAroundY(getRecordAngle(record, courseTime)) }),
   });
 });
 list.addFloor('checkpoint', RECORDS_END, LIFT_START, WIDTH, {}, 0, RECORDS_TOP);
@@ -307,16 +366,16 @@ list.addFloor('checkpoint', LIFT_END, FAN_START, WIDTH, {}, 0, LIFT_TOP);
 list.addFloor('deck', FAN_LEDGES[0]!.from, FAN_LEDGES[0]!.to, WIDTH, {}, 0, FAN_LEDGES[0]!.top);
 list.addFloor('checkpoint', FAN_LEDGES[1]!.from, FAN_LEDGES[1]!.to, WIDTH, {}, 0, FANS_TOP);
 
-for (const glove of GLOVES) {
-  const { step, side, distance, height } = glove;
-  list.addFloor('deck', getStairFront(step), getStairFront(step + 1), WIDTH, { variant: step }, 0, height);
+for (let step = 0; step < STAIR_COUNT; step++) list.addFloor('deck', getStairFront(step), getStairFront(step + 1), WIDTH, { variant: step }, 0, FANS_TOP + (step + 1) * STAIR_RISE);
+GLOVES.forEach((glove, variant) => {
+  const { side, distance, height } = glove;
   list.add({
-    look: 'glove', shape: { kind: 'box', half: GLOVE_HALF }, moves: true, knock: 1.5, variant: step,
+    look: 'glove', shape: { kind: 'box', half: GLOVE_HALF }, moves: true, knock: 1.5, variant,
     getPose: (courseTime) => ({
       position: createVector(side * (HALF_WIDTH + 1.6 - GLOVE_REACH * getGloveShare(glove, courseTime)), height + 0.85, -distance), rotation: NO_ROTATION,
     }),
   });
-}
+});
 list.addFloor('finish', STAIRS_END, COURSE_END, WIDTH, {}, 0, SUMMIT);
 for (const side of [-1, 1]) list.addBlock('rail', side * (HALF_WIDTH - 0.3), (STAIRS_END + COURSE_END) / 2, createVector(0.6, 0.9, COURSE_END - STAIRS_END), SUMMIT);
 list.addBlock('rail', 0, COURSE_END - 0.3, createVector(WIDTH, 0.9, 0.6), SUMMIT);

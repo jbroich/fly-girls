@@ -31,17 +31,17 @@ const SLIDE = 20;
 /** Sponges glide across the slope and bounce back whoever runs into them. */
 export const SPONGE_HALF = createVector(1.25, 0.62, 0.6);
 const SPONGE_ROWS = 5;
-const SPONGES_PER_ROW = 2;
-export const SPONGE_COUNT = SPONGE_ROWS * SPONGES_PER_ROW;
+/** Two or three beside each other. Three move closer together, so that there is still a gap. */
+const SPONGES: readonly { row: number; x: number }[] = Array.from({ length: SPONGE_ROWS }, (_, row) => (row % 2 ? [-4.7, 0, 4.7] : [-3.7, 3.7]).map((x) => ({ row, x }))).flat();
+export const SPONGE_COUNT = SPONGES.length;
 
 export function getSpongeDistance(sponge: number): number {
-  return SOAP_START + 6 + Math.floor(sponge / SPONGES_PER_ROW) * 5;
+  return SOAP_START + 6 + SPONGES[sponge]!.row * 5;
 }
 
 export function getSpongeX(sponge: number, courseTime: number): number {
-  const row = Math.floor(sponge / SPONGES_PER_ROW);
-  const side = sponge % SPONGES_PER_ROW ? 1 : -1;
-  return side * 3.7 + Math.sin(courseTime * (1.25 + row * 0.12) + row * 2.1 + (side > 0 ? 0.6 : 0)) * 2.3;
+  const { row, x } = SPONGES[sponge]!;
+  return x + Math.sin(courseTime * (1.5 + row * 0.12) + row * 2.1 + (row % 2 === 0 && x > 0 ? 0.6 : 0)) * 2.3;
 }
 
 // ---------------------------------------------------------------- Bürstenwald
@@ -63,22 +63,22 @@ export function getBrushDistance(brush: number): number {
 export function getBrushX(brush: number, courseTime: number): number {
   const row = Math.floor(brush / BRUSHES_PER_ROW);
   const column = brush % BRUSHES_PER_ROW;
-  return (column - 1) * 5.1 + Math.sin(courseTime * (1.35 + row * 0.11) + row * 1.9 + column * 0.5) * 2.2;
+  return (column - 1) * 5.1 + Math.sin(courseTime * (1.6 + row * 0.13) + row * 1.9 + column * 0.5) * 2.2;
 }
 
 // ---------------------------------------------------------------- Walzen
 
 /** Brushes that lie across the whole course and come down again and again. */
 export const ROOF_RADIUS = 0.95;
-export const ROOF_BRUSHES: readonly number[] = [BRUSH_END + 3, BRUSH_END + 8.5];
+export const ROOF_BRUSHES: readonly number[] = [BRUSH_END + 4, BRUSH_END + 8.6, BRUSH_END + 13.2];
 export const ROOF_LIFT = 2.9;
-const ROOF_CYCLE = 3.7;
-const ROOF_UP_SECONDS = 1.75;
+const ROOF_CYCLE = 3.5;
+const ROOF_UP_SECONDS = 1.5;
 const ROOF_MOVE = 0.45;
-const ROOF_END = ROOF_BRUSHES[1]! + 4;
+const ROOF_END = ROOF_BRUSHES[2]! + 4;
 
 function getRoofSeconds(brush: number, courseTime: number): number {
-  return wrap(courseTime + brush * 1.5, ROOF_CYCLE);
+  return wrap(courseTime + brush * 1.9, ROOF_CYCLE);
 }
 
 /** How far such a brush is up, from 0 to 1. */
@@ -125,8 +125,32 @@ export function getDuckX(duck: number, courseTime: number): number {
   return wrap((duck % DUCKS_PER_LANE) * DUCK_SPACING + lane * 1.7 + courseTime * getLaneSpeed(lane), DUCK_REACH * 2) - DUCK_REACH;
 }
 
+/** Every now and then a duck dives. First it shakes, then it is gone for a moment. */
+const DIVE_CYCLE = 6.4;
+const DIVE_WARNING = 0.9;
+const DIVE_SECONDS = 1.5;
+const DIVE_DEPTH = 2.6;
+
+function getDiveSeconds(duck: number, courseTime: number): number {
+  return wrap(courseTime + hashNumber(duck * 5 + 2) * DIVE_CYCLE, DIVE_CYCLE) - DIVE_CYCLE + DIVE_WARNING + DIVE_SECONDS;
+}
+
+/** From 0 to 1 while a duck shakes, because it is about to dive. */
+export function getDuckShake(duck: number, courseTime: number): number {
+  const seconds = getDiveSeconds(duck, courseTime);
+  return seconds > 0 && seconds < DIVE_WARNING ? seconds / DIVE_WARNING : 0;
+}
+
+/** Seconds until a duck dives, 0 while it is below the foam. */
+export function getDuckRest(duck: number, courseTime: number): number {
+  const seconds = getDiveSeconds(duck, courseTime);
+  return seconds < DIVE_WARNING ? DIVE_WARNING - seconds : 0;
+}
+
 function getDuckHeight(duck: number, courseTime: number): number {
-  return GROUND - 0.12 + Math.sin(courseTime * 1.9 + duck * 1.3) * 0.08;
+  const seconds = getDiveSeconds(duck, courseTime) - DIVE_WARNING;
+  const dive = smoothStep(0, 0.4, seconds) * (1 - smoothStep(DIVE_SECONDS - 0.4, DIVE_SECONDS, seconds));
+  return GROUND - 0.12 + Math.sin(courseTime * 1.9 + duck * 1.3) * 0.08 - DIVE_DEPTH * dive;
 }
 
 // ---------------------------------------------------------------- Spülgang
@@ -138,7 +162,7 @@ export interface Jet {
   side: 1 | -1;
   phase: number;
 }
-const JET_START = POOL_END + PLATFORM_LENGTH;
+export const JET_START = POOL_END + PLATFORM_LENGTH;
 const JET_PITCH = 4.6;
 export const JET_HALF_WIDTH = 1.25;
 const JET_SPEED = 12.5;
@@ -146,6 +170,8 @@ const JET_CYCLE = 2.9;
 /** First it only drips. */
 export const JET_WARNING = 0.5;
 const JET_ON_SECONDS = 1.35;
+/** The floor between the jets is wet, so nobody stops on the spot. */
+const JET_GRIP = 0.34;
 export const JETS: readonly Jet[] = Array.from({ length: 4 }, (_, jet) => ({ distance: JET_START + (jet + 0.5) * JET_PITCH, side: jet % 2 ? -1 : 1, phase: jet * 1.15 }));
 export const JET_END = JET_START + JETS.length * JET_PITCH;
 
@@ -190,8 +216,13 @@ const HILL_ANGLE = Math.atan2(HILL_RISE, HILL_LENGTH);
 const HILL_GRIP = 0.45;
 export const SUMMIT = GROUND + HILL_RISE;
 export const FOAM_RADIUS = 0.72;
-export const FOAM_COUNT = 9;
-export const FOAM_SPEED = 6.4;
+/** Every third ball has grown so large that nobody jumps over it. */
+const LARGE_FOAM = 1.15;
+export function getFoamRadius(ball: number): number {
+  return ball % 3 === 2 ? LARGE_FOAM : FOAM_RADIUS;
+}
+export const FOAM_COUNT = 12;
+export const FOAM_SPEED = 6.8;
 const FOAM_CYCLE = 5.4;
 
 /** Where a ball of foam is, or `null` while there is none. Every time it comes down in another place. */
@@ -199,7 +230,7 @@ export function getFoam(ball: number, courseTime: number): { x: number; distance
   const time = courseTime + (ball / FOAM_COUNT) * FOAM_CYCLE;
   const way = wrap(time, FOAM_CYCLE) * FOAM_SPEED;
   if (way > HILL_LENGTH + 0.6 || courseTime < 0) return null;
-  const x = (hashNumber(ball * 31 + Math.floor(time / FOAM_CYCLE) * 7) - 0.5) * (WIDTH - FOAM_RADIUS * 2 - 0.6);
+  const x = (hashNumber(ball * 31 + Math.floor(time / FOAM_CYCLE) * 7) - 0.5) * (WIDTH - getFoamRadius(ball) * 2 - 0.6);
   return { x, distance: HILL_END - way };
 }
 
@@ -220,9 +251,9 @@ const SECTIONS: readonly Section[] = [
   { from: SOAP_START, to: SOAP_END, name: 'Einseifer', hint: 'Früh lenken, auf Seife bremst niemand' },
   { from: BRUSH_START, to: BRUSH_END, name: 'Bürstenwald', hint: 'Zwischen den Bürsten durch' },
   { from: BRUSH_END + 1, to: ROOF_END, name: 'Walzen', hint: 'Drunter durch, solange sie oben sind' },
-  { from: POOL_START, to: POOL_END, name: 'Entenbecken', hint: 'Von Ente zu Ente springen' },
-  { from: JET_START, to: JET_END, name: 'Spülgang', hint: 'Warte, bis das Wasser weg ist' },
-  { from: HILL_START, to: HILL_END, name: 'Schaumberg', hint: 'Weich den Schaumkugeln aus' },
+  { from: POOL_START, to: POOL_END, name: 'Entenbecken', hint: 'Wackelt eine Ente, taucht sie gleich ab' },
+  { from: JET_START, to: JET_END, name: 'Spülgang', hint: 'Der Boden ist nass, brems früh' },
+  { from: HILL_START, to: HILL_END, name: 'Schaumberg', hint: 'Über die kleinen springen, den großen ausweichen' },
 ];
 
 export function getWashHeight(distance: number): number {
@@ -276,7 +307,7 @@ for (let duck = 0; duck < DUCK_COUNT; duck++) {
 }
 
 list.addFloor('checkpoint', POOL_END, JET_START, WIDTH, {}, 0, GROUND);
-list.addFloor('deck', JET_START, JET_END, WIDTH, {}, 0, GROUND);
+list.addFloor('deck', JET_START, JET_END, WIDTH, { grip: JET_GRIP }, 0, GROUND);
 list.addFloor('checkpoint', JET_END, HILL_START, WIDTH, {}, 0, GROUND);
 
 const hillRotation = rotateAroundX(HILL_ANGLE);
@@ -284,10 +315,10 @@ const hillMiddle = createVector(0, GROUND + HILL_RISE / 2 - 0.6 * Math.cos(HILL_
 list.addStatic('soap', { kind: 'box', half: createVector(HALF_WIDTH, 0.6, Math.hypot(HILL_LENGTH, HILL_RISE) / 2 + 0.05) }, hillMiddle, { grip: HILL_GRIP }, hillRotation);
 for (let ball = 0; ball < FOAM_COUNT; ball++) {
   list.add({
-    look: 'foam', shape: { kind: 'cylinder', radius: FOAM_RADIUS, halfHeight: FOAM_RADIUS }, moves: true, knock: 1.8, variant: ball,
+    look: 'foam', shape: { kind: 'cylinder', radius: getFoamRadius(ball), halfHeight: getFoamRadius(ball) }, moves: true, knock: 1.8, variant: ball,
     getPose(courseTime) {
       const foam = getFoam(ball, courseTime);
-      return foam && { position: createVector(foam.x, getWashHeight(foam.distance) + FOAM_RADIUS, -foam.distance), rotation: NO_ROTATION };
+      return foam && { position: createVector(foam.x, getWashHeight(foam.distance) + getFoamRadius(ball), -foam.distance), rotation: NO_ROTATION };
     },
   });
 }
@@ -314,7 +345,7 @@ export const WASH_LEVEL: Level = {
   task: 'Rutsch, schlüpf und spring durch die Waschanlage',
   hint: '',
   goal: 'arrive',
-  seconds: 51,
+  seconds: 68,
   checkpoints: CHECKPOINTS,
   slide: SLIDE,
   course: WASH_COURSE,

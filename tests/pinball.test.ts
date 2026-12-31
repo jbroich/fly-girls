@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { STEP, createBody, stepBody } from '../src/shared/body.ts';
 import type { Controls } from '../src/shared/body.ts';
-import { BALLS, BUMPERS, PINBALL_LEVEL, PINBALL_SECONDS, TABLE_HALF, TILTS, findTableHeight, getBall, getBumperHits, getPull, getTiltAngle } from '../src/shared/levels/pinball.ts';
+import { BALLS, BUMPERS, EJECTOR_RADIUS, EJECTOR_WARNING, MOST_EJECTORS, PINBALL_LEVEL, PINBALL_SECONDS, TABLE_HALF, TILTS, findTableHeight, getBall, getBumperHits, getEjectors, getPull, getTiltAngle, toTable } from '../src/shared/levels/pinball.ts';
 
 const STILL: Controls = { moveX: 0, moveZ: 0, jump: false, dive: false, shove: false };
 
@@ -14,6 +14,26 @@ test('the balls roll the same way for everybody with the same seed, and differen
   const first = way(5);
   assert.notDeepEqual(way(6), first);
   assert.deepEqual(way(5), first);
+});
+
+test('ejectors can be seen in time, lie beside the bumpers, and throw up whoever is on them', () => {
+  const state = PINBALL_LEVEL.createState(4, 30);
+  const times = new Set<number>();
+  for (let time = 0; time < PINBALL_SECONDS; time += 0.25) {
+    const ejectors = getEjectors(time, state);
+    assert.ok(ejectors.length <= MOST_EJECTORS);
+    if (ejectors[0]) times.add(ejectors[0].at);
+  }
+  const sorted = [...times].sort((first, second) => first - second);
+  assert.ok(sorted.length > 10);
+  sorted.forEach((at, index) => {
+    if (index > 0) assert.ok(at - sorted[index - 1]! > EJECTOR_WARNING + 0.6);
+    for (const { x, z } of getEjectors(at - 0.5, state)) {
+      assert.ok(BUMPERS.every((bumper) => Math.hypot(bumper.x - x, bumper.z - z) > bumper.radius + EJECTOR_RADIUS));
+      const hit = (away: number): boolean => PINBALL_LEVEL.getBlast!(toTable(x + away, 0.02, z, at), at + STEP / 2, STEP, state) !== null;
+      assert.ok(hit(0.5) && !hit(EJECTOR_RADIUS + 0.1));
+    }
+  });
 });
 
 test('balls stay between the walls and outside of the bumpers, and never jump', () => {

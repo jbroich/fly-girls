@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { BALLS, BUMPERS, BUMPER_HEIGHT, PINBALL_LEVEL, SLINGS, TABLE_HALF, TILTS, getBall, getBallDrop, getBumperHits, getTableRotation } from '../../shared/levels/pinball.ts';
-import { hashNumber } from '../../shared/math.ts';
+import { BALLS, BUMPERS, BUMPER_HEIGHT, EJECTOR_RADIUS, EJECTOR_WARNING, MOST_EJECTORS, PINBALL_LEVEL, SLINGS, TABLE_HALF, TILTS, getBall, getBallDrop, getBumperHits, getEjectors, getTableRotation } from '../../shared/levels/pinball.ts';
+import { clamp, hashNumber } from '../../shared/math.ts';
 import type { Solid } from '../../shared/solid.ts';
 import { createGlow, createLacquer, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
@@ -38,6 +38,11 @@ export class PinballPlace extends ArenaPlace {
   private readonly tiltLamps: THREE.InstancedMesh;
   /** A ring of light under every ball, so that nobody overlooks one in a crowd. */
   private readonly spots: THREE.InstancedMesh;
+  /** The ejectors: a ring, the light that fills it, and the blow upwards. */
+  private readonly ejectorRings: THREE.InstancedMesh;
+  private readonly ejectorCores: THREE.InstancedMesh;
+  private readonly ejectorColumns: THREE.InstancedMesh;
+  private ejectedAt = -1;
   /** The hits are asked for in order, so the next one is always close to the last one. */
   private nextHit = 0;
   private lastTime = 0;
@@ -54,6 +59,9 @@ export class PinballPlace extends ArenaPlace {
     this.lamps = this.addToTable(new THREE.SphereGeometry(0.17, 10, 8), createGlow('#ffffff', 1), LAMPS_PER_SIDE * 2);
     this.tiltLamps = this.addToTable(new THREE.SphereGeometry(0.42, 14, 10), createGlow('#ffffff', 1), TILTS.length);
     this.spots = this.addToTable(new THREE.RingGeometry(1.05, 1.42, 36).rotateX(-Math.PI / 2), createGlow('#ff3a2a', 1.7, { transparent: true, opacity: 0.85, depthWrite: false }), BALLS.length);
+    this.ejectorRings = this.addToTable(new THREE.RingGeometry(EJECTOR_RADIUS * 0.82, EJECTOR_RADIUS, 40).rotateX(-Math.PI / 2).translate(0, 0.05, 0), createGlow('#ffe14a', 1.9), MOST_EJECTORS);
+    this.ejectorCores = this.addToTable(new THREE.CircleGeometry(EJECTOR_RADIUS * 0.84, 36).rotateX(-Math.PI / 2).translate(0, 0.035, 0), createGlow('#fff7b0', 1.5, { transparent: true, opacity: 0.7, depthWrite: false }), MOST_EJECTORS);
+    this.ejectorColumns = this.addToTable(fadeAlongY(new THREE.CylinderGeometry(EJECTOR_RADIUS * 0.7, EJECTOR_RADIUS * 0.95, 4.6, 26, 1, true).translate(0, 2.3, 0), (share) => (1 - share) ** 1.5), createHalo('#fff08a', 1.4), MOST_EJECTORS);
     this.createStage(this.podium, { wall: '#8a2f8f', rays: '#a945a4', frame: '#ffd23a', hull: 'violet' });
     this.createSurroundings();
   }
@@ -116,6 +124,7 @@ export class PinballPlace extends ArenaPlace {
     const isPlaying = courseTime > -100;
     const matrix = new THREE.Matrix4();
     this.noteHits(moment, isPlaying);
+    this.updateEjectors(moment, isPlaying);
     BALLS.forEach(({ radius }, index) => {
       // They roll as far as they go.
       const place = isPlaying ? getBall(index, courseTime, state) : null;
@@ -157,6 +166,25 @@ export class PinballPlace extends ArenaPlace {
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
+  }
+
+  private updateEjectors({ courseTime, state, effects }: Moment, isPlaying: boolean): void {
+    const ejectors = isPlaying ? getEjectors(courseTime, state) : [];
+    const age = ejectors.length ? courseTime - ejectors[0]!.at : -Infinity;
+    const count = age > -EJECTOR_WARNING && age < 0.45 ? ejectors.length : 0;
+    this.ejectorRings.count = this.ejectorCores.count = count;
+    this.ejectorColumns.count = age > 0 ? count : 0;
+    const filled = clamp(1 + age / EJECTOR_WARNING, 0.02, 1);
+    const height = age > 0 ? Math.min(1, age * 16) * (1 - clamp((age - 0.15) / 0.3, 0, 1)) : 0;
+    const matrix = new THREE.Matrix4();
+    ejectors.slice(0, count).forEach(({ x, z, at }, index) => {
+      this.ejectorRings.setMatrixAt(index, matrix.makeTranslation(x, 0, z));
+      this.ejectorCores.setMatrixAt(index, matrix.makeScale(filled, 1, filled).setPosition(x, 0, z));
+      this.ejectorColumns.setMatrixAt(index, matrix.makeScale(1, Math.max(0.01, height), 1).setPosition(x, 0, z));
+      if (age > 0 && this.ejectedAt !== at) effects.addSparks(this.toWorld(x, 0.6, z), 14);
+    });
+    if (age > 0) this.ejectedAt = ejectors[0]!.at;
+    for (const mesh of [this.ejectorRings, this.ejectorCores, this.ejectorColumns]) mesh.instanceMatrix.needsUpdate = true;
   }
 
   private toWorld(x: number, y: number, z: number): THREE.Vector3 {

@@ -1,4 +1,4 @@
-import { NO_ROTATION, createVector, hashNumber, rotateAroundY, smoothStep, sumUp } from '../math.ts';
+import { NO_ROTATION, createVector, hashNumber, mix, rotateAroundY, smoothStep, sumUp } from '../math.ts';
 import type { Vec3 } from '../math.ts';
 import { ONLY_START, createLevelState, getRingPlace } from '../level.ts';
 import type { Level, LevelState } from '../level.ts';
@@ -6,9 +6,9 @@ import { SolidList } from '../solid.ts';
 
 /*
  * "Luftschraube": everybody stands on the nose of a giant plane that flies straight up, and its airscrew
- * sweeps across them. One blade has to be jumped over, a second one flies above the heads. The pistons of the
- * engine pump up and down in between, it backfires through the floor, the lower blade reverses now and
- * then, and the nose loses its rings from the outside to the inside.
+ * sweeps across them. One blade has to be jumped over, a second one flies above the heads, and later a third
+ * one turns below, across the first. The pistons of the engine pump up and down in between, it backfires
+ * through the floor, the lower blades reverse now and then, and the nose loses its rings from the outside in.
  */
 
 /** Edges of the rings from the inside to the outside. */
@@ -29,6 +29,8 @@ export const HIGH_BLADE = 1.98;
 const START_SECONDS = 2.2;
 /** The upper one hangs high above everybody at first. */
 export const HIGH_ARRIVES = 12;
+/** From here on, there are two blades below that cross each other, so everybody has to jump twice as often. */
+export const CROSS_ARRIVES = 25;
 /** The lower blade turns the other way from here on. */
 export const REVERSALS: readonly number[] = [16, 28, 39, 49];
 const REVERSAL_SECONDS = 1.6;
@@ -56,12 +58,17 @@ export function getSafeRadius(courseTime: number, state: LevelState): number {
 /** Radians per second, negative after a reversal. */
 export function getLowSpeed(courseTime: number): number {
   const direction = REVERSALS.reduce((sign, at) => sign * (1 - 2 * smoothStep(at - REVERSAL_SECONDS / 2, at + REVERSAL_SECONDS / 2, courseTime)), 1);
-  return direction * (0.6 + 0.011 * courseTime) * (1 - Math.exp(-courseTime / START_SECONDS));
+  return direction * (0.6 + 0.008 * courseTime) * (1 - Math.exp(-courseTime / START_SECONDS));
 }
 const sumLow = sumUp(getLowSpeed, ROUND_SECONDS + 10);
 
 export function getLowAngle(courseTime: number): number {
   return sumLow(courseTime);
+}
+
+/** The second one below comes down from above as well, a quarter turn away from the first. */
+export function getCrossHeight(courseTime: number): number {
+  return LOW_BLADE + 6.5 * (1 - smoothStep(CROSS_ARRIVES - 3, CROSS_ARRIVES - 0.1, courseTime));
 }
 
 export function getHighAngle(courseTime: number): number {
@@ -85,9 +92,11 @@ export function getPistonAngle(piston: number): number {
   return (piston / PISTON_COUNT) * Math.PI * 2 + 0.35;
 }
 
-/** Highest in the middle between two blades, and flat in time before the next one. */
+/** Highest in the middle between two blades, and flat in time before the next one. With twice the blades, they pump twice as often. */
 export function getPistonHeight(piston: number, courseTime: number): number {
-  return 0.02 + PISTON_LIFT * Math.sin(getPistonAngle(piston) - getLowAngle(courseTime)) ** 2 * smoothStep(1, 5, courseTime);
+  const angle = getPistonAngle(piston) - getLowAngle(courseTime);
+  const lift = mix(Math.sin(angle) ** 2, Math.sin(2 * angle) ** 2, smoothStep(CROSS_ARRIVES - 2.6, CROSS_ARRIVES - 0.6, courseTime));
+  return 0.02 + PISTON_LIFT * lift * smoothStep(1, 5, courseTime);
 }
 
 // ---------------------------------------------------------------- Backfires
@@ -168,12 +177,16 @@ for (let piston = 0; piston < PISTON_COUNT; piston++) {
 }
 const bladeHalf = createVector(BLADE_HALF_LENGTH, BLADE_HALF.y, BLADE_HALF.z);
 list.add({
-  look: 'rotor', shape: { kind: 'box', half: bladeHalf }, moves: true, knock: 4, variant: 0,
+  look: 'rotor', shape: { kind: 'box', half: bladeHalf }, moves: true, knock: 3, variant: 0,
   getPose: (courseTime) => ({ position: createVector(0, LOW_BLADE, 0), rotation: rotateAroundY(getLowAngle(courseTime)) }),
 });
 list.add({
-  look: 'rotor', shape: { kind: 'box', half: bladeHalf }, moves: true, knock: 3, variant: 1,
+  look: 'rotor', shape: { kind: 'box', half: bladeHalf }, moves: true, knock: 2.4, variant: 1,
   getPose: (courseTime) => (courseTime < HIGH_ARRIVES ? null : { position: createVector(0, HIGH_BLADE, 0), rotation: rotateAroundY(getHighAngle(courseTime)) }),
+});
+list.add({
+  look: 'rotor', shape: { kind: 'box', half: bladeHalf }, moves: true, knock: 3, variant: 2,
+  getPose: (courseTime) => (courseTime < CROSS_ARRIVES ? null : { position: createVector(0, LOW_BLADE, 0), rotation: rotateAroundY(getLowAngle(courseTime) + Math.PI / 2) }),
 });
 
 const getStart = (place: number, state: LevelState): ReturnType<typeof getRingPlace> => getRingPlace(place, RING_RADII[getOuterRing(state.groupSize)]! - 2, 1.4, 1.4);
@@ -182,8 +195,11 @@ export const ROTOR_LEVEL: Level = {
   id: 'rotor',
   name: 'Luftschraube',
   task: 'Halt dich auf der Nase, bis die Zeit um ist',
-  hint: 'Unteres Blatt: springen. Oberes Blatt: unten bleiben',
-  calls: REVERSALS.map((at) => ({ at: at - REVERSAL_WARNING, text: 'Andersrum!', line: 'Die Blätter wechseln die Richtung' })),
+  hint: 'Rot-weißes Blatt: springen. Lila Blatt: unten bleiben',
+  calls: [
+    ...REVERSALS.map((at) => ({ at: at - REVERSAL_WARNING, text: 'Andersrum!', line: 'Die Blätter wechseln die Richtung' })),
+    { at: CROSS_ARRIVES - 3, text: 'Kreuzblatt!', line: 'Unten kommt ein zweites Blatt dazu' },
+  ].sort((first, second) => first.at - second.at),
   goal: 'stay',
   seconds: ROUND_SECONDS,
   checkpoints: ONLY_START,

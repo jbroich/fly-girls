@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
-  BLADE_HALF, BLADE_HALF_LENGTH, DROP_WARNING, FLAME_RADIUS, FLAME_WARNING, HIGH_ARRIVES, LOW_BLADE, PISTON_COUNT, PISTON_RADIUS, PISTON_REACH, REVERSALS,
-  REVERSAL_WARNING, RING_RADII, ROTOR_LEVEL, TOWER_RADIUS, getCurrentSalvo, getHighAngle, getHighHeight, getOuterRing, getPistonAngle, getRingAge,
+  BLADE_HALF, BLADE_HALF_LENGTH, CROSS_ARRIVES, DROP_WARNING, FLAME_RADIUS, FLAME_WARNING, HIGH_ARRIVES, LOW_BLADE, PISTON_COUNT, PISTON_RADIUS, PISTON_REACH, REVERSALS,
+  REVERSAL_WARNING, RING_RADII, ROTOR_LEVEL, TOWER_RADIUS, getCrossHeight, getCurrentSalvo, getHighAngle, getHighHeight, getLowAngle, getOuterRing, getPistonAngle, getRingAge,
 } from '../../shared/levels/rotor.ts';
 import { clamp } from '../../shared/math.ts';
 import type { Solid } from '../../shared/solid.ts';
@@ -31,6 +31,7 @@ export class RotorPlace extends ArenaPlace {
   private readonly rings: { object: THREE.Group; material: THREE.MeshPhysicalMaterial }[] = [];
   private readonly lowBlade: THREE.Object3D;
   private readonly highBlade: THREE.Object3D;
+  private readonly crossBlade: THREE.Object3D;
   private readonly bladeMaterial = createLacquer({ emissive: WARNING, emissiveIntensity: 0 }, true);
   private readonly glows: THREE.InstancedMesh;
   private readonly cores: THREE.InstancedMesh;
@@ -42,8 +43,8 @@ export class RotorPlace extends ArenaPlace {
     super(ROTOR_LEVEL, { seatsAt: 27.5, islandsAt: 54, height: 1.2, podium: { x: 0, y: 0, z: 48 }, feet: [{ x: 0, y: -26, z: 0 }] });
     this.createSolids();
     const findBlade = (variant: number): THREE.Object3D => this.movers.find(({ solid }) => solid.look === 'rotor' && solid.variant === variant)!.object;
-    [this.lowBlade, this.highBlade] = [findBlade(0), findBlade(1)];
-    (this.lowBlade.children[0] as THREE.Mesh).material = this.bladeMaterial;
+    [this.lowBlade, this.highBlade, this.crossBlade] = [findBlade(0), findBlade(1), findBlade(2)];
+    for (const blade of [this.lowBlade, this.crossBlade]) (blade.children[0] as THREE.Mesh).material = this.bladeMaterial;
     RING_RADII.forEach((radius, index) => this.createRing(index, index === 0 ? 0 : RING_RADII[index - 1]!, radius));
     this.createPlane();
 
@@ -138,7 +139,7 @@ export class RotorPlace extends ArenaPlace {
       return join([createTower(TOWER_RADIUS, shape.halfHeight), dome(2.5, Math.PI / 2, PALETTE.coral, { at: [0, shape.halfHeight, 0], scale: [1, 1.25, 1] }, 30), ring(2.45, 0.2, PALETTE.cream, { at: [0, shape.halfHeight, 0], turn: [Math.PI / 2, 0, 0] })]);
     }
     if (look !== 'rotor') return super.createSpecial(solid);
-    const colors = variant === 0 ? [PALETTE.coral, PALETTE.cream] as const : ['#8a4fe0', PALETTE.sun] as const;
+    const colors = variant !== 1 ? [PALETTE.coral, PALETTE.cream] as const : ['#8a4fe0', PALETTE.sun] as const;
     // A knob at each end, so that the tip is easy to see.
     return join([createLongBlade(BLADE_HALF_LENGTH, BLADE_HALF.y, BLADE_HALF.z, colors), ...[-1, 1].map((side) => ball(0.55, PALETTE.sun, { at: [side * BLADE_HALF_LENGTH, 0, 0] })), pill(0.3, 0.5, PALETTE.steel)]);
   }
@@ -151,6 +152,9 @@ export class RotorPlace extends ArenaPlace {
     this.highBlade.visible = true;
     this.highBlade.position.set(0, getHighHeight(isPlaying ? courseTime : -1), 0);
     this.highBlade.rotation.set(0, getHighAngle(courseTime), 0);
+    this.crossBlade.visible = courseTime > CROSS_ARRIVES - 5;
+    this.crossBlade.position.set(0, getCrossHeight(courseTime), 0);
+    this.crossBlade.rotation.set(0, getLowAngle(courseTime) + Math.PI / 2, 0);
     if (!isPlaying) this.lowBlade.position.y = LOW_BLADE;
     const isReversing = REVERSALS.some((at) => courseTime > at - REVERSAL_WARNING && courseTime < at + 0.3);
     this.bladeMaterial.emissiveIntensity = isReversing ? 0.45 + 0.45 * Math.sin(time * 24) : 0;
@@ -167,6 +171,7 @@ export class RotorPlace extends ArenaPlace {
       }
     });
     if (courseTime > HIGH_ARRIVES - 1 && courseTime < HIGH_ARRIVES && Math.random() < 0.3) effects.addSparks({ x: 0, y: getHighHeight(courseTime), z: 0 }, 2);
+    if (courseTime > CROSS_ARRIVES - 1 && courseTime < CROSS_ARRIVES && Math.random() < 0.3) effects.addSparks({ x: 0, y: getCrossHeight(courseTime), z: 0 }, 2);
     this.updateFlames(moment);
     this.updateStreaks(time);
   }

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { RUN_SPEED, STEP, createBody, stepBody } from '../src/shared/body.ts';
 import type { Controls } from '../src/shared/body.ts';
 import { findFloor } from '../src/shared/level.ts';
-import { CHECKPOINTS, DUCK_COUNT, FOAM_COUNT, GROUND, HILL_END, HILL_START, JETS, SOAP_END, SOAP_START, WASH_LEVEL, getDuckX, getFoam, getJetRest, getJetStrength, getRoofRest, getWashHeight } from '../src/shared/levels/wash.ts';
+import { CHECKPOINTS, DUCK_COUNT, FOAM_COUNT, GROUND, HILL_END, HILL_START, JETS, ROOF_BRUSHES, SOAP_END, SOAP_START, WASH_LEVEL, getDuckRest, getDuckShake, getDuckX, getFoam, getJetRest, getJetStrength, getRoofRest, getWashHeight } from '../src/shared/levels/wash.ts';
 
 const STILL: Controls = { moveX: 0, moveZ: 0, jump: false, dive: false, shove: false };
 const state = WASH_LEVEL.createState(1, 10);
@@ -60,6 +60,19 @@ test('ducks appear and vanish only where nobody can stand on them', () => {
   }
 });
 
+test('a duck shakes before it dives, and never gives way without that', () => {
+  const ducks = WASH_LEVEL.solids.filter(({ look }) => look === 'duck');
+  ducks.forEach((solid, duck) => {
+    let shaken = 0;
+    for (let time = 0; time < 20; time += 0.05) {
+      shaken = getDuckShake(duck, time) > 0 ? shaken + 0.05 : getDuckRest(duck, time) > 0 ? 0 : shaken;
+      const isBelow = solid.getPose(time, state)!.position.y < GROUND - 1.2;
+      if (isBelow) assert.ok(getDuckRest(duck, time) === 0 && (time < 3 || shaken > 0.8), `duck ${duck} at ${time}`);
+    }
+  });
+  for (let time = 0; time < 20; time += 0.2) assert.ok(ducks.filter((_, duck) => getDuckRest(duck, time) > 0.5).length >= DUCK_COUNT / 2, 'most ducks carry');
+});
+
 test('water comes and goes, and says so before', () => {
   for (const jet of JETS) {
     for (let time = 0; time < 9; time += 0.02) {
@@ -74,7 +87,7 @@ test('water comes and goes, and says so before', () => {
 });
 
 test('there is always a moment to get below the rollers, and always room between the balls of foam', () => {
-  for (const brush of [0, 1]) {
+  for (const brush of ROOF_BRUSHES.keys()) {
     const rests = Array.from({ length: 80 }, (_, step) => getRoofRest(brush, step * 0.05));
     assert.ok(Math.max(...rests) > 1.2 && Math.min(...rests) === 0);
   }
