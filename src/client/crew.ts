@@ -66,6 +66,9 @@ export class Crew {
   private drawnPoses = new Map<number, PilotPose>();
   private mostDetailed = matchMedia('(pointer: coarse)').matches ? 8 : MOST_DETAILED;
 
+  /** Called when another pilot starts to do something else. */
+  onAction: (pose: PilotPose) => void = () => {};
+
   constructor(scene: THREE.Scene, effects: Effects) {
     this.scene = scene;
     this.effects = effects;
@@ -172,10 +175,10 @@ export class Crew {
     pose.velocity = { x: read(3), y: read(4), z: read(5) };
     pose.facing = turnTowards(first.motion[6], next.motion[6], Math.min(1, share));
     const action = ACTIONS[next.motion[7]] ?? 'move';
-    if (action !== pose.action && (action === 'tumble' || action === 'stagger')) this.effects.addImpact(pose.position);
-    if (action !== pose.action && action === 'shove') this.effects.addShove(pose.position, pose.facing);
+    const hasChanged = action !== pose.action;
     pose.action = action;
     pose.isGrounded = next.motion[8] === 1;
+    if (hasChanged) this.onAction(pose);
   }
 
   /** The arrow above the own pilot also tells whether her arms are ready. */

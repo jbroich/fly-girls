@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import {
-  ISLES, ISLE_COUNT, PAD_REACH, REST_DECK, RINGS, RINGS_LEVEL, RING_REACH, WELL_RADIUS, WELL_TOP, getIsleAngle, getRingWait, getWellStrength,
+  ISLES, ISLE_COUNT, PAD_REACH, REST_DECK, RINGS, RINGS_LEVEL, RING_SIZE, WELL_RADIUS, WELL_TOP, getIsleAngle, getRingWait, getWellStrength,
 } from '../../shared/levels/rings.ts';
 import { clamp, hashNumber } from '../../shared/math.ts';
 import type { Solid } from '../../shared/solid.ts';
 import { createGlow, createLacquer } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, block, join, pill, ring, tube } from '../shapes.ts';
+import { ball, block, join, pill, place, ring, tube } from '../shapes.ts';
 import { EVENING } from '../sky.ts';
 import type { Weather } from '../sky.ts';
 import { ArenaPlace } from './arena.ts';
@@ -48,7 +48,7 @@ export class RingsPlace extends ArenaPlace {
     this.createRestDeck();
     this.rings = this.addInstances(createGoldenRing(), createLacquer({ emissive: '#ff9d00', emissiveIntensity: 0.45 }, true), RINGS.length);
     this.stars = this.addInstances(createStarRing(), createLacquer({ emissive: '#ff4d7d', emissiveIntensity: 0.4 }, true), RINGS.length);
-    this.halos = this.addInstances(fadeAlongY(new THREE.TorusGeometry(RING_REACH * 0.98, 0.42, 8, 36), () => 1), createHalo('#ffb52e', 0.1), RINGS.length);
+    this.halos = this.addInstances(fadeAlongY(new THREE.TorusGeometry(RING_SIZE * 0.98, 0.42, 8, 36), () => 1), createHalo('#ffb52e', 0.1), RINGS.length);
     this.halos.castShadow = this.halos.receiveShadow = false;
     this.propeller = this.addMesh(createLyingPropeller(WELL_RADIUS * 0.95));
     this.propeller.position.set(0, 0.1, 0);
@@ -86,6 +86,24 @@ export class RingsPlace extends ArenaPlace {
       parts.push(ring(1.3, 0.12, PALETTE.cream, { at: [x, ISLES[isle + 1]!.top + 0.02, z], turn: [Math.PI / 2, 0, 0], scale: [1, 1, 0.5] }));
     }
     this.addMesh(join(parts));
+    this.createMarks();
+  }
+
+  /** On the floor: arrows to where a jump leads through a ring, and a circle below the ring above every isle. */
+  private createMarks(): void {
+    const marks = RINGS.flatMap(({ kind, x, z, from, to }) => {
+      if (kind === 'hop') return [place(ring(1.05, 0.09, PALETTE.sun, { turn: [Math.PI / 2, 0, 0], scale: [1, 1, 0.35] }), { at: [x, ISLES[from]!.top + 0.015, z] })];
+      if (kind !== 'gap' && kind !== 'side') return [];
+      return [from, to].flatMap((isle) => {
+        const here = ISLES[isle]!;
+        const [wayX, wayZ] = [x - here.x, z - here.z];
+        const length = Math.hypot(wayX, wayZ);
+        return [1.75, 1.15].map((inside) => place(createChevron(), {
+          at: [here.x + (wayX / length) * (here.radius - inside), here.top + 0.03, here.z + (wayZ / length) * (here.radius - inside)], turn: [0, Math.atan2(-wayX, -wayZ), 0],
+        }));
+      });
+    });
+    this.addMesh(join(marks)).castShadow = false;
   }
 
   /** A deck above the stands for those who are through. */
@@ -130,7 +148,7 @@ export class RingsPlace extends ArenaPlace {
     const matrix = new THREE.Matrix4();
     const rotation = new THREE.Quaternion();
     const isPlaying = courseTime > -100;
-    RINGS.forEach(({ x, y, z, worth }, index) => {
+    RINGS.forEach(({ x, y, z, worth, way }, index) => {
       const wait = isPlaying ? getRingWait(index, courseTime, state) : 0;
       const age = isPlaying ? courseTime - state.touches[index]! : Infinity;
       if (wait > 0 && this.wasThere[index]) {
@@ -147,7 +165,9 @@ export class RingsPlace extends ArenaPlace {
       const size = seen * (isBursting ? 1 + age * 2 : clamp(1 - wait / GROW_SECONDS, 0, 1));
       const pulse = 1 + Math.max(0, 0.12 - (beat % 1) * 0.4);
       const thickness = isBursting ? 1 - age / BURST_SECONDS : 1;
-      rotation.setFromEuler(new THREE.Euler(0, time * 1.5 + index, 0));
+      // Across the way of whoever comes, with a little swing.
+      if (way === null) rotation.setFromEuler(new THREE.Euler(Math.PI / 2 + Math.sin(time * 1.3 + index) * 0.12, 0, time * 0.8));
+      else rotation.setFromEuler(new THREE.Euler(0, way + Math.sin(time * 1.3 + index) * 0.14, 0));
       const position = new THREE.Vector3(x, y + Math.sin(time * 1.6 + index * 1.3) * 0.12, z);
       const scale = new THREE.Vector3(size * pulse, size * pulse, size * pulse * thickness);
       const nothing = new THREE.Vector3(0, 0, 0);
@@ -159,17 +179,22 @@ export class RingsPlace extends ArenaPlace {
   }
 }
 
+/** Points to negative z. */
+function createChevron(): THREE.BufferGeometry {
+  return join([-1, 1].map((side) => block(0.72, 0.05, 0.2, 0.02, PALETTE.cream, { at: [side * 0.24, 0, 0], turn: [0, side * -0.75, 0] })));
+}
+
 function createGoldenRing(): THREE.BufferGeometry {
   return join([
-    ring(RING_REACH * 0.98, 0.17, '#ffb800', { finish: 'metal' }), ring(RING_REACH * 0.98, 0.1, '#ffe08a', { scale: [0.94, 0.94, 1.6] }),
-    ...Array.from({ length: 6 }, (_, stud) => ball(0.15, PALETTE.cream, { at: [Math.cos((stud / 6) * Math.PI * 2) * RING_REACH * 1.05, Math.sin((stud / 6) * Math.PI * 2) * RING_REACH * 1.05, 0] }, 10)),
+    ring(RING_SIZE * 0.98, 0.17, '#ffb800', { finish: 'metal' }), ring(RING_SIZE * 0.98, 0.1, '#ffe08a', { scale: [0.94, 0.94, 1.6] }),
+    ...Array.from({ length: 6 }, (_, stud) => ball(0.15, PALETTE.cream, { at: [Math.cos((stud / 6) * Math.PI * 2) * RING_SIZE * 1.05, Math.sin((stud / 6) * Math.PI * 2) * RING_SIZE * 1.05, 0] }, 10)),
   ]);
 }
 
 /** Worth two: a ring in coral with golden wings. */
 function createStarRing(): THREE.BufferGeometry {
   return join([
-    ring(RING_REACH, 0.2, '#ff4d7d'), ring(RING_REACH, 0.12, '#ffd766', { scale: [0.93, 0.93, 1.7] }), ball(0.32, '#ffc22e', { at: [0, RING_REACH + 0.18, 0] }, 16),
-    ...[-1, 1].flatMap((side) => [0, 1, 2].map((feather) => pill(0.1, 0.9 - feather * 0.2, PALETTE.cream, { at: [side * (RING_REACH + 0.55 - feather * 0.06), 0.35 - feather * 0.27, 0], turn: [0, 0, side * (Math.PI / 2 + 0.3 - feather * 0.16)], scale: [1, 1, 0.6] }))),
+    ring(RING_SIZE, 0.2, '#ff4d7d'), ring(RING_SIZE, 0.12, '#ffd766', { scale: [0.93, 0.93, 1.7] }), ball(0.32, '#ffc22e', { at: [0, RING_SIZE + 0.18, 0] }, 16),
+    ...[-1, 1].flatMap((side) => [0, 1, 2].map((feather) => pill(0.1, 0.9 - feather * 0.2, PALETTE.cream, { at: [side * (RING_SIZE + 0.55 - feather * 0.06), 0.35 - feather * 0.27, 0], turn: [0, 0, side * (Math.PI / 2 + 0.3 - feather * 0.16)], scale: [1, 1, 0.6] }))),
   ]);
 }

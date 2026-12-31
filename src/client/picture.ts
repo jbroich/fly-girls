@@ -8,15 +8,21 @@ const COARSEST = 0.8;
 /** Beyond this, more pixels cost much and nobody sees them. */
 const MOST_PIXELS = 5_000_000;
 
-/** Brings the world to the screen, with a soft glow around everything bright where the device is fast enough. */
+/**
+ * Brings the world to the screen, with a soft glow around everything bright where the device is fast enough.
+ * The scene is always drawn into the same kind of picture first, also without the glow. Otherwise all shaders
+ * would have to be built again in the middle of a round.
+ */
 export class Picture {
   readonly renderer: THREE.WebGLRenderer;
-  private composer: EffectComposer | null = null;
+  private readonly glow = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.2, 0.5, 1.35);
+  private composer!: EffectComposer;
   private pixelRatio = Math.min(devicePixelRatio, matchMedia('(pointer: coarse)').matches ? 1.6 : 2);
   private size = { width: 1, height: 1 };
+  private readonly hidden = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
 
   constructor(canvas: HTMLCanvasElement, options: THREE.WebGLRendererParameters = {}) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', ...options });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', ...options });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
@@ -27,7 +33,7 @@ export class Picture {
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
     this.composer = new EffectComposer(this.renderer, target);
     this.composer.addPass(new RenderPass(scene, camera));
-    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.2, 0.5, 1.35));
+    this.composer.addPass(this.glow);
     this.composer.addPass(new OutputPass());
     this.resize(this.size.width, this.size.height);
   }
@@ -43,20 +49,21 @@ export class Picture {
 
   /** A slow device gets a simpler picture instead of a stuttering one: first fewer pixels, then no glow. */
   simplify(): void {
-    if (this.composer && this.pixelRatio <= 1.3) {
-      this.composer.dispose();
-      this.composer = null;
-    } else if (this.pixelRatio > COARSEST) this.pixelRatio = Math.max(COARSEST, this.pixelRatio * 0.8);
-    else return;
-    this.resize(this.size.width, this.size.height);
+    if (this.pixelRatio <= 1.3 && this.glow.enabled) this.glow.enabled = false;
+    else if (this.pixelRatio > COARSEST) {
+      this.pixelRatio = Math.max(COARSEST, this.pixelRatio * 0.8);
+      this.resize(this.size.width, this.size.height);
+    }
   }
 
-  hasGlow(): boolean {
-    return this.composer !== null;
+  /** Draws where nobody sees it, which brings shaders, shapes and textures to the graphics card. */
+  renderHidden(scene: THREE.Scene, camera: THREE.Camera): void {
+    this.renderer.setRenderTarget(this.hidden);
+    this.renderer.render(scene, camera);
+    this.renderer.setRenderTarget(null);
   }
 
-  render(scene: THREE.Scene, camera: THREE.Camera, seconds: number): void {
-    if (this.composer) this.composer.render(seconds);
-    else this.renderer.render(scene, camera);
+  render(seconds: number): void {
+    this.composer.render(seconds);
   }
 }

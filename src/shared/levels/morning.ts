@@ -442,7 +442,7 @@ function buildSolids(): readonly Solid[] {
     list.addFloor('deck', stripStart, stripStart + BELT_STRIP, width);
     if (belt === BELT_COUNT) break;
     const direction = belt % 2 === 0 ? 1 : -1;
-    const speed = 1.9 + belt * 0.25;
+    const speed = 2.5 + belt * 0.35;
     const beltStart = stripStart + BELT_STRIP;
     list.addFloor('belt', beltStart, beltStart + BELT_DEPTH, width, { beltSpeed: direction * speed, variant: belt }, 0, -0.02);
     list.addBlock('hatch', -direction * (HALF_WIDTH + 0.3), beltStart + BELT_DEPTH / 2, createVector(1.6, 2.1, BELT_DEPTH - 0.2), 0, { variant: direction });
@@ -456,6 +456,7 @@ function buildSolids(): readonly Solid[] {
         look: 'suitcase',
         shape: { kind: 'box', half },
         moves: true,
+        knock: 1.6,
         variant,
         getPose: (courseTime) => {
           const way = wrap(courseTime * speed + suitcase * spacing + belt * 2.3, spacing * count);

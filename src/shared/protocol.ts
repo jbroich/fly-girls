@@ -59,6 +59,8 @@ export interface RoomView {
   settings: Settings;
   /** The games of this flight day. */
   levels: readonly LevelId[];
+  /** What the next flight day begins with. Known early, because browsers need time to build it. */
+  firstLevel: LevelId;
   level: LevelId;
   /** Round of the flight day, starting with 0. */
   round: number;

@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import {
-  COLUMN_COUNT, COLUMN_WIDTH, CRATE_HALF_DEPTH, FIELD_HALF, HIGH_HEIGHT, LOW_HEIGHT, LUGGAGE_LEVEL, SCANNER_Z, WALL_SLOTS, getWall, getWallSpeed,
+  COLUMN_COUNT, COLUMN_WIDTH, CRATE_HALF_DEPTH, DRIFT_SHARE, FIELD_HALF, GEARS, HIGH_HEIGHT, LOW_HEIGHT, LUGGAGE_LEVEL, SCANNER_Z, WALL_SLOTS, getGear, getWall, getWallSpeed, getWallWay,
 } from '../../shared/levels/luggage.ts';
-import { createGlow, painted } from '../materials.ts';
+import { createGlow, createLacquer, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
 import { ball, block, join, paint, pill, place, ring, tube } from '../shapes.ts';
 import { EVENING } from '../sky.ts';
 import type { Weather } from '../sky.ts';
+import { createArrows } from '../textures.ts';
 import { ArenaPlace } from './arena.ts';
 import { createIsland } from './islands.ts';
 import type { Moment } from './place.ts';
@@ -19,12 +20,22 @@ const AFTERNOON: Weather = {
 };
 
 const KIND_COUNT = 3;
+/** Length of a piece of the belt with one arrow on it. */
+const ARROW_LENGTH = 2;
+/** So long the lamps flash after shifting up. */
+const FLASH_SECONDS = 1.6;
 
 export class LuggagePlace extends ArenaPlace {
   readonly weather = AFTERNOON;
   private readonly lows: THREE.InstancedMesh[];
   private readonly highs: THREE.InstancedMesh[];
   private readonly strips: THREE.Mesh[] = [];
+  private readonly belt = createArrows('#3c5a66', '#ffc22e');
+  private readonly rollers: THREE.Mesh[] = [];
+  /** One for every gear. */
+  private readonly lamps: THREE.Mesh[] = [];
+  private readonly lampOn = createGlow('#ffd23e', 2.2);
+  private readonly lampOff = createGlow('#4a3420', 1);
 
   constructor() {
     super(LUGGAGE_LEVEL, { seatsAt: 23, islandsAt: 46, height: 1.6, podium: { x: 0, y: 0, z: 42 }, feet: [{ x: 0, y: -10, z: -5 }, { x: 0, y: -10, z: 5 }] });
@@ -34,9 +45,27 @@ export class LuggagePlace extends ArenaPlace {
     this.lows = Array.from({ length: KIND_COUNT }, (_, kind) => this.addInstances(createSuitcase({ x: half.x, y: LOW_HEIGHT / 2, z: half.z }, kind), painted, most));
     this.highs = Array.from({ length: KIND_COUNT }, (_, kind) => this.addInstances(createTrunk(half.x, HIGH_HEIGHT / 2, half.z, kind), painted, most));
     this.addMesh(createIsland({ width: 6.9, depth: 11.9, height: 8, hull: 'cobalt', at: [0, -0.6, 0], hasLawn: false })).castShadow = false;
+    this.createBelt();
     this.createScanner();
     this.createStage(this.podium, { wall: '#e0644a', rays: '#f07f62', frame: PALETTE.cream, hull: 'mint' });
     this.createSurroundings([{ x: 0, y: -9.8, z: 0, size: 6, turn: 0 }]);
+  }
+
+  /** The floor itself runs. Its arrows show how fast. */
+  private createBelt(): void {
+    const [width, depth] = [FIELD_HALF.x * 2, FIELD_HALF.z * 2];
+    const surface = new THREE.PlaneGeometry(depth, width).rotateX(-Math.PI / 2).rotateY(-Math.PI / 2).translate(0, 0.012, 0);
+    const uv = surface.getAttribute('uv');
+    for (let corner = 0; corner < uv.count; corner++) uv.setXY(corner, (uv.getX(corner) * depth) / ARROW_LENGTH, (uv.getY(corner) * width) / ARROW_LENGTH);
+    this.addMesh(surface, createLacquer({ map: this.belt, roughness: 0.6, clearcoat: 0.4, clearcoatRoughness: 0.3 })).castShadow = false;
+    for (const side of [-1, 1]) {
+      const roller = this.addMesh(join([
+        tube(0.42, 0.42, width, PALETTE.rubber, { turn: [0, 0, Math.PI / 2] }, 18),
+        ...Array.from({ length: 8 }, (_, groove) => block(width, 0.1, 0.1, 0.04, PALETTE.steel, { at: [0, Math.cos((groove / 8) * Math.PI * 2) * 0.42, Math.sin((groove / 8) * Math.PI * 2) * 0.42] })),
+      ]));
+      roller.position.set(0, -0.44, side * (FIELD_HALF.z + 0.05));
+      this.rollers.push(roller);
+    }
   }
 
   /** The machine that spits out the walls, with rubber strips that swing when one comes. */
@@ -52,6 +81,12 @@ export class LuggagePlace extends ArenaPlace {
       ]),
     ]));
     this.addBanner('SPERRGEPÄCK', 9.4, { x: 0, y: 4.6, z: z + 1.95 }, PALETTE.coral);
+    this.addMesh(block(6.6, 1.5, 0.7, 0.3, PALETTE.ink, { at: [0, 6.5, z + 1.4] }));
+    for (let gear = 0; gear < GEARS.length; gear++) {
+      const lamp = this.addMesh(new THREE.SphereGeometry(0.46, 20, 14), this.lampOff);
+      lamp.position.set((gear - (GEARS.length - 1) / 2) * 1.5, 6.5, z + 1.7);
+      this.lamps.push(lamp);
+    }
     const inside = new THREE.Mesh(new THREE.PlaneGeometry(width + 0.4, 4), createGlow('#1c2b36', 1));
     inside.position.set(0, 2, SCANNER_Z + 0.3);
     this.group.add(inside);
@@ -80,6 +115,13 @@ export class LuggagePlace extends ArenaPlace {
       if (Math.random() < 0.03 && wall.z < FIELD_HALF.z) effects.addDust({ x: pose.position.x, y: 0, z: pose.position.z + CRATE_HALF_DEPTH }, 1, 0.8);
     }
     for (const mesh of [...this.lows, ...this.highs]) mesh.instanceMatrix.needsUpdate = true;
+
+    const gear = getGear(courseTime);
+    const isFlashing = gear > 0 && courseTime - GEARS[gear]!.at < FLASH_SECONDS && (time * 6) % 1 < 0.5;
+    this.lamps.forEach((lamp, index) => (lamp.material = courseTime > 0 && index <= gear && !isFlashing ? this.lampOn : this.lampOff));
+    const way = getWallWay(courseTime) * DRIFT_SHARE;
+    this.belt.offset.x = -(way / ARROW_LENGTH) % 1;
+    for (const roller of this.rollers) roller.rotation.x = (way / 0.42) % (Math.PI * 2);
 
     // Pushed aside by whatever comes through right now
     const passing = Array.from({ length: WALL_SLOTS }, (_, slot) => getWall(slot, courseTime)?.z ?? -100).find((wallZ) => wallZ > SCANNER_Z - 1.4 && wallZ < SCANNER_Z + 2.6);

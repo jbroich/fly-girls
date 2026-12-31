@@ -78,6 +78,13 @@ export function createLevelState(seed = 1, groupSize = 2, change: Partial<LevelS
   };
 }
 
+/** Big letters across the picture, and a siren. */
+export interface Call {
+  at: number;
+  text: string;
+  line: string;
+}
+
 export interface Level {
   id: LevelId;
   name: string;
@@ -85,6 +92,8 @@ export interface Level {
   task: string;
   /** What helps in the first seconds. */
   hint: string;
+  /** What is called out in the middle of a round because the level changes then. */
+  calls?: readonly Call[];
   goal: Goal;
   /** The clock of a round. */
   seconds: number;

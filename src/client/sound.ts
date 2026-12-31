@@ -3,7 +3,14 @@ import { MusicPlayer } from './music.ts';
 
 /* All effects are made here, only the music is recorded. */
 
-type Effect = 'jump' | 'land' | 'hit' | 'glide' | 'dive' | 'fall' | 'bounce' | 'bump' | 'spring' | 'shove' | 'shoved' | 'respawn' | 'checkpoint' | 'finish' | 'tick' | 'go' | 'click' | 'win' | 'lose' | 'out' | 'puff' | 'warn' | 'backfire' | 'thunder' | 'door' | 'stamp' | 'signal' | 'drop' | 'ready' | 'switch' | 'ring' | 'scarf' | 'robbed' | 'punch';
+export type Effect = 'jump' | 'land' | 'hit' | 'glide' | 'dive' | 'fall' | 'bounce' | 'bump' | 'spring' | 'shove' | 'shoved' | 'respawn' | 'checkpoint' | 'finish' | 'tick' | 'go' | 'click' | 'win' | 'lose' | 'out' | 'puff' | 'warn' | 'backfire' | 'thunder' | 'door' | 'stamp' | 'signal' | 'drop' | 'ready' | 'switch' | 'ring' | 'scarf' | 'robbed' | 'punch' | 'smack' | 'siren' | 'crate';
+
+export interface Playing {
+  /** 1 for what happens to the own pilot, less for everything further away. */
+  loudness?: number;
+  /** So many half tones higher, for something that is counted. */
+  higher?: number;
+}
 
 const EFFECT_VOLUME = 0.8;
 const MUSIC_VOLUME = 0.5;
@@ -17,6 +24,8 @@ export class Sound {
   private musicOutput!: GainNode;
   private noise!: AudioBuffer;
   private readonly music = new MusicPlayer();
+  /** Applies to the effect that is being played right now. */
+  private loudness = 1;
 
   /** Browsers only allow sound after a click or key. */
   unlock(): void {
@@ -63,7 +72,7 @@ export class Sound {
     oscillator.frequency.setValueAtTime(from, startAt);
     oscillator.frequency.exponentialRampToValueAtTime(Math.max(20, to), startAt + seconds);
     gain.gain.setValueAtTime(0, startAt);
-    gain.gain.linearRampToValueAtTime(volume, startAt + 0.008);
+    gain.gain.linearRampToValueAtTime(volume * this.loudness, startAt + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.001, startAt + seconds);
     oscillator.connect(gain).connect(output);
     oscillator.start(startAt);
@@ -81,18 +90,19 @@ export class Sound {
     filter.frequency.setValueAtTime(from, startAt);
     filter.frequency.exponentialRampToValueAtTime(to, startAt + seconds);
     const gain = context.createGain();
-    gain.gain.setValueAtTime(volume, startAt);
+    gain.gain.setValueAtTime(volume * this.loudness, startAt);
     gain.gain.exponentialRampToValueAtTime(0.001, startAt + seconds);
     source.connect(filter).connect(gain).connect(output);
     source.start(startAt, Math.random() * 0.5);
     source.stop(startAt + seconds);
   }
 
-  play(effect: Effect): void {
+  play(effect: Effect, { loudness = 1, higher = 0 }: Playing = {}): void {
     if (!this.context || this.isMuted) return;
+    this.loudness = loudness;
     const playNotes = (notes: number[], gap: number, volume: number): void => notes.forEach((note, index) => {
       // In F major, so that they fit the music.
-      const frequency = 349.23 * 2 ** (note / 12);
+      const frequency = 349.23 * 2 ** ((note + higher) / 12);
       this.playTone('triangle', frequency, frequency, 0.32, volume, index * gap);
       this.playTone('sine', frequency * 2, frequency * 2, 0.2, volume * 0.4, index * gap);
     });
@@ -157,6 +167,19 @@ export class Sound {
       case 'punch':
         this.playNoise(500, 1700, 0.12, 0.35);
         return this.playTone('sine', 240, 80, 0.16, 0.4, 0.08);
+      case 'smack':
+        this.playNoise(2600, 700, 0.09, 0.6);
+        this.playTone('square', 330, 90, 0.12, 0.16);
+        return playNotes([12, 19], 0.05, 0.16);
+      case 'siren':
+        for (let turn = 0; turn < 3; turn++) {
+          this.playTone('square', 740, 760, 0.13, 0.09, turn * 0.3);
+          this.playTone('square', 554, 560, 0.13, 0.09, turn * 0.3 + 0.15);
+        }
+        return this.playNoise(120, 420, 0.9, 0.5);
+      case 'crate':
+        this.playTone('sine', 95, 45, 0.24, 0.5);
+        return this.playNoise(420, 120, 0.3, 0.35);
       case 'win': return playNotes([0, 4, 7, 12, 7, 12, 16], 0.12, 0.22);
       case 'lose': return playNotes([4, 2, 0, -5], 0.18, 0.2);
     }

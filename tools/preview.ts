@@ -71,6 +71,6 @@ function view({ level, eye, target, courseTime = 5, groupSize = 16, pilots = [],
   }
   world.update(moment);
   picture.renderer.info.reset();
-  picture.render(world.scene, camera, 1 / 60);
+  picture.render(1 / 60);
 }
 Object.assign(window, { view, world, THREE, info: () => ({ ...picture.renderer.info.render, programs: picture.renderer.info.programs?.length }) });

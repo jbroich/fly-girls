@@ -51,6 +51,8 @@ export class Room {
   private phase: Phase = 'lobby';
   private settings: Settings;
   private levels: readonly LevelId[] = ['morning'];
+  /** Those of the next flight day. */
+  private nextLevels: readonly LevelId[];
   private roundIndex = 0;
   private isDayOver = true;
   /** How many started into the flight day. */
@@ -70,6 +72,7 @@ export class Room {
   constructor(options: RoomOptions) {
     this.options = options;
     this.settings = { ...options.settings };
+    this.nextLevels = this.planLevels();
     this.fillWithBots();
     this.sentView = this.createView();
   }
@@ -200,7 +203,7 @@ export class Room {
         break;
       case 'settings':
         if (!this.isDayOver || !isActingHost) break;
-        this.settings = message.settings;
+        this.changeSettings(message.settings);
         this.fillWithBots();
         break;
       case 'start':
@@ -281,10 +284,21 @@ export class Room {
     };
   }
 
+  private changeSettings(settings: Settings): void {
+    const isNewPlan = settings.plan !== this.settings.plan;
+    this.settings = settings;
+    if (isNewPlan) this.nextLevels = this.planLevels();
+  }
+
+  private planLevels(): readonly LevelId[] {
+    return this.settings.plan === 'day' ? planFlightDay(this.options.random) : [this.settings.plan];
+  }
+
   private startNextRound(): void {
     if (this.isDayOver) {
       this.fillWithBots();
-      this.levels = this.settings.plan === 'day' ? planFlightDay(this.options.random) : [this.settings.plan];
+      this.levels = this.nextLevels;
+      this.nextLevels = this.planLevels();
       this.roundIndex = 0;
       for (const { view } of this.pilots) Object.assign(view, { isIn: view.isOnline, rank: 0, gained: 0 });
       this.daySize = this.flying().length;
@@ -403,6 +417,7 @@ export class Room {
       phase: this.phase,
       settings: this.settings,
       levels: this.levels,
+      firstLevel: this.nextLevels[0]!,
       level: this.level.id,
       round: this.roundIndex,
       isDayOver: this.isDayOver,

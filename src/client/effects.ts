@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createGlow } from './materials.ts';
 import { JACKETS, PALETTE } from './palette.ts';
 import { addHaze } from './sky.ts';
 
@@ -14,15 +15,38 @@ interface Particle {
 }
 
 const CAPACITY = 500;
+/** So many pilots at most have stars above their heads. */
+const MOST_DIZZY = 16;
+const STARS_PER_HEAD = 3;
 
-/** Dust, stars, confetti and streaks of wind, all in two draw calls. */
+/** Dust, stars, confetti and streaks of wind, all in three draw calls. */
 export class Effects {
   private readonly puffs = createPool(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshLambertMaterial({ emissive: '#554433', transparent: true, opacity: 0.9 }));
   private readonly flakes = createPool(new THREE.BoxGeometry(1, 0.12, 0.6), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
 
+  /** Around the heads of those who have been knocked over. */
+  private readonly stars = new THREE.InstancedMesh(createStar(), createGlow('#ffd23e', 1.1), MOST_DIZZY * STARS_PER_HEAD);
+
   constructor(scene: THREE.Scene) {
     this.puffs.mesh.renderOrder = 2;
-    scene.add(this.puffs.mesh, this.flakes.mesh);
+    this.stars.frustumCulled = false;
+    this.stars.count = 0;
+    scene.add(this.puffs.mesh, this.flakes.mesh, this.stars);
+  }
+
+  showDizzy(heads: readonly THREE.Vector3Like[], time: number): void {
+    const matrix = new THREE.Matrix4();
+    const rotation = new THREE.Quaternion();
+    const euler = new THREE.Euler();
+    this.stars.count = Math.min(heads.length, MOST_DIZZY) * STARS_PER_HEAD;
+    for (let index = 0; index < this.stars.count; index++) {
+      const { x, y, z } = heads[Math.floor(index / STARS_PER_HEAD)]!;
+      const angle = time * 5 + (index / STARS_PER_HEAD) * Math.PI * 2;
+      rotation.setFromEuler(euler.set(0, time * 7 + index, 0.2));
+      const position = new THREE.Vector3(x + Math.cos(angle) * 0.55, y + Math.sin(angle * 2) * 0.08, z + Math.sin(angle) * 0.55);
+      this.stars.setMatrixAt(index, matrix.compose(position, rotation, new THREE.Vector3(1, 1, 1)));
+    }
+    this.stars.instanceMatrix.needsUpdate = true;
   }
 
   addDust(position: THREE.Vector3Like, count: number, force = 1): void {
@@ -36,9 +60,9 @@ export class Effects {
     }
   }
 
-  addImpact(position: THREE.Vector3Like): void {
-    for (let index = 0; index < 14; index++) {
-      const angle = (index / 14) * Math.PI * 2;
+  addImpact(position: THREE.Vector3Like, count = 14): void {
+    for (let index = 0; index < count; index++) {
+      const angle = (index / count) * Math.PI * 2;
       this.flakes.add(index % 2 ? PALETTE.sun : PALETTE.cream, {
         position: new THREE.Vector3(position.x, position.y + 0.9, position.z),
         velocity: new THREE.Vector3(Math.cos(angle) * 7, 2 + Math.random() * 4, Math.sin(angle) * 7),
@@ -96,6 +120,14 @@ export class Effects {
     this.puffs.update(seconds);
     this.flakes.update(seconds);
   }
+}
+
+function createStar(): THREE.BufferGeometry {
+  const outline = new THREE.Shape(Array.from({ length: 10 }, (_, corner) => {
+    const [angle, away] = [(corner / 10) * Math.PI * 2 + Math.PI / 2, corner % 2 ? 0.09 : 0.2];
+    return new THREE.Vector2(Math.cos(angle) * away, Math.sin(angle) * away);
+  }));
+  return new THREE.ExtrudeGeometry(outline, { depth: 0.05, bevelEnabled: false }).translate(0, 0, -0.025);
 }
 
 function createPool(geometry: THREE.BufferGeometry, material: THREE.Material) {

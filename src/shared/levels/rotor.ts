@@ -179,6 +179,7 @@ export const ROTOR_LEVEL: Level = {
   name: 'Luftschraube',
   task: 'Halt dich auf der Nase, bis die Zeit um ist',
   hint: 'Unteres Blatt: springen. Oberes Blatt: unten bleiben',
+  calls: REVERSALS.map((at) => ({ at: at - REVERSAL_WARNING, text: 'Andersrum!', line: 'Die Blätter wechseln die Richtung' })),
   goal: 'stay',
   seconds: ROUND_SECONDS,
   checkpoints: ONLY_START,

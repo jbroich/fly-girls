@@ -8,14 +8,15 @@ import type { Place } from './world/place.ts';
 
 /* Where the camera is and what it looks at. */
 
-/** Course time at which the look around the place is over and the camera comes to the own pilot. */
+/** Course time at which the title of the level is gone. */
 export const TITLE_ENDS = -3.2;
 const TITLE_STARTS = -7;
+/** The look around the place turns into the view of the own pilot in between, without any cut. */
+const COMING_BACK = { from: -4.6, to: -1.7 };
 
 /** How to follow a pilot. */
 export interface Following {
   isWatching: boolean;
-  isStarting: boolean;
   /** Whoever falls below this height is not followed any further. */
   lowest: number;
 }
@@ -91,8 +92,20 @@ export class Director {
     this.camera.lookAt(this.focus);
   }
 
-  /** Before the start: along the course from the finish to the grid, or once around the place. */
-  showPlace(level: Level, courseTime: number, own: Vec3): void {
+  /** Before the start: around the place, and from there behind the own pilot. */
+  showStart(pose: PilotPose, place: Place, courseTime: number, seconds: number, following: Following): void {
+    const share = smoothStep(COMING_BACK.from, COMING_BACK.to, courseTime);
+    this.follow(pose, place, seconds, following);
+    if (share >= 1) return;
+    const position = this.camera.position.clone();
+    const rotation = this.camera.quaternion.clone();
+    this.showPlace(place.level, courseTime);
+    this.camera.position.lerp(position, share);
+    this.camera.quaternion.slerp(rotation, share);
+  }
+
+  /** Along the course from the finish to the grid, or once around. */
+  showPlace(level: Level, courseTime: number): void {
     const share = smoothStep(TITLE_STARTS, TITLE_ENDS, courseTime);
     if (level.course) {
       const { startLine, finishDistance, getHeight } = level.course;
@@ -107,8 +120,6 @@ export class Director {
       this.camera.position.set(Math.sin(angle) * reach, mix(level.viewReach * 0.5, 6.5, share ** 2), Math.cos(angle) * reach);
       this.camera.lookAt(0, 0, 0);
     }
-    this.position.copy(this.camera.position);
-    this.focus.set(own.x, own.y + 1.2, own.z);
   }
 
   /** From behind her cloud across the whole raft. */
@@ -122,7 +133,7 @@ export class Director {
   }
 
   /** Behind a pilot. Whoever watches sees a bit more of what is around her. */
-  follow(pose: PilotPose, place: Place, seconds: number, { isWatching, isStarting, lowest }: Following): void {
+  follow(pose: PilotPose, place: Place, seconds: number, { isWatching, lowest }: Following): void {
     const { position, velocity } = pose;
     const isRound = place.level.course === null;
     const portrait = this.isPortrait();
@@ -141,8 +152,7 @@ export class Director {
       this.focus.z + Math.cos(yaw) * Math.cos(pitch) * reach,
     );
     place.keepInside(this.position);
-    if (isStarting) this.camera.position.lerp(this.position, 1 - Math.exp(-6 * seconds));
-    else this.camera.position.copy(this.position);
+    this.camera.position.copy(this.position);
     if (!this.isCalm) {
       // Hits shake the picture, speed widens it.
       this.shake = Math.max(0, this.shake - seconds * 1.4);

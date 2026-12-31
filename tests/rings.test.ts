@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ACTIONS, STEP, createBody, stepBody } from '../src/shared/body.ts';
-import { ISLES, RINGS, RINGS_LEVEL, RING_GOAL, WELL_TOP, getRingWait, getWellStrength, isRingThere } from '../src/shared/levels/rings.ts';
+import { ISLES, RINGS, RINGS_LEVEL, RING_GOAL, RING_REACH, WELL_TOP, findIsle, getRingWait, getWellStrength, isRingThere } from '../src/shared/levels/rings.ts';
 import type { ServerMessage } from '../src/shared/protocol.ts';
 import { collectRings } from '../src/shared/rules/rings.ts';
 import type { Pilot, Round } from '../src/shared/rules/round.ts';
@@ -74,4 +74,46 @@ test('some of a group collect enough rings in time and some do not', () => {
   const missing = pilots.filter((pilot) => !through.includes(pilot)).sort((first, second) => first.rank - second.rank);
   for (const [index, { score }] of missing.slice(1).entries()) assert.ok(score <= missing[index]!.score);
   assert.ok(reserve <= through.length);
+});
+
+test('a ring over an isle takes one jump on the spot, but nobody has it while she only runs below', () => {
+  const state = RINGS_LEVEL.createState(1, 30);
+  for (const { x, y, z, from } of RINGS.filter(({ kind }) => kind === 'hop')) {
+    const body = createBody(RINGS_LEVEL, state, 0);
+    body.position = { x, y: ISLES[from]!.top, z };
+    let nearest = Infinity;
+    for (let time = 5; time < 6; time += STEP) {
+      stepBody(RINGS_LEVEL, body, { ...IDLE, jump: time > 5.1 && time < 5.4 }, time, state, []);
+      nearest = Math.min(nearest, Math.abs(body.position.y + 0.8 - y));
+    }
+    assert.ok(nearest < RING_REACH - 0.8, `misses it by ${nearest}`);
+    assert.ok(y - ISLES[from]!.top - 0.8 > RING_REACH + 0.3);
+  }
+});
+
+test('a jump off an isle along the arrows leads through the ring and onto the next isle, also if it is a bit crooked', () => {
+  const state = RINGS_LEVEL.createState(1, 30);
+  for (const { kind, x, y, z, from, to } of RINGS) {
+    if (kind !== 'gap' && kind !== 'side') continue;
+    for (const [start, end] of [[from, to], [to, from]] as const) {
+      const here = ISLES[start]!;
+      const length = Math.hypot(x - here.x, z - here.z);
+      const [wayX, wayZ] = [(x - here.x) / length, (z - here.z) / length];
+      for (const beside of [-0.8, 0, 0.8]) {
+        const body = createBody(RINGS_LEVEL, state, 0);
+        const runUp = here.radius - 2.2;
+        body.position = { x: here.x + wayX * runUp - wayZ * beside, y: here.top, z: here.z + wayZ * runUp + wayX * beside };
+        let nearest = Infinity;
+        for (let time = 5; time < 7; time += STEP) {
+          const isAtEdge = Math.hypot(body.position.x - here.x, body.position.z - here.z) > here.radius - 0.5;
+          // Holds the button, which also opens her wings.
+          stepBody(RINGS_LEVEL, body, { ...IDLE, moveX: wayX, moveZ: wayZ, jump: isAtEdge || !body.isGrounded }, time, state, []);
+          nearest = Math.min(nearest, Math.hypot(body.position.x - x, body.position.y + 0.8 - y, body.position.z - z));
+          if (body.isGrounded && findIsle(body.position) === end) break;
+        }
+        assert.ok(nearest < RING_REACH, `${kind} ${start}-${end}, ${beside} beside: misses it by ${nearest}`);
+        assert.equal(findIsle(body.position), end, `${kind} ${start}-${end}, ${beside} beside: does not arrive`);
+      }
+    }
+  }
 });

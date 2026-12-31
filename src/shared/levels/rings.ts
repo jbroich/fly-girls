@@ -1,4 +1,4 @@
-import { clamp, createVector, hashNumber, mix, smoothStep, wrap } from '../math.ts';
+import { clamp, createVector, hashNumber, smoothStep, wrap } from '../math.ts';
 import type { Vec3 } from '../math.ts';
 import { ONLY_START, createLevelState } from '../level.ts';
 import type { Level, LevelState } from '../level.ts';
@@ -6,21 +6,22 @@ import { SolidList } from '../solid.ts';
 
 /*
  * "Ringflug": golden rings hang over a group of islands. They can only be reached in the air: with a jump
- * over a gap, a spring or the rising air in the middle. Whoever has enough of them is through, and every
- * ring is gone for a while once somebody has it.
+ * on the isle or over a gap, a spring or the rising air in the middle. Whoever has enough of them is through,
+ * and every ring is gone for a while once somebody has it.
  */
 
 export const RING_GOAL = 7;
-/** So close the middle of a pilot has to come to the middle of a ring. */
-export const RING_REACH = 1.3;
-/** A ring that somebody has taken comes back after so many seconds, later in a small group. */
-const RING_BACK = { few: 11, many: 5 };
-const FEW_AND_MANY = [8, 45] as const;
+/** Radius of a ring as it is drawn. */
+export const RING_SIZE = 1.5;
+/** So close the middle of a pilot has to come to the middle of a ring. More than what is drawn, because nobody can judge that in the air. */
+export const RING_REACH = 1.95;
+/** A ring that somebody has taken comes back after so many seconds: the more pilots, the sooner. */
+const RING_BACK = { earliest: 2.4, latest: 9, sharedBy: 220 };
 const NEVER = -100;
 
 export const ISLE_COUNT = 6;
 export const MIDDLE_RADIUS = 6.2;
-export const ISLE_RADIUS = 4.1;
+export const ISLE_RADIUS = 4.8;
 export const ISLE_REACH = 14;
 /** Every second one is a jump higher. */
 const ISLE_LIFT = 0.9;
@@ -33,6 +34,8 @@ const WELL_ON_SECONDS = 3.4;
 /** How far outside of the middle of an isle its spring is. */
 export const PAD_REACH = ISLE_REACH + 1.7;
 export const PAD_LAUNCH = 14.6;
+/** How far outside of the middle the ring above an isle is. */
+export const HOP_REACH = ISLE_REACH - 1.9;
 
 /** How strongly the air rises in the middle, from 0 to 1. It takes breaks, so that nobody stays up there. */
 export function getWellStrength(courseTime: number): number {
@@ -58,23 +61,29 @@ export const ISLES: readonly Isle[] = [
   })),
 ];
 
-export type RingKind = 'gap' | 'side' | 'spring' | 'well' | 'high';
+export type RingKind = 'hop' | 'gap' | 'side' | 'spring' | 'well' | 'high';
 export interface Ring {
   kind: RingKind;
   x: number;
   y: number;
   z: number;
   worth: number;
+  /** The angle around the y axis in which somebody flies through it, or `null` if that is upwards and the ring lies flat. */
+  way: number | null;
   /** The isles it hangs between, or twice the same one. */
   from: number;
   to: number;
 }
 
 function createRing(kind: RingKind, angle: number, away: number, y: number, from: number, to: number, worth = 1): Ring {
-  return { kind, x: Math.cos(angle) * away, y, z: -Math.sin(angle) * away, worth, from, to };
+  // Rings beside each other are flown through around the middle, all others away from it.
+  const way = kind === 'spring' || kind === 'well' ? null : angle + (kind === 'side' ? 0 : Math.PI / 2);
+  return { kind, x: Math.cos(angle) * away, y, z: -Math.sin(angle) * away, worth, way, from, to };
 }
 
 export const RINGS: readonly Ring[] = [
+  // Over every isle, for a jump on the spot
+  ...Array.from({ length: ISLE_COUNT }, (_, isle) => createRing('hop', getIsleAngle(isle), HOP_REACH, (isle % 2) * ISLE_LIFT + 3.2, isle + 1, isle + 1)),
   // On the way from the middle to every isle
   ...Array.from({ length: ISLE_COUNT }, (_, isle) => createRing('gap', getIsleAngle(isle), (MIDDLE_RADIUS + ISLE_REACH - ISLE_RADIUS) / 2, 2.2 + (isle % 2) * 0.5, 0, isle + 1)),
   // From one isle to the next one
@@ -89,8 +98,7 @@ export const RINGS: readonly Ring[] = [
 /** Seconds until a ring is back, 0 while it is there. */
 export function getRingWait(ring: number, courseTime: number, { touches, groupSize }: LevelState): number {
   const age = courseTime - touches[ring]!;
-  const [few, many] = FEW_AND_MANY;
-  return age < 0 ? 0 : Math.max(0, mix(RING_BACK.few, RING_BACK.many, clamp((groupSize - few) / (many - few), 0, 1)) - age);
+  return age < 0 ? 0 : Math.max(0, clamp(RING_BACK.sharedBy / groupSize, RING_BACK.earliest, RING_BACK.latest) - age);
 }
 
 export function isRingThere(ring: number, courseTime: number, state: LevelState): boolean {
@@ -141,7 +149,7 @@ export const RINGS_LEVEL: Level = {
   task: `Flieg durch die Ringe, ${RING_GOAL} bringen dich weiter`,
   hint: 'Springen, Sprungfedern und der Aufwind in der Mitte',
   goal: 'rings',
-  seconds: 60,
+  seconds: 55,
   checkpoints: ONLY_START,
   slide: 0,
   course: null,

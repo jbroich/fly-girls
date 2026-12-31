@@ -79,23 +79,9 @@ export function createShell(solid: Pick<Solid, 'shape'>, tileSize: number): THRE
   return mapInMeters(new RoundedBoxGeometry(x * 2, y * 2, z * 2, 4, Math.min(0.28, x * 0.8, y * 0.8, z * 0.8)), tileSize);
 }
 
-const DIMMED = 0.1;
-const halos: THREE.MeshBasicMaterial[] = [];
-let areHalosDimmed = false;
-
 /** Light in the air: only adds brightness and hides nothing. */
 export function createHalo(color: string, strength = 1): THREE.MeshBasicMaterial {
-  const halo = createGlow(color, strength, { vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
-  if (areHalosDimmed) halo.color.multiplyScalar(DIMMED);
-  halos.push(halo);
-  return halo;
-}
-
-/** Without the glow, light is added to finished colors, where the same amount looks much brighter. */
-export function dimHalos(): void {
-  if (areHalosDimmed) return;
-  areHalosDimmed = true;
-  for (const halo of halos) halo.color.multiplyScalar(DIMMED);
+  return createGlow(color, strength, { vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
 }
 
 /** Lets a geometry fade out along its y axis, for halos. */

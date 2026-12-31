@@ -4,8 +4,9 @@ import type { Level, LevelState } from '../level.ts';
 import { SolidList } from '../solid.ts';
 
 /*
- * "Sperrgepäck": out of a scanner come whole walls of luggage and push everybody towards the edge. Every wall
- * has a few gaps and a few low pieces to jump over, and with time there are fewer of them and they come faster.
+ * "Sperrgepäck": everybody stands on a belt that runs towards the edge, and out of a scanner come whole walls
+ * of luggage that knock over whoever is in their way. Every wall has a few gaps and a few low pieces to jump
+ * over. The belt shifts up several times, and with every gear there are fewer ways through.
  */
 
 export const COLUMN_COUNT = 7;
@@ -19,13 +20,37 @@ export const WALL_SLOTS = 4;
 export const CRATE_HALF_DEPTH = 0.75;
 export const LOW_HEIGHT = 0.95;
 export const HIGH_HEIGHT = 2.9;
-const FIRST_SPEED = 3;
-const ACCELERATION = 0.045;
+/** Crates only throw somebody over if they come fast enough, and in every gear they do. */
+const KNOCK = 1.8;
+/** The floor runs in the same direction as the walls, but much slower. */
+export const DRIFT_SHARE = 0.36;
+
+export interface Gear {
+  at: number;
+  /** How fast the walls come, in meters per second. */
+  speed: number;
+}
+export const GEARS: readonly Gear[] = [{ at: 0, speed: 3.4 }, { at: 13, speed: 4.2 }, { at: 27, speed: 5.1 }, { at: 41, speed: 6 }];
 
 export type Piece = 'gap' | 'low' | 'high';
 
+/** Number of the gear at a time, starting with 0. */
+export function getGear(courseTime: number): number {
+  return Math.max(0, GEARS.findLastIndex(({ at }) => courseTime >= at));
+}
+
 export function getWallSpeed(courseTime: number): number {
-  return FIRST_SPEED + ACCELERATION * Math.max(0, courseTime);
+  return GEARS[getGear(courseTime)]!.speed;
+}
+
+/** How fast the floor carries everybody towards the edge. */
+export function getDrift(courseTime: number): number {
+  return courseTime < 0 ? 0 : getWallSpeed(courseTime) * DRIFT_SHARE;
+}
+
+/** How far the first wall has come since the start. */
+export function getWallWay(courseTime: number): number {
+  return GEARS.reduce((way, { at, speed }, gear) => way + speed * clamp(courseTime - at, 0, (GEARS[gear + 1]?.at ?? Infinity) - at), 0);
 }
 
 export interface Wall {
@@ -36,8 +61,7 @@ export interface Wall {
 
 /** Where the wall of a slot is, or `null` before its first turn. */
 export function getWall(slot: number, courseTime: number): Wall | null {
-  const seconds = Math.max(0, courseTime);
-  const way = FIRST_SPEED * seconds + (ACCELERATION * seconds ** 2) / 2 - slot * WALL_SPACING;
+  const way = getWallWay(courseTime) - slot * WALL_SPACING;
   if (way <= 0) return null;
   const loop = WALL_SLOTS * WALL_SPACING;
   return { number: slot + WALL_SLOTS * Math.floor(way / loop), z: WALL_FROM + (way % loop) };
@@ -69,7 +93,7 @@ export function getColumnX(column: number): number {
 }
 
 const list = new SolidList();
-list.addSlab('deck', 0, 0, FIELD_HALF.x * 2, FIELD_HALF.z * 2);
+list.addSlab('deck', 0, 0, FIELD_HALF.x * 2, FIELD_HALF.z * 2, { getDrift });
 for (const side of [-1, 1]) list.addBlock('rail', side * (FIELD_HALF.x + 0.25), 0, createVector(0.5, 0.8, FIELD_HALF.z * 2));
 list.addBlock('hatch', 0, -SCANNER_Z, createVector(FIELD_HALF.x * 2 + 1, 5, 0.5));
 for (let slot = 0; slot < WALL_SLOTS; slot++) {
@@ -77,8 +101,10 @@ for (let slot = 0; slot < WALL_SLOTS; slot++) {
     for (const [index, height] of [LOW_HEIGHT, HIGH_HEIGHT].entries()) {
       list.add({
         look: 'crate',
-        shape: { kind: 'box', half: createVector(COLUMN_WIDTH / 2 - 0.03, height / 2, CRATE_HALF_DEPTH) },
+        // A little narrower than it looks, so that nobody is knocked over by a corner she has only brushed.
+        shape: { kind: 'box', half: createVector(COLUMN_WIDTH / 2 - 0.16, height / 2, CRATE_HALF_DEPTH) },
         moves: true,
+        knock: KNOCK,
         variant: (slot * COLUMN_COUNT + column) * 2 + index,
         getPose: (courseTime, state) => {
           const wall = getWall(slot, courseTime);
@@ -106,6 +132,7 @@ export const LUGGAGE_LEVEL: Level = {
   name: 'Sperrgepäck',
   task: 'Finde die Lücke, bevor dich das Gepäck runterschiebt',
   hint: 'Durch die Lücken laufen, über die flachen Koffer springen',
+  calls: GEARS.slice(1).map(({ at }, index) => ({ at, text: `Gang ${index + 2}!`, line: 'Das Band wird schneller' })),
   goal: 'stay',
   seconds: 55,
   checkpoints: ONLY_START,

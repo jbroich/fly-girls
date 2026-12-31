@@ -24,6 +24,9 @@ import { StormPlace } from './storm.ts';
 const SHADOW_RANGE = 25;
 const SHADOW_PIXELS = 2048;
 const MOST_CONTACTS = MAX_PILOTS;
+const HIDDEN_LAYER = 5;
+/** So many things are drawn at once while a level is prepared. */
+const WARM_UP_PART = 4;
 
 const PLACES: Record<LevelId, new () => Place> = {
   morning: MorningPlace, climb: ClimbPlace,
@@ -36,15 +39,16 @@ const PLACES: Record<LevelId, new () => Place> = {
 export class World {
   readonly scene = new THREE.Scene();
   place!: Place;
-  private readonly renderer: THREE.WebGLRenderer;
+  /** Only sees what is being prepared. */
+  readonly hiddenCamera = new THREE.PerspectiveCamera();
   private readonly sun = new THREE.DirectionalLight();
   private readonly sky: Sky;
   private readonly contacts = createContacts();
   private readonly places = new Map<LevelId, Place>();
   private readonly steps = createSteps();
+  private readonly warmPlaces = new Set<LevelId>();
 
   constructor(renderer: THREE.WebGLRenderer) {
-    this.renderer = renderer;
     // The sky comes first, because it changes how all materials fade into the distance.
     this.sky = new Sky(renderer);
     this.scene.fog = new THREE.Fog('#ffffff', 70, 420);
@@ -57,18 +61,19 @@ export class World {
     this.sun.shadow.radius = 2.6;
     this.sun.shadow.intensity = 0.86;
     this.steps.visible = false;
+    this.hiddenCamera.layers.set(HIDDEN_LAYER);
+    this.sun.layers.enable(HIDDEN_LAYER);
     this.scene.add(this.sky.group, this.contacts, this.steps, this.sun, this.sun.target);
     this.show('morning');
   }
 
-  /** Builds a level while there is time for it, so that the change does not stutter. */
   prepare(levelId: LevelId): Place {
     let place = this.places.get(levelId);
     if (!place) {
       place = new PLACES[levelId]();
+      place.group.visible = false;
       this.places.set(levelId, place);
       this.scene.add(place.group);
-      this.sky.getReflections(place.weather);
     }
     return place;
   }
@@ -142,13 +147,49 @@ export class World {
     if (this.place.weather.stars === 1) this.setFlash(this.place.getFlash(moment));
   }
 
-  /** Compiles everything of a level that is not visible yet. */
-  warmUp(levelId: LevelId, camera: THREE.Camera): void {
-    const place = this.prepare(levelId);
-    if (place === this.place) return;
-    place.group.visible = true;
-    this.renderer.compile(place.group, camera, this.scene);
-    place.group.visible = false;
+  /**
+   * Builds a level and brings all of it to the graphics card, also what is out of view, in many small steps.
+   * Otherwise it would stutter as soon as the camera flies around the place. `draw` draws what the hidden camera sees.
+   */
+  *warmUp(levelId: LevelId, draw: () => void): Generator<void> {
+    if (this.warmPlaces.has(levelId)) return;
+    const { group, weather } = this.prepare(levelId);
+    yield;
+    this.sky.getReflections(weather);
+    yield;
+    const things: THREE.Object3D[] = [];
+    const collect = (object: THREE.Object3D): void => object.traverse((thing) => {
+      if (thing instanceof THREE.Mesh || thing instanceof THREE.LineSegments || thing instanceof THREE.Sprite) things.push(thing);
+    });
+    collect(group);
+    // Dust, confetti and the like are also there before anybody sees them for the first time.
+    if (this.warmPlaces.size === 0) for (const child of this.scene.children) if (![...this.places.values()].some((place) => place.group === child)) collect(child);
+    for (let first = 0; first < things.length; first += WARM_UP_PART) {
+      this.drawHidden(things.slice(first, first + WARM_UP_PART), draw);
+      yield;
+    }
+    this.warmPlaces.add(levelId);
+  }
+
+  private drawHidden(things: readonly THREE.Object3D[], draw: () => void): void {
+    const undo: (() => void)[] = [];
+    for (const thing of things) {
+      const { frustumCulled, layers: { mask } } = thing;
+      undo.push(() => {
+        thing.frustumCulled = frustumCulled;
+        thing.layers.mask = mask;
+      });
+      thing.frustumCulled = false;
+      thing.layers.set(HIDDEN_LAYER);
+      for (let object: THREE.Object3D | null = thing; object; object = object.parent) {
+        if (object.visible) continue;
+        const hidden = object;
+        hidden.visible = true;
+        undo.push(() => (hidden.visible = false));
+      }
+    }
+    draw();
+    for (const step of undo) step();
   }
 }
 

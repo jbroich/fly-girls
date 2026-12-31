@@ -8,9 +8,15 @@ import { mix } from '../math.ts';
 const PATIENCE = 5;
 
 export function steerToRings(situation: Situation): Aim {
-  const { bot, body, state, courseTime } = situation;
+  const { bot, body, state, courseTime, score } = situation;
   const { position } = body;
   const isle = findIsle(position);
+  if (score > bot.tried) {
+    // A new ring is worth a little round of joy, a longer one if she is not that ambitious.
+    bot.tried = score;
+    bot.dreamsUntil = courseTime + 1 + bot.random() * (10 - bot.skill * 8);
+  }
+  if (body.isGrounded && isle >= 0 && courseTime < bot.dreamsUntil) return runAround(situation, isle);
   const isGone = bot.target < 0 || !isRingThere(bot.target, courseTime + 0.3, state);
   if (body.isGrounded && isle >= 0 && (isGone || courseTime > bot.mood.until || !canReach(RINGS[bot.target]!, isle))) {
     bot.target = chooseRing(situation, isle);
@@ -20,6 +26,15 @@ export function steerToRings(situation: Situation): Aim {
   const ring = RINGS[bot.target];
   if (!ring) return { x: 0, z: 0, mayStop: false };
   return body.isGrounded ? runUp(situation, ring) : fly(situation, ring);
+}
+
+/** Around the middle of the isle, but not over its spring. */
+function runAround({ bot, body }: Situation, isle: number): Aim {
+  const { x, z, radius } = ISLES[isle]!;
+  const angle = Math.atan2(body.position.z - z, body.position.x - x) + (Math.sign(bot.laneX) || 1) * 0.9;
+  const away = isle === 0 ? radius * 0.7 : radius * 0.3;
+  const [middleX, middleZ] = isle === 0 ? [0, 0] : [x * 0.9, z * 0.9];
+  return { x: middleX + Math.cos(angle) * away, z: middleZ + Math.sin(angle) * away, mayStop: false, mayJumpOff: false, jump: false };
 }
 
 function canReach(ring: Ring, isle: number): boolean {
@@ -39,6 +54,11 @@ function runUp({ bot, body, courseTime }: Situation, ring: Ring): Aim {
   if (ring.kind === 'spring') {
     const angle = getIsleAngle(ring.from - 1);
     return { x: Math.cos(angle) * PAD_REACH, z: -Math.sin(angle) * PAD_REACH, mayStop: false, mayJumpOff: false };
+  }
+  if (ring.kind === 'hop') {
+    const away = Math.hypot(position.x - ring.x, position.z - ring.z);
+    // Not everybody waits until she is right below it.
+    return { x: ring.x, z: ring.z, mayStop: true, mayJumpOff: false, jump: away < 1 + (1 - bot.skill) * 0.9 };
   }
   // First in line with both isles, then off.
   const target = ISLES[ring.from === isle ? ring.to : ring.from]!;
@@ -63,6 +83,7 @@ function fly({ bot, body, state, courseTime }: Situation, ring: Ring): Aim {
     if (isInWell && position.y < WELL_TOP - 0.9) return { x: 0, z: 0, mayStop: true };
     if (position.y > ring.y - 2.6) return { x: ring.x * 1.1, z: ring.z * 1.1, mayStop: false, mayGlide: true };
   }
+  if (ring.kind === 'hop') return { x: ring.x, z: ring.z, mayStop: true };
   if (ring.kind === 'well' && isThere) return { x: 0, z: 0, mayStop: true };
   if (ring.kind === 'spring' && isThere && velocity.y > -2) return { x: ring.x, z: ring.z, mayStop: true };
   if (ring.kind === 'gap' || ring.kind === 'side') {

@@ -143,7 +143,7 @@ function setAction(body: Body, action: Action): void {
 
 /** Speed of the solid at a point of its surface. */
 function getSolidVelocity(solid: Solid, pose: Pose, point: Vec3, courseTime: number, state: LevelState): Vec3 {
-  if (!solid.moves) return { x: solid.beltSpeed, y: 0, z: 0 };
+  if (!solid.moves) return { x: solid.beltSpeed, y: 0, z: solid.getDrift?.(courseTime) ?? 0 };
   const earlierPose = solid.getPose(courseTime - STEP, state);
   if (!earlierPose) return { x: 0, y: 0, z: 0 };
   const earlierPoint = toWorld(toLocal(point, pose), earlierPose);

@@ -7,7 +7,6 @@ import { createMotion } from '../shared/flock.ts';
 import type { Goal, Level, LevelState } from '../shared/level.ts';
 import { LEVELS } from '../shared/levels/index.ts';
 import { FIRST_DOOR } from '../shared/levels/morning.ts';
-import { RING_GOAL } from '../shared/levels/rings.ts';
 import { getCall, getField } from '../shared/levels/signal.ts';
 import { getPuffPause } from '../shared/levels/storm.ts';
 import { mix } from '../shared/math.ts';
@@ -19,6 +18,7 @@ import { Director, TITLE_ENDS } from './camera.ts';
 import { Conductor, getBeat } from './conductor.ts';
 import { Crew, isStillFlying } from './crew.ts';
 import { Effects } from './effects.ts';
+import { Feedback } from './feedback.ts';
 import { Input } from './input.ts';
 import { openPractice, openServer } from './link.ts';
 import type { Link } from './link.ts';
@@ -31,9 +31,9 @@ import { Break, CURTAIN_SECONDS } from './ui/break.ts';
 import { Ceremony } from './ui/ceremony.ts';
 import { Hud } from './ui/hud.ts';
 import { Menu } from './ui/menu.ts';
-import { dimHalos } from './world/place.ts';
 import type { Moment } from './world/place.ts';
 import { World } from './world/world.ts';
+import { Words } from './words.ts';
 
 declare const __SOLO__: boolean;
 
@@ -50,6 +50,8 @@ const CHEER_SECONDS = 2.5;
 const HURRY_SECONDS: Record<Goal, number> = { arrive: 25, rings: 20, scarf: 15, stay: 0, last: 0 };
 /** What the end means for whoever did not make it, but has not fallen either. */
 const MISSED: Record<Goal, string> = { arrive: 'Zu spät!', rings: 'Zu wenig Ringe!', scarf: 'Kein Schal!', stay: 'Raus!', last: 'Raus!' };
+/** This part of every frame may go into preparing the next level, and at least so many milliseconds. */
+const WARM_UP = { share: 0.35, least: 7 };
 /** From here on a fall is over, and the camera stays above. */
 const FALL_VIEW = 6;
 const LAST_TICKS = 5;
@@ -130,6 +132,9 @@ async function start(): Promise<void> {
   /** Whether she has gone from the ceremony to the menu. */
   let isAtHangar = false;
   let lastSecondsLeft = Infinity;
+  /** What is left to do until the next level can be shown without stuttering. */
+  let warmUp: Generator<void> | null = null;
+  let warmUpTimer = 0;
 
   const getServerNow = (): number => performance.now() + clockOffset;
   const isInRound = (): boolean => room?.phase === 'countdown' || room?.phase === 'running';
@@ -181,6 +186,9 @@ async function start(): Promise<void> {
       send({ type: 'start' });
     },
   }, input.isTouch);
+  const words = new Words(world.scene);
+  const feedback = new Feedback({ effects, words, sound, director, input, flash: (strength) => hud.flash(strength) });
+  crew.onAction = (pose) => feedback.notice(pose, body, crew.getPose(watchedId || pilotId)?.position ?? pose.position);
   const curtain = new Break();
   const ceremony = new Ceremony({ send, click, openHangar: () => (isAtHangar = true) });
   input.onSwitch = switchPilot;
@@ -307,7 +315,7 @@ async function start(): Promise<void> {
     input.setActive(isRound, isRound && isWatching());
     updateScene(next);
     showPage(next);
-    if (scene === 'menu' && previous?.settings.plan !== next.settings.plan) prepareNextLevel(next);
+    if (scene === 'menu' && previous?.firstLevel !== next.firstLevel) prepareNextLevel(next);
   }
 
   /** A ring more, or a scarf that has changed its owner. */
@@ -319,13 +327,12 @@ async function start(): Promise<void> {
       director.shakeBy(0.35);
       return showForAMoment('Schal weg!', 900);
     }
-    if (position) effects.addConfetti(position, 40);
     if (level.goal === 'scarf') {
+      if (position) effects.addConfetti(position, 40);
       sound.play('scarf');
       return showForAMoment('Schal!', 900);
     }
-    sound.play('ring');
-    if (own.score < RING_GOAL) showForAMoment(`${own.score} von ${RING_GOAL}`, 800);
+    if (position) feedback.gain(own.score - before, own.score, position);
   }
 
   /** What the end of a round means for the own pilot, right where she is. */
@@ -386,19 +393,22 @@ async function start(): Promise<void> {
   }
 
   /** Builds what comes next while nobody has to react, because it takes a moment. */
-  function prepareNextLevel({ levels, round, settings }: RoomView): void {
-    if (scene !== 'curtain') {
-      const next = settings.plan === 'day' ? 'morning' : settings.plan;
-      if (scene === 'menu' || scene === 'ceremony') setTimeout(() => !isInRound() && world.warmUp(next, director.camera), 1200);
-      return;
-    }
-    // Behind the closed curtain the next place is already shown, so that everything is there when it opens.
-    setTimeout(() => {
-      const next = LEVELS[levels[round + 1] ?? 'morning'];
-      if (scene !== 'curtain') return;
-      calmState = next.createState(1, 100);
-      world.show(next.id);
+  function prepareNextLevel({ levels, round, firstLevel }: RoomView): void {
+    const next = scene === 'curtain' ? (levels[round + 1] ?? firstLevel) : firstLevel;
+    if (scene !== 'curtain' && scene !== 'menu' && scene !== 'ceremony') return;
+    const preparedFor = scene;
+    // First the picture that was just opened or closed has to move without stuttering.
+    clearTimeout(warmUpTimer);
+    warmUpTimer = window.setTimeout(() => {
+      if (scene !== preparedFor) return;
+      warmUp = world.warmUp(next, () => picture.renderHidden(world.scene, world.hiddenCamera));
     }, 700);
+  }
+
+  /** A little in every frame, so that nothing has to be loaded while the camera flies around the place. */
+  function continueWarmUp(seconds: number): void {
+    const until = performance.now() + Math.max(WARM_UP.least, seconds * 1000 * WARM_UP.share);
+    while (warmUp && performance.now() < until) if (warmUp.next().done) warmUp = null;
   }
 
   // -------------------------------------------------------------- The own pilot
@@ -433,15 +443,8 @@ async function start(): Promise<void> {
       before = { ...body.position };
       stepBody(level, body, controls, courseTime - leftOver, state, neighbors);
       for (const event of body.events) {
-        if (event !== 'out') sound.play(event);
-        if (event === 'hit' || event === 'shoved') {
-          effects.addImpact(body.position);
-          director.shakeBy(event === 'hit' ? 0.5 : 0.3);
-        }
-        if (event === 'shove') effects.addShove(body.position, body.facing);
+        feedback.feel(event, body);
         if (event === 'spring') world.place.releaseSpring(body.position);
-        if (event === 'bump') director.shakeBy(0.1);
-        if (event === 'land' || event === 'jump' || event === 'bounce' || event === 'spring') effects.addDust(body.position, event === 'land' || event === 'spring' ? 9 : 4);
         if (event === 'respawn') before = { ...body.position };
       }
       for (const index of body.touched) {
@@ -516,11 +519,12 @@ async function start(): Promise<void> {
   function updateCamera(view: RoomView, seconds: number, courseTime: number): Vec3 {
     const id = isRiding() ? pilotId : chooseWatched(view);
     const pose = crew.getPose(id) ?? crew.getPose(pilotId)!;
-    if (courseTime < TITLE_ENDS) director.showPlace(level, courseTime, pose.position);
-    else if (isRiding()) director.showRider(pose, seconds);
+    if (isRiding() && courseTime > TITLE_ENDS) director.showRider(pose, seconds);
     else {
       if (!body) input.easeYaw(level.course ? 0 : Math.atan2(pose.position.x, pose.position.z), seconds);
-      director.follow(pose, world.place, seconds, { isWatching: body === null, isStarting: courseTime < -2.2, lowest: level.getFallHeight(courseTime, 0) + FALL_VIEW });
+      const following = { isWatching: body === null, lowest: level.getFallHeight(courseTime, 0) + FALL_VIEW };
+      if (courseTime < 0) director.showStart(pose, world.place, courseTime, seconds, following);
+      else director.follow(pose, world.place, seconds, following);
     }
     return pose.position;
   }
@@ -544,6 +548,16 @@ async function start(): Promise<void> {
     if (lastCount !== '' || count !== '') hud.showBig(count);
     if (count) sound.play(count === 'Flieg!' ? 'go' : 'tick');
     lastCount = count;
+  }
+
+  /** The level changes in the middle of the round. */
+  function callOut(from: number, to: number): void {
+    const call = level.calls?.find(({ at }) => at > from && at <= to);
+    if (!call) return;
+    showForAMoment(call.text, 1500, call.line);
+    sound.play('siren');
+    director.shakeBy(0.3);
+    input.rumble(0.5, 220);
   }
 
   /** The last seconds count down, and a clock to run against calls for a final sprint. */
@@ -585,7 +599,7 @@ async function start(): Promise<void> {
     if (scene === 'curtain') {
       curtain.update(sceneSeconds);
       crew.hideAll();
-      director.showPlace(LEVELS[view.levels[view.round + 1] ?? 'morning'], -10, { x: 0, y: 0, z: 0 });
+      director.showPlace(LEVELS[view.levels[view.round + 1] ?? view.firstLevel], -10);
       return { x: 0, y: 0, z: 0 };
     }
     if (scene === 'menu') {
@@ -608,11 +622,12 @@ async function start(): Promise<void> {
     const courseTime = getCourseTime();
 
     // A slow device gets a coarser picture instead of a stuttering one.
+    // Loading and the change of a scene say nothing about how fast it is.
+    if (warmUp || now - sceneStartedAt < 1000) slowSeconds = 0;
     slowSeconds = seconds > 1 / 38 ? slowSeconds + seconds : Math.max(0, slowSeconds - seconds * 2);
     if (slowSeconds > 2) {
       picture.simplify();
       crew.simplify();
-      if (!picture.hasGlow()) dimHalos();
       slowSeconds = 0;
     }
     if (!room) return;
@@ -631,6 +646,7 @@ async function start(): Promise<void> {
       showCountdown(courseTime);
       focus = updateCamera(room, seconds, courseTime);
       if (courseTime > 0) {
+        if (courseTime > heardUntil) callOut(heardUntil, courseTime);
         if (courseTime > heardUntil) playPlace({ level, state, from: heardUntil, to: courseTime, focus, sound, shakeBy: (strength) => director.shakeBy(strength) });
         heardUntil = Math.max(heardUntil, courseTime);
       }
@@ -650,10 +666,21 @@ async function start(): Promise<void> {
       poses: crew.getDrawnPoses(),
       scores: new Map(room.pilots.map(({ id, score }) => [id, score])),
     };
+    continueWarmUp(seconds);
     world.update(moment);
+    effects.showDizzy(findDizzy(focus), time);
     effects.update(seconds);
+    words.update(seconds, director.camera.position);
     sound.updateMusic(cue);
-    picture.render(world.scene, director.camera, seconds);
+    picture.render(seconds);
+  }
+
+  /** Where the heads of those are who lie on the floor, or are about to. */
+  function findDizzy(focus: Vec3): Vec3[] {
+    if (!isInRound()) return [];
+    return [...crew.getDrawnPoses().values()]
+      .filter(({ action, position }) => action === 'tumble' && Math.hypot(position.x - focus.x, position.z - focus.z) < 22)
+      .map(({ position: { x, y, z } }) => ({ x, y: y + 1.75, z }));
   }
 
   function showFacts(view: RoomView, courseTime: number, secondsLeft: number): void {

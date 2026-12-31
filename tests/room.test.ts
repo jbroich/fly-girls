@@ -28,6 +28,24 @@ for (const crowd of [2, 5, 12, 60]) {
   });
 }
 
+test('everybody knows early what the next flight day begins with, so that browsers can prepare it', () => {
+  const stage = createStage({ plan: 'day', crowd: 4 }, { seed: 5 });
+  const mia = stage.addPerson('Mia', true);
+  const first = stage.room.createView().firstLevel;
+  stage.send(mia, { type: 'start' });
+  assert.equal(stage.room.createView().levels[0], first);
+  assert.equal(stage.room.createView().level, first);
+  while (stage.room.getPhase() !== 'results' || !stage.room.createView().isDayOver) stage.wait(1);
+  stage.send(mia, { type: 'settings', settings: { plan: 'storm', crowd: 4 } });
+  assert.equal(stage.room.createView().firstLevel, 'storm');
+  stage.send(mia, { type: 'settings', settings: { plan: 'day', crowd: 4 } });
+  const next = stage.room.createView().firstLevel;
+  stage.send(mia, { type: 'settings', settings: { plan: 'day', crowd: 8 } });
+  assert.equal(stage.room.createView().firstLevel, next, 'more pilots do not change the plan');
+  stage.send(mia, { type: 'start' });
+  assert.equal(stage.room.createView().level, next);
+});
+
 test('during a flight day, settings stay and nobody has to wait for the host', () => {
   const stage = createStage({ plan: 'day', crowd: 4 }, { seed: 2 });
   const mia = stage.addPerson('Mia', true);

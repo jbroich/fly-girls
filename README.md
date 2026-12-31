@@ -60,14 +60,14 @@ A thundercloud rises from below and is the clock. Whoever falls comes back at th
 - **Luftschraube:** the nose of a giant plane that stands upright in the air. Jump over the lower blade, stay below the upper one. The pistons of the engine lift pilots up, backfires shoot through the floor, the lower blade turns around now and then, and the outer rings drop one after the other.
 - **Rollfeld:** six drums turn against each other, faster and faster. Run against them and jump over the bars. An arrow in front of every drum shows its direction and blinks before it changes.
 - **Funkzeichen:** the tower calls a sign, and shortly afterwards all other tiles fall. Later, the signs are covered when the call comes.
-- **Sperrgepäck:** walls of luggage come out of the scanner. Find the gap or jump over the flat suitcases.
+- **Sperrgepäck:** the floor is a belt that carries everybody towards the edge, and out of the scanner come walls of luggage that knock pilots over. Find the gap or jump over the flat suitcases. The belt shifts up three times.
 - **Gewitternacht:** the final on a raft that hangs under an airship in a thunderstorm. It leans to where most pilots stand. Mats light up before lightning strikes them, and then they are gone.
 - **Lampionnacht:** the final on four floors of paper lanterns. A lantern lights up under the first step and burns out a second later. Whoever falls lands on the next floor, below the last one there is nothing. After a while, lanterns also go out by themselves.
 
 ### Games in which a fall only costs time
 
 - **Schaljagd:** golden scarves for a bit more than half of the group, on a square with a carousel, springs, balconies and turnstiles. A shove takes the scarf of whoever is hit, and arms are ready again much sooner here. A new scarf is safe for a moment. Whoever falls loses hers to the closest pilot without one. After 45 seconds, those who wear one get further.
-- **Ringflug:** golden rings hang between seven islands. Every ring belongs to the first one who flies through it and comes back after a while. The ones with wings high above the fan in the middle count twice. Whoever has seven within 60 seconds is through.
+- **Ringflug:** golden rings hang above and between seven islands. Some take a jump on the spot, arrows on the floor show the way through the others. Every ring belongs to the first one who flies through it and comes back after a while. The ones with wings high above the fan in the middle count twice. Whoever has seven within 55 seconds is through.
 
 ## Controls
 
@@ -130,10 +130,11 @@ The package has to be public, because the hub pulls images without credentials.
 - `src/client`: picture, sound, controls.
   - `main.ts`: leads from one scene to the next: menu, flight, cheer, curtain and ceremony.
   - `ui/`: everything on the page above the picture, one file per scene.
+  - `feedback.ts`: what a player sees, hears and feels when something happens to her or to others near her. `words.ts` has the comic words.
   - `crew.ts`: where all pilots are and who is drawn. `pilot.ts` moves the limbs of one, `figure.ts` has the shapes.
   - `crowd.ts`: draws all pilots together, one call per part of the body. The closest ones have all details.
   - `camera.ts`: follows the own pilot or the one she watches.
-  - `world/`: `world.ts` is the scene with light and sky, `place.ts` what all levels have in common, and then one file per level. `toys.ts` and `gadgets.ts` have the shapes of things that move. `arena.ts` surrounds the round ones with stands, garlands and inflated pilots. `islands.ts` builds the islands: humming tops with a lawn, a propeller and a little scene each.
+  - `world/`: `world.ts` is the scene with light and sky, and brings the next level to the graphics card in small steps before anybody sees it, `place.ts` what all levels have in common, and then one file per level. `toys.ts` and `gadgets.ts` have the shapes of things that move. `arena.ts` surrounds the round ones with stands, garlands and inflated pilots. `islands.ts` builds the islands: humming tops with a lawn, a propeller and a little scene each.
   - `sky.ts`: a `Weather` holds the colors of sky, sun, haze and clouds, so every level has its own time of day. Every cloud in the atlas is lit from six sides, and the shader mixes them for any position of the sun.
   - `materials.ts`: one lacquer for everything. `paint` in `shapes.ts` gives every part its color and its finish, such as metal, leather or cloth.
   - `picture.ts`: glow and resolution. On a slow device it first draws fewer pixels and then leaves out the glow.

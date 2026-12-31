@@ -144,6 +144,13 @@ export class Input {
     return false;
   }
 
+  /** A push that can be felt, in the phone or in the gamepad. `strength` goes from 0 to 1. */
+  rumble(strength: number, milliseconds: number): void {
+    if (this.isTouch) navigator.vibrate?.(milliseconds);
+    const pad = navigator.getGamepads?.().find((candidate) => candidate?.connected);
+    pad?.vibrationActuator?.playEffect('dual-rumble', { duration: milliseconds, strongMagnitude: strength, weakMagnitude: strength * 0.7 }).catch(() => {});
+  }
+
   read(seconds: number): Controls {
     let right = this.stick.x + (this.isHeld('right') ? 1 : 0) - (this.isHeld('left') ? 1 : 0);
     let forward = -this.stick.y + (this.isHeld('forward') ? 1 : 0) - (this.isHeld('back') ? 1 : 0);

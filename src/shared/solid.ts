@@ -25,8 +25,10 @@ export interface Solid {
   /** Distance from the center that surely contains the whole shape. */
   reach: number;
   moves: boolean;
-  /** Speed of the surface, for conveyor belts. */
+  /** Speed of the surface along the x axis, for conveyor belts. */
   beltSpeed: number;
+  /** The same along the z axis, for belts that get faster in the course of a round. */
+  getDrift: ((courseTime: number) => number) | null;
   /** How hard it throws a pilot it runs into. 0 only pushes. */
   knock: number;
   /** Throws up whoever steps on it, and forward if `forward` is not 0. */
@@ -49,7 +51,7 @@ export class SolidList {
     const reach = shape.kind === 'box'
       ? Math.hypot(shape.half.x, shape.half.y, shape.half.z)
       : Math.hypot(shape.radius * Math.max(1, shape.stretch ?? 1), shape.halfHeight);
-    this.solids.push({ moves: false, beltSpeed: 0, knock: 0, launch: null, bounce: 0, touchable: -1, variant: 0, ...solid, reach, index: this.solids.length });
+    this.solids.push({ moves: false, beltSpeed: 0, getDrift: null, knock: 0, launch: null, bounce: 0, touchable: -1, variant: 0, ...solid, reach, index: this.solids.length });
   }
 
   addStatic(look: SolidLook, shape: Shape, position: Vec3, extra: Partial<Solid> = {}, rotation: Quaternion = NO_ROTATION): void {

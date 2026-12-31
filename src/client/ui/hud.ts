@@ -94,7 +94,8 @@ export class Hud {
     find('#timer').hidden = goal === 'last';
     const own = room.pilots.find((pilot) => pilot.id === this.pilotId);
     const isFlying = own !== undefined && own.isIn && own.outAfter === null && own.finishedAfter === null;
-    setText('#place', place !== null ? `Platz ${place}` : isFlying && goal === 'rings' ? `${own.score}/${RING_GOAL} Ringe` : isFlying && goal === 'scarf' ? (own.score > 0 ? 'Mit Schal' : 'Kein Schal') : '');
+    this.showPips(isFlying && goal === 'rings' ? own.score : null);
+    setText('#place', place !== null ? `Platz ${place}` : isFlying && goal === 'scarf' ? (own.score > 0 ? 'Mit Schal' : 'Kein Schal') : '');
     find('#place').classList.toggle('golden', isFlying && goal === 'scarf' && own.score > 0);
     const arrived = standings.filter(({ view }) => view.finishedAfter !== null).length;
     const remaining = standings.filter(({ view }) => view.outAfter === null).length;
@@ -106,6 +107,21 @@ export class Hud {
     this.showWatching(room, facts);
     find('#track').hidden = !isRace;
     if (isRace) this.drawTrack(room, standings);
+  }
+
+  /** One small ring for every ring she needs. */
+  private showPips(count: number | null): void {
+    const pips = find('#pips');
+    pips.hidden = count === null;
+    if (count === null) return;
+    pips.setAttribute('aria-label', `${count} von ${RING_GOAL} Ringen`);
+    while (pips.children.length < RING_GOAL) pips.append(document.createElement('i'));
+    [...pips.children].forEach((pip, index) => pip.classList.toggle('full', index < count));
+  }
+
+  /** The edge of the picture lights up when she is hit. */
+  flash(strength: number): void {
+    find('#hit').animate([{ opacity: strength }, { opacity: 0 }], { duration: 480, easing: 'ease-out' });
   }
 
   private describeHint(room: RoomView, { courseTime, ownDistance, puffWait, sign, watching }: RunFacts): string {

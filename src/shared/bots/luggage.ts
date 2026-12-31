@@ -14,7 +14,7 @@ export function steerInLuggage(situation: Situation): Aim {
   const next = findNextWall(position.z, courseTime);
   const way = next ? position.z - next.z - CRATE_HALF_DEPTH : Infinity;
   // The pieces are far away in the beginning, and not everybody looks up at once.
-  const seesAt = 5.5 + bot.skill * 4.5;
+  const seesAt = Math.max(5.5 + bot.skill * 4.5, speed * (0.8 + bot.skill * 0.9));
   if (!next || way > seesAt) {
     return followMood(situation, {
       pick: (random) => ({ x: clamp(position.x + (random() - 0.5) * 9, -FIELD_HALF.x + 1, FIELD_HALF.x - 1), z: homeZ + (random() - 0.5) * 6 }),
@@ -26,10 +26,12 @@ export function steerInLuggage(situation: Situation): Aim {
     bot.stage = next.number;
     bot.target = chooseColumn(situation, next, way / speed);
   }
-  const x = bot.stage === next.number ? getColumnX(bot.target) + (hashNumber(place * 3 + next.number) - 0.5) * 0.7 : position.x;
+  const x = bot.stage === next.number ? getColumnX(bot.target) + (hashNumber(place * 3 + next.number) - 0.5) * 0.5 : position.x;
   const isLow = getPiece(next.number, findColumn(position.x), state) === 'low';
   const isHigh = getPiece(next.number, findColumn(position.x), state) === 'high';
-  const jumpAhead = 0.42 + speed * 0.13 + (1 - bot.skill) * 0.25 * Math.sin(courseTime * 3 + place);
+  // High enough when the piece arrives, more or less.
+  const closing = Math.max(1, speed - body.velocity.z);
+  const jumpAhead = 0.42 + closing * (0.24 + (1 - bot.skill) * 0.2 * Math.sin(courseTime * 3 + place));
   const jump = isLow && way > -0.2 && way < jumpAhead && courseTime > bot.dreamsUntil;
   // In front of a high piece she backs away to win time.
   const isLate = isHigh && way < 2.5;

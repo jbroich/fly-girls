@@ -4,6 +4,7 @@ import { STAMPS, getStampHeight } from '../shared/levels/morning.ts';
 import { ROLLER_COUNT, TURNS, TURN_WARNING, isRollerUsed } from '../shared/levels/rollers.ts';
 import { DROP_WARNING, REVERSALS, REVERSAL_WARNING, RING_RADII, getCurrentSalvo, getOuterRing, getRingAge } from '../shared/levels/rotor.ts';
 import { CALLS } from '../shared/levels/signal.ts';
+import { WALL_SPACING, getWallWay } from '../shared/levels/luggage.ts';
 import { MATS, WARNING_SECONDS, getStrikes } from '../shared/levels/storm.ts';
 import { clamp } from '../shared/math.ts';
 import type { Vec3 } from '../shared/math.ts';
@@ -67,6 +68,11 @@ export function playPlace({ level, state, from, to, focus, sound, shakeBy }: Ear
         if (isRollerUsed(roller, state.groupSize) && TURNS[roller]!.some((at) => isNow(at - TURN_WARNING))) sound.play('switch');
       }
       return;
+    case 'luggage':
+      // A wall drops onto the belt
+      if (Math.floor((getWallWay(to) - 3) / WALL_SPACING) === Math.floor((getWallWay(from) - 3) / WALL_SPACING)) return;
+      sound.play('crate');
+      return shakeBy(0.16);
     case 'signal':
       for (const call of CALLS) {
         if (isNow(call.calledAt)) sound.play('signal');
