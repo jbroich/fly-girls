@@ -73,6 +73,8 @@ const skyUniforms = {
   CLOUD_GLOW: { value: new THREE.Color() },
   SUN_DIRECTION: { value: new THREE.Vector3() },
   CLOUD_SUN: { value: new THREE.Vector3() },
+  /** Where the sea of clouds has moved to, only y is used. */
+  SEA_SHIFT: { value: new THREE.Vector3() },
 };
 
 /** `flash` from 0 to 1 is lightning that lights up the sky and the clouds. */
@@ -136,7 +138,7 @@ function installHaze(): void {
       float fogDistance = length(vFogRay);
       vec3 haze = getSkyColor(vFogRay / max(fogDistance, 0.001)) * 0.96;
       float fogFactor = 0.92 * smoothstep(fogNear, fogFar, fogDistance);
-      float sunken = smoothstep(-9.0, -18.0, cameraPosition.y + vFogRay.y);
+      float sunken = smoothstep(-9.0, -18.0, cameraPosition.y + vFogRay.y - SEA_SHIFT.y);
       haze = mix(haze, mix(CLOUD_SHADE, CLOUD_LIGHT, 0.6), sunken * (1.0 - fogFactor));
       fogFactor = max(fogFactor, sunken * 0.94);
       #if defined( TONE_MAPPING )
@@ -277,12 +279,14 @@ export interface Raft extends Vec3 {
 export interface CloudPlan {
   /** Courses run into the distance, towns and rafts have clouds all around them. */
   isRound: boolean;
+  /** So many meters deeper than usual lies the sea of clouds, for places that reach far down. */
+  drop?: number;
   /** Places where islands sink into the haze and get some mist around them. */
   feet: readonly Vec3[];
   rafts: readonly Raft[];
 }
 
-function placeClouds({ isRound, feet, rafts }: CloudPlan): Cloud[] {
+function placeClouds({ isRound, feet, rafts, drop = 0 }: CloudPlan): Cloud[] {
   const random = createSequence(17);
   const clouds: Cloud[] = [];
   const add = (cloud: Omit<Cloud, 'isMirrored' | 'opacity' | 'drift'> & Partial<Cloud>): void => {
@@ -293,7 +297,7 @@ function placeClouds({ isRound, feet, rafts }: CloudPlan): Cloud[] {
     const angle = (index / 26) * Math.PI * 2 + random() * 0.18;
     const distance = 250 + random() * 190;
     const isAhead = Math.cos(angle) > 0.5;
-    add({ x: Math.sin(angle) * distance, y: SEA_BOTTOM + SEA_HEIGHT * 0.35, z: (isRound ? 0 : -70) - Math.cos(angle) * distance, size: (isAhead || isRound ? 74 : 58) + random() * 58, kind: Math.floor(random() * 3) });
+    add({ x: Math.sin(angle) * distance, y: SEA_BOTTOM - drop + SEA_HEIGHT * 0.35, z: (isRound ? 0 : -70) - Math.cos(angle) * distance, size: (isAhead || isRound ? 74 : 58) + random() * 58, kind: Math.floor(random() * 3) });
   }
   // Smaller ones that rise out of the sea on both sides of the course
   for (let index = 0; index < 60; index++) {
@@ -301,7 +305,7 @@ function placeClouds({ isRound, feet, rafts }: CloudPlan): Cloud[] {
     const away = random();
     const angle = index * 2.4;
     const [x, z] = isRound ? [Math.sin(angle) * (40 + away * 130), Math.cos(angle) * (40 + away * 130)] : [side * (30 + away * 130), 50 - index * 5.4 - random() * 9];
-    add({ x, z, y: SEA_BOTTOM + SEA_HEIGHT * 0.35 + random() * 4, size: 17 + away * 20 + random() * 12, kind: Math.floor(random() * 6) });
+    add({ x, z, y: SEA_BOTTOM - drop + SEA_HEIGHT * 0.35 + random() * 4, size: 17 + away * 20 + random() * 12, kind: Math.floor(random() * 6) });
   }
   // Free clouds in the air
   for (let index = 0; index < 20; index++) {
@@ -351,6 +355,7 @@ export class Sky {
     this.clouds = placeClouds(plan).slice(0, MOST_CLOUDS);
     this.cloudMesh.geometry.instanceCount = this.clouds.length;
     this.stars.value = weather.stars;
+    skyUniforms.SEA_SHIFT.value.y = -(plan.drop ?? 0);
     this.setFlash(0);
     this.sunDirection.copy(skyUniforms.SUN_DIRECTION.value);
   }
@@ -456,10 +461,11 @@ export class Sky {
       uniforms: { billows: { value: billows }, time: this.time, ...skyUniforms },
       vertexShader: `
         varying vec3 ground;
+        uniform vec3 SEA_SHIFT;
         ${shared}
         void main() {
           ground = position;
-          ground.y = SEA_BOTTOM + SEA_HEIGHT * textureLod(billows, getSeaPlace(position.xz), 0.0).r;
+          ground.y = SEA_BOTTOM + SEA_SHIFT.y + SEA_HEIGHT * textureLod(billows, getSeaPlace(position.xz), 0.0).r;
           gl_Position = projectionMatrix * viewMatrix * vec4(ground, 1.0);
         }`,
       fragmentShader: `

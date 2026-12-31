@@ -46,6 +46,8 @@ export interface ArenaPlan {
   podium: Vec3;
   /** More places where something rises from the clouds. */
   feet: readonly Vec3[];
+  /** So many meters deeper than usual lies the sea of clouds. */
+  drop?: number;
 }
 
 export abstract class ArenaPlace extends Place {
@@ -75,7 +77,7 @@ export abstract class ArenaPlace extends Place {
       return { x: Math.sin(angle) * away, y: 3.5 + ((index * 5) % 7) * 1.6, z: Math.cos(angle) * away, size: 5.6 + ((index * 4) % 5) * 0.5, turn: angle + Math.PI };
     });
     this.clouds = {
-      isRound: true, rafts: this.rafts,
+      isRound: true, rafts: this.rafts, drop: plan.drop ?? 0,
       feet: [...plan.feet, ...this.islands.map(({ x, y, z, size }) => ({ x, y: Math.max(y - getIsletDepth(size), LOWEST_FOOT), z })), { x: plan.podium.x, y: plan.podium.y - 9, z: plan.podium.z }],
     };
   }

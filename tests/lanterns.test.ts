@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { STEP, createBody, stepBody } from '../src/shared/body.ts';
+import { ACTIONS, STEP, createBody, stepBody } from '../src/shared/body.ts';
 import {
   BESIDE, BURN_SECONDS, FLOOR_COUNT, FLOOR_DISTANCE, LANTERNS, LANTERNS_LEVEL, findFloorBelow, findLantern, getBurnAge, isLanternSafe, isLanternUsed,
 } from '../src/shared/levels/lanterns.ts';
 import { MOST_TOUCHABLES } from '../src/shared/protocol.ts';
+import type { Motion } from '../src/shared/protocol.ts';
+import { TIMES } from '../src/shared/room.ts';
+import { createStage } from './support.ts';
 
 const IDLE = { moveX: 0, moveZ: 0, jump: false, dive: false, shove: false };
 
@@ -62,4 +65,22 @@ test('lanterns go out by themselves, so that every final comes to an end, the lo
     assert.ok(ends.at(-1)! < LANTERNS_LEVEL.seconds, ends.join());
   }
   assert.ok(FLOOR_DISTANCE > 4);
+});
+
+test('the last one has won, even if she falls right after the one before', () => {
+  const stage = createStage({ plan: 'lanterns', crowd: 2 }, { seed: 1 });
+  const [mia, lena] = [stage.addPerson('Mia', true), stage.addPerson('Lena')];
+  stage.send(mia, { type: 'start' });
+  stage.wait(TIMES.countdownSeconds + 1);
+  const fallen: Motion = [0, -21, 0, 0, 0, 0, 0, ACTIONS.indexOf('ride'), 0];
+  stage.send(lena, { type: 'motion', motion: fallen });
+  stage.wait(0.5);
+  stage.send(mia, { type: 'motion', motion: fallen });
+  stage.wait(3);
+  const { phase, pilots } = stage.room.createView();
+  assert.equal(phase, 'results');
+  const [first, second] = [mia, lena].map((id) => pilots.find((pilot) => pilot.id === id)!);
+  assert.deepEqual([first!.rank, first!.outAfter], [1, null]);
+  assert.equal(second!.rank, 2);
+  assert.ok(second!.outAfter !== null);
 });

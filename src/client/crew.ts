@@ -52,6 +52,9 @@ export interface CrewMoment {
   serverNow: number;
 }
 
+/** Whoever wins while she falls is caught so high above the point where a fall would be over. */
+const CAUGHT_ABOVE = 6;
+
 export class Crew {
   private readonly pilots = new Map<number, PilotOnScreen>();
   private readonly scene: THREE.Scene;
@@ -196,11 +199,13 @@ export class Crew {
         const hasLost = !view.isIn;
         const flight = hasLost ? Math.max(0, seconds - 0.35 - (view.place % 10) * 0.05) : 0;
         const floor = flight > 0 ? null : findFloor(level, { ...pose.position, y: pose.position.y + 0.6 }, courseTime, state);
-        pilot.restFrom ??= { position: { ...pose.position, y: floor?.point.y ?? pose.position.y }, at: 0 };
+        // Without a floor she is on her wings, unless a last lantern carries her.
+        const isInAir = !hasLost && !floor && level.id !== 'lanterns';
+        pilot.restFrom ??= { position: { ...pose.position, y: floor?.point.y ?? Math.max(pose.position.y, level.getFallHeight(courseTime, 0) + CAUGHT_ABOVE) }, at: 0 };
         const { x, y, z } = pilot.restFrom.position;
         pilot.pose = createPose({ x, y: y + 13 * flight ** 2, z: z + 5 * flight ** 2 }, {
           // Towards the camera
-          facing: hasLost ? pose.facing : Math.atan2(x - eye.x, z - eye.z), action: flight > 0 ? 'tumble' : 'move', isGrounded: flight === 0, isDancing: !hasLost, isCheering: !hasLost,
+          facing: hasLost ? pose.facing : Math.atan2(x - eye.x, z - eye.z), action: flight > 0 ? 'tumble' : isInAir ? 'glide' : 'move', isGrounded: flight === 0 && !isInAir, isDancing: !hasLost && !isInAir, isCheering: !hasLost,
         });
       }
     }

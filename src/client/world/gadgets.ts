@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Vec3 } from '../../shared/math.ts';
 import { PALETTE } from '../palette.ts';
 import { ball, block, dome, join, paint, pill, place, ring, tube, wrap } from '../shapes.ts';
+import type { Placement } from '../shapes.ts';
 
 /* The movable things of the levels that came with the second flight plan, built from code like those in toys.ts. */
 
@@ -134,6 +135,11 @@ export function createGoldenCollar(): THREE.BufferGeometry {
 
 const GOLD = '#ffa800';
 
+/** With sharp edges, for thin parts of things that are there a hundred times. */
+function createPlank(size: [number, number, number], color: string, placement: Placement): THREE.BufferGeometry {
+  return paint(place(new THREE.BoxGeometry(...size), placement), color, placement.finish);
+}
+
 /** Starts at the neck and leads to z, one meter long. A ribbon in waves with cream stripes at its end. */
 export function createGoldenTail(): THREE.BufferGeometry {
   const parts = 14;
@@ -141,7 +147,7 @@ export function createGoldenTail(): THREE.BufferGeometry {
   return join(Array.from({ length: parts }, (_, part) => {
     const [from, to] = [part / parts, (part + 1) / parts];
     const [low, high] = [wave(from), wave(to)];
-    return block(0.3 + from * 0.16, 0.075, Math.hypot(1 / parts, high - low) + 0.012, 0.012, part === parts - 2 || part === parts - 4 ? '#fff3dc' : GOLD, {
+    return createPlank([0.3 + from * 0.16, 0.075, Math.hypot(1 / parts, high - low) + 0.012], part === parts - 2 || part === parts - 4 ? '#fff3dc' : GOLD, {
       at: [0, (low + high) / 2, (from + to) / 2], turn: [-Math.atan2(high - low, 1 / parts), 0, 0], finish: 'cloth',
     });
   }));
@@ -162,7 +168,7 @@ export function createLantern(inside: number, halfHeight: number): THREE.BufferG
     layer(corner, corner, 0.14, '#7d4a5c', halfHeight - 0.07), paper,
     ...Array.from({ length: 6 }, (_, rib) => {
       const angle = (rib / 6) * Math.PI * 2;
-      return block(0.045, 0.03, corner * 0.86, 0.01, '#b57f80', { at: [Math.sin(angle) * corner * 0.43, halfHeight + 0.012, Math.cos(angle) * corner * 0.43], turn: [0, angle, 0], finish: 'cloth' });
+      return createPlank([0.045, 0.03, corner * 0.86], '#b57f80', { at: [Math.sin(angle) * corner * 0.43, halfHeight + 0.012, Math.cos(angle) * corner * 0.43], turn: [0, angle, 0], finish: 'cloth' });
     }),
     layer(corner * 0.95, corner * 0.8, halfHeight * 1.7, '#d8b0a8', -0.1), layer(corner * 0.84, corner * 0.6, 0.12, '#7d4a5c', -halfHeight - 0.06), layer(0.05, 0.13, 0.55, '#ffd9a0', -halfHeight - 0.36),
   ]);

@@ -34,7 +34,7 @@ export class LanternsPlace extends ArenaPlace {
   private readonly skyLanterns: THREE.InstancedMesh;
 
   constructor() {
-    super(LANTERNS_LEVEL, { seatsAt: 27, islandsAt: 50, height: 0.6, podium: { x: 0, y: 0, z: 47 }, feet: [{ x: 0, y: -27, z: 0 }] });
+    super(LANTERNS_LEVEL, { seatsAt: 27, islandsAt: 50, height: 0.6, podium: { x: 0, y: 0, z: 47 }, feet: [], drop: 11 });
     const lantern = createLantern(LANTERN_INSIDE, 0.3);
     this.lanterns = this.addInstances(lantern, createLacquer({ emissive: '#ff6a3c', emissiveIntensity: 0.07 }, true), LANTERNS.length);
     this.lanterns.castShadow = false;
