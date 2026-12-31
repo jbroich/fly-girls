@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HAIR_COUNT } from '../shared/protocol.ts';
 import { HAIR_COLORS, JACKETS, PALETTE, SKINS } from './palette.ts';
-import { ball, block, buildCoarse, dome, join, pill, ring, tube } from './shapes.ts';
+import { ball, block, buildCoarse, buildUpClose, dome, join, pill, place, ring, tube } from './shapes.ts';
 
 /*
  * The parts of a little pilot: a big head with flying cap and goggles, padded jacket, boots and folding
@@ -57,14 +57,29 @@ function buildHead(hair: number): THREE.BufferGeometry {
     ...[-1, 1].map((side) => ball(0.12, cap, { at: [side * 0.35, -0.07, 0.03], scale: [0.55, 1.1, 1] })),
     ...[-1, 1].map((side) => ball(0.055, PALETTE.sun, { at: [side * 0.41, -0.07, 0.03], scale: [0.5, 1, 1] }, 10)),
     // Goggles pushed up onto the forehead
-    ring(0.4, 0.03, PALETTE.ink, { at: [0, 0.2, 0.0], turn: [Math.PI / 2 - 0.25, 0, 0], scale: [0.93, 0.93, 1] }),
+    ring(0.36, 0.028, PALETTE.ink, { at: [0, 0.19, 0.01], turn: [Math.PI / 2 - 0.25, 0, 0], scale: [1, 1, 1.25] }),
     ...[-1, 1].flatMap((side) => [
       ring(0.105, 0.034, PALETTE.sun, { at: [side * 0.13, 0.285, -0.315], turn: [0.55, side * -0.25, 0] }),
       ball(0.1, '#9fe8f5', { at: [side * 0.13, 0.28, -0.305], turn: [0.55, side * -0.25, 0], scale: [1, 1, 0.45] }, 14),
       ball(0.026, '#ffffff', { at: [side * 0.13 - 0.03, 0.325, -0.345] }, 8),
     ]),
+    // Seams over the cap, a strap under the chin and buckles
+    ...buildUpClose(() => [
+    ...[-1, 0, 1].map((seam) => place(ring(0.394, 0.008, DYES.darkJacket, {}, Math.PI * 0.86), { turn: [0.32, Math.PI / 2 + seam * 0.62, 0], at: [0, 0.02, 0.02] })),
+    ring(0.335, 0.017, PALETTE.wood, { at: [0, -0.1, -0.01], turn: [0.12, 0, Math.PI], scale: [1, 0.86, 1] }, Math.PI),
+    ...[-1, 1].flatMap((side) => [
+      ball(0.03, PALETTE.steel, { at: [side * 0.425, -0.07, 0.03], scale: [0.5, 1, 1] }, 8), block(0.02, 0.07, 0.06, 0.01, PALETTE.sun, { at: [side * 0.335, -0.2, -0.02], turn: [0, 0, side * -0.35] }, 1),
+      block(0.026, 0.075, 0.09, 0.012, PALETTE.sun, { at: [side * 0.38, 0.19, 0.02] }, 1),
+    ]),
+    block(0.05, 0.035, 0.03, 0.012, PALETTE.sun, { at: [0, 0.27, -0.365], turn: [0.55, 0, 0] }, 1),
+    ]),
     // Face
     ...[-1, 1].flatMap((side) => [
+      // Brows and lashes
+    ...buildUpClose(() => [
+      pill(0.0115, 0.075, DYES.hair, { at: [side * 0.128, 0.098, -0.332], turn: [0.25, 0, Math.PI / 2 - side * 0.2] }),
+      ...[0, 1].map((lash) => pill(0.007, 0.034, '#2a1c1a', { at: [side * (0.166 + lash * 0.012), 0.044 - lash * 0.026, -0.326], turn: [0.3, 0, side * (-0.75 - lash * 0.35)] })),
+    ]),
       ball(0.058, '#2a1c1a', { at: [side * 0.125, 0.0, -0.325], scale: [0.85, 1.25, 0.5] }, 14),
       ball(0.019, '#ffffff', { at: [side * 0.125 - 0.016, 0.03, -0.352] }, 8),
       ball(0.06, '#ff8f80', { at: [side * 0.215, -0.085, -0.275], scale: [1, 0.6, 0.4] }, 10),
@@ -87,9 +102,23 @@ function buildTorso(): THREE.BufferGeometry {
     pill(0.014, 0.24, PALETTE.sun, { at: [0, 0.22, -0.252], turn: [-0.08, 0, 0] }),
     ball(0.035, PALETTE.sun, { at: [0.12, 0.29, -0.215], scale: [1, 1, 0.4] }, 10),
     ...[-1, 1].map((side) => ball(0.03, PALETTE.cream, { at: [0.12 + side * 0.045, 0.298, -0.208], scale: [1.4, 0.6, 0.4] }, 8)),
-    // Backpack that carries the wings
+    // Straps over the shoulders with buckles, pockets with buttons and a belt
+    ...buildUpClose(() => [
+    ...[-1, 1].flatMap((side) => [
+      place(ring(0.262, 0.021, PALETTE.wood, {}, Math.PI * 1.25), { at: [side * 0.145, 0.17, 0.02], turn: [0.35, Math.PI / 2, 0], scale: [0.92, 0.98, 1] }),
+      block(0.055, 0.045, 0.02, 0.008, PALETTE.sun, { at: [side * 0.145, 0.3, -0.192], turn: [-0.5, side * -0.4, 0] }, 1),
+      block(0.105, 0.085, 0.03, 0.014, darkJacket, { at: [side * 0.135, 0.145, -0.226], turn: [0.12, side * -0.5, 0] }, 1), block(0.112, 0.034, 0.036, 0.012, jacket, { at: [side * 0.135, 0.18, -0.227], turn: [0.05, side * -0.5, 0] }, 1),
+      ball(0.013, PALETTE.sun, { at: [side * 0.142, 0.172, -0.25] }, 6),
+    ]),
+    block(0.09, 0.066, 0.03, 0.014, PALETTE.sun, { at: [0, 0.07, -0.252] }, 1), block(0.05, 0.03, 0.036, 0.008, PALETTE.ink, { at: [0, 0.07, -0.254] }, 1), ball(0.02, PALETTE.sun, { at: [0, 0.345, -0.232], scale: [0.8, 1.3, 0.7] }, 7),
+    ]),
+    // Backpack that carries the wings, with a flap, a pocket and a rolled blanket on top
     block(0.3, 0.32, 0.15, 0.06, PALETTE.wood, { at: [0, 0.22, 0.28] }),
-    pill(0.02, 0.2, PALETTE.ink, { at: [0, 0.28, 0.36], turn: [0, 0, Math.PI / 2] }),
+    ...buildUpClose(() => [
+      block(0.31, 0.13, 0.165, 0.05, '#a86a38', { at: [0, 0.325, 0.282], finish: 'leather' }, 2), block(0.17, 0.12, 0.05, 0.025, '#a86a38', { at: [0, 0.14, 0.36], finish: 'leather' }, 2),
+    ...[-1, 1].flatMap((side) => [block(0.028, 0.2, 0.012, 0.005, PALETTE.ink, { at: [side * 0.085, 0.27, 0.368] }, 1), block(0.042, 0.036, 0.018, 0.006, PALETTE.sun, { at: [side * 0.085, 0.245, 0.374] }, 1)]),
+    ball(0.016, PALETTE.sun, { at: [0, 0.165, 0.388] }, 6), pill(0.055, 0.22, darkJacket, { at: [0, 0.425, 0.27], turn: [0, 0, Math.PI / 2], finish: 'cloth' }), ...[-0.09, 0.09].map((x) => ring(0.056, 0.012, PALETTE.wood, { at: [x, 0.425, 0.27], turn: [0, Math.PI / 2, 0] })),
+    ]),
   ]);
 }
 
@@ -98,6 +127,11 @@ function buildArm(): THREE.BufferGeometry {
     pill(0.088, 0.17, DYES.jacket, { at: [0, -0.12, 0] }),
     ring(0.075, 0.034, PALETTE.cream, { at: [0, -0.24, 0], turn: [Math.PI / 2, 0, 0] }),
     ball(0.088, PALETTE.wood, { at: [0, -0.32, 0] }, 14),
+    // A thumb, a band around the glove and two stripes on the sleeve
+    ...buildUpClose(() => [
+    pill(0.03, 0.045, PALETTE.wood, { at: [0, -0.31, -0.082], turn: [0.7, 0, 0] }), ring(0.078, 0.013, PALETTE.sun, { at: [0, -0.278, 0], turn: [Math.PI / 2, 0, 0] }),
+    ...[0.075, 0.115].map((down) => ring(0.088, 0.0095, PALETTE.cream, { at: [0, -down, 0], turn: [Math.PI / 2, 0, 0] })),
+    ]),
   ]);
 }
 
@@ -107,6 +141,12 @@ function buildLeg(): THREE.BufferGeometry {
     tube(0.115, 0.105, 0.13, PALETTE.wood, { at: [0, -0.24, 0] }, 14),
     ball(0.125, PALETTE.wood, { at: [0, -0.3, -0.05], scale: [0.95, 0.62, 1.4] }, 14),
     ring(0.112, 0.03, PALETTE.cream, { at: [0, -0.175, 0], turn: [Math.PI / 2, 0, 0] }),
+    // Soles, laces and a patch on the knee
+    ...buildUpClose(() => [
+    ball(0.128, PALETTE.rubber, { at: [0, -0.35, -0.05], scale: [0.97, 0.22, 1.42] }, 12), ball(0.05, PALETTE.steel, { at: [0, -0.3, -0.208], scale: [1.35, 0.8, 0.5] }, 8),
+    ...[0, 1, 2].map((lace) => pill(0.0095, 0.075, PALETTE.cream, { at: [0, -0.225 - lace * 0.03, -0.116 - lace * 0.026], turn: [0, 0, Math.PI / 2 + (lace % 2 ? 0.2 : -0.2)] })),
+    block(0.085, 0.075, 0.03, 0.014, DYES.darkJacket, { at: [0, -0.08, -0.09], turn: [0, 0, 0.12] }, 1),
+    ]),
   ]);
 }
 
@@ -117,6 +157,14 @@ function buildWing(side: number): THREE.BufferGeometry {
     ...[0, 1, 2].map((panel) => block(0.25, 0.4 - panel * 0.07, 0.035, 0.017, panel === 1 ? DYES.panel : DYES.canvas, {
       at: [side * (0.17 + panel * 0.24), -0.15 + panel * 0.035, 0], turn: [0, 0, side * 0.05],
     }, 2)),
+    // Ribs between the panels, seams along their lower edges, rivets on the spar and a tip of brass
+    ...buildUpClose(() => [
+    ...[0, 1, 2].flatMap((rib) => [
+      pill(0.0135, 0.3 - rib * 0.06, PALETTE.wood, { at: [side * (0.05 + rib * 0.24), -0.14 + rib * 0.035, 0.014] }), ball(0.022, PALETTE.sun, { at: [side * (0.05 + rib * 0.24), 0.045, 0.02] }, 6),
+      ...[-1, 1].map((face) => block(0.19, 0.0085, 0.006, 0.002, PALETTE.wood, { at: [side * (0.17 + rib * 0.24), -0.29 + rib * 0.068, face * 0.0185], turn: [0, 0, side * 0.05] }, 1)),
+    ]),
+    ball(0.035, PALETTE.sun, { at: [side * 0.785, 0.04, 0] }, 8),
+    ]),
   ]);
 }
 
@@ -155,8 +203,8 @@ export interface FigureParts {
   parachute: THREE.BufferGeometry;
 }
 
-/** `share` below 1 leaves out corners and tiny parts, for figures that are far away. */
-export function buildFigure(share: number): FigureParts {
+/** `share` below 1 leaves out corners. Figures that are far away do without their tiny parts as well. */
+export function buildFigure(share: number, isFar: boolean): FigureParts {
   return buildCoarse(share, () => ({
     torso: finishPart(buildTorso()),
     heads: Array.from({ length: HAIR_COUNT }, (_, hair) => finishPart(buildHead(hair))),
@@ -165,5 +213,5 @@ export function buildFigure(share: number): FigureParts {
     leftWing: finishPart(buildWing(-1)),
     rightWing: finishPart(buildWing(1)),
     parachute: finishPart(buildParachute()),
-  }));
+  }), isFar);
 }

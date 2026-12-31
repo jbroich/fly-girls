@@ -8,8 +8,10 @@ import { MORNING } from '../sky.ts';
 import type { Weather } from '../sky.ts';
 import { ArenaPlace } from './arena.ts';
 import { createIsland } from './islands.ts';
+import { markRoller } from './floor-details.ts';
+import { Markings, getMarkingMaterial } from './markings.ts';
 import type { Moment } from './place.ts';
-import { createRoller } from './toys.ts';
+import { ROLLER_PANELS, createRoller } from './toys.ts';
 
 /** A clear forenoon with a mint sky, so that the bright rollers stand out. */
 const FORENOON: Weather = {
@@ -40,10 +42,14 @@ export class RollersPlace extends ArenaPlace {
       seatsAt: 27, islandsAt: 50, height: 2.2, podium: { x: 0, y: 0, z: 46 }, feet: [{ x: -21, y: -18, z: 0 }, { x: 21, y: -18, z: 0 }],
     });
     this.createSolids();
+    const markings = new Markings();
+    markRoller(markings, ROLLER_RADIUS, ROLLER_WIDTH / 2, ROLLER_PANELS);
+    const rollerMarkings = markings.build();
     for (const { solid, object } of this.movers) {
       const roller = solid.look === 'roller' ? solid.variant : BUMPERS[solid.variant]!.roller;
       (object.children[0] as THREE.Mesh).material = this.glowing[roller]!;
       this.rollers.push({ object, roller });
+      if (solid.look === 'roller') this.addMesh(rollerMarkings, getMarkingMaterial(), object).castShadow = false;
     }
     for (const side of [-1, 1]) this.createSupport(side);
     // What is left when the outer rollers are gone

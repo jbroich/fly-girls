@@ -8,12 +8,15 @@ import type { Effects } from '../effects.ts';
 import { createGlow, createLacquer, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
 import type { PilotPose } from '../pilot.ts';
-import { ball, dome, join, paint, pill, place, ring } from '../shapes.ts';
+import { ball, buildCoarse, buildSimple, dome, join, paint, pill, place, ring } from '../shapes.ts';
 import type { CloudPlan, Raft, Weather } from '../sky.ts';
-import { createArrows, createBanner, createBulges, createStripes, createTiles } from '../textures.ts';
+import { createArrows, createBanner, createMats, createSoapTiles, createStripes, getMatRelief } from '../textures.ts';
+import type { Motif } from '../textures.ts';
 import { Islets, createIsland } from './islands.ts';
 import type { Hull, Islet } from './islands.ts';
-import { createGull, createHedge, createMailbag, createPropeller, createSuitcase, createTyre } from './toys.ts';
+import { Markings, getMarkingMaterial } from './markings.ts';
+import { createBolts, createCrate, createLampPost, createLoudspeaker, createSpotlight, createTyreStack, put } from './props.ts';
+import { createCheerFlag, createGull, createHedge, createMailbag, createPropeller, createSuitcase, createTyre } from './toys.ts';
 
 /* What the places of all levels have in common. */
 
@@ -97,21 +100,21 @@ export function fadeAlongY(geometry: THREE.BufferGeometry, getStrength: (share: 
 const materials = new Map<SolidLook, THREE.Material>();
 
 export function createMaterial(look: SolidLook): THREE.Material {
-  const createMat = (base: string, second: string, line: string): THREE.Material => {
-    const bulges = createBulges();
-    return createLacquer({ map: createTiles(base, second, line), normalMap: bulges, clearcoatNormalMap: bulges, roughness: 0.52, clearcoat: 0.85, clearcoatRoughness: 0.2 });
+  const createMat = (base: string, second: string, line: string, motif: Motif | null): THREE.Material => {
+    const relief = getMatRelief(motif);
+    return createLacquer({ map: createMats(base, second, line, motif), normalMap: relief, clearcoatNormalMap: relief, roughness: 0.52, clearcoat: 0.85, clearcoatRoughness: 0.2 });
   };
   switch (look) {
-    case 'runway': return createMat('#ff9470', '#ffae8f', '#fff0e2');
-    case 'deck': return createMat('#ffbe42', '#ffcf6d', '#fff6dc');
-    case 'checkpoint': return createMat('#1fb883', '#3fcd99', '#dcfff2');
-    case 'finish': return createMat('#ffb91f', '#ffcd52', '#fffaf0');
-    case 'ramp': return createMat('#ff7b4f', '#ff936c', '#ffe9d4');
-    case 'beam': return createMat('#35b6d6', '#5accec', '#f2fdff');
-    case 'wall': return createMat('#2f7fe0', '#4c98f0', '#e8f3ff');
-    case 'cabinet': return createMat('#e2574c', '#ee6b5c', '#ffe3d6');
-    case 'soap': return createLacquer({ map: createTiles('#6fd3f4', '#9be5fb', '#f4fdff'), roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.03 });
-    case 'raft': return createMat('#ffffff', '#e9ecff', '#ffffff');
+    case 'runway': return createMat('#ff9470', '#ffae8f', '#fff0e2', 'propeller');
+    case 'deck': return createMat('#ffbe42', '#ffcf6d', '#fff6dc', 'wings');
+    case 'checkpoint': return createMat('#1fb883', '#3fcd99', '#dcfff2', 'cloud');
+    case 'finish': return createMat('#ffb91f', '#ffcd52', '#fffaf0', 'star');
+    case 'ramp': return createMat('#ff7b4f', '#ff936c', '#ffe9d4', 'chevrons');
+    case 'beam': return createMat('#35b6d6', '#5accec', '#f2fdff', 'waves');
+    case 'wall': return createMat('#2f7fe0', '#4c98f0', '#e8f3ff', null);
+    case 'cabinet': return createMat('#e2574c', '#ee6b5c', '#ffe3d6', 'note');
+    case 'soap': return createLacquer({ map: createSoapTiles('#6fd3f4', '#93e1fa', '#f4fdff'), roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.03 });
+    case 'raft': return createMat('#ffffff', '#e9ecff', '#b9c4f5', null);
     case 'rail': case 'post': return createLacquer({ map: createStripes(PALETTE.coral, PALETTE.cream) });
     case 'barrier': return createLacquer({ map: createStripes(PALETTE.ink, PALETTE.sun) });
     case 'windbreak': return createLacquer({ map: createStripes(PALETTE.cobalt, PALETTE.cream) });
@@ -146,6 +149,30 @@ export interface Stand {
   size: number;
 }
 const SMALL_STAND: Stand = { rows: 2, seats: 6, size: 1 };
+const FLAG_EVERY = 3;
+const CHEER_COLORS = [PALETTE.coral, PALETTE.sun, PALETTE.mint, PALETTE.cobalt, '#b58cff'];
+
+/** Backs and bolts for the benches, and at both ends whatever belongs beside a stand. Seen from the middle of its first row, the course lies along x. */
+function createStandFittings(rows: number, seats: number, variant: number): THREE.BufferGeometry[] {
+  const half = (seats * 1.28 + 0.4) / 2;
+  const [back, top] = [-((rows - 1) * 1.6 - 1), (rows - 1) * 1.1];
+  const parts: THREE.BufferGeometry[] = [];
+  for (let row = 0; row < rows; row++) {
+    const [x, y] = [1 - row * 1.6, row * 1.1];
+    parts.push(...createBolts([x + 0.86, y - 0.25, -half + 0.4], [x + 0.86, y - 0.25, half - 0.4], seats, Math.PI / 2, PALETTE.cream, 0.1));
+    // Beams that carry the row above
+    for (const z of [-half + 0.7, half - 0.7]) parts.push(pill(0.11, 1.1 * row + 0.8, PALETTE.petrol, { at: [x - 0.3, y / 2 - 0.7, z] }));
+  }
+  // A rail behind the last row with a string of pennants
+  for (const z of [-half, 0, half]) parts.push(pill(0.07, 1.5, PALETTE.cream, { at: [back - 0.95, top + 0.55, z] }), ball(0.14, PALETTE.sun, { at: [back - 0.95, top + 1.42, z] }, 8));
+  parts.push(pill(0.055, half * 2, PALETTE.cream, { at: [back - 0.95, top + 0.95, 0], turn: [Math.PI / 2, 0, 0] }));
+  const ends = [
+    put(createLoudspeaker(variant % 2 ? PALETTE.petrol : '#7a45d8'), [0.2, -0.5, 0], Math.PI / 2, 1.15), put(createLampPost(3.4), [0, -0.5, 0], Math.PI / 2, 1.1),
+    [...put(createCrate(0.95), [0.2, -0.5, 0], 0.3), ...put(createCrate(0.65, '#e8bf86'), [0.15, 0.45, 0.05], 0.9)], put(createTyreStack(4), [0.2, -0.5, 0], 0, 1.05),
+  ];
+  parts.push(...put(ends[variant % 4]!, [0.4, 0, half + 0.85]), ...put(ends[(variant + 1) % 4]!, [0.4, 0, -half - 0.85]));
+  return parts;
+}
 
 /** Moving things that a place draws itself, all of a kind together or in a way of its own. */
 const OWN_LOOKS: readonly SolidLook[] = ['raft', 'tile', 'crate', 'disc', 'stamp', 'wall', 'lawn', 'plaza', 'lantern', 'dancetile', 'snakehead', 'snakebody'];
@@ -162,6 +189,8 @@ export abstract class Place {
   private readonly spinners: { object: THREE.Object3D; axis: 'x' | 'y' | 'z'; speed: number }[] = [];
   private readonly gullPlaces: GullPlace[] = [];
   private gulls: THREE.InstancedMesh | null = null;
+  /** What every third gull waves */
+  private cheerFlags: THREE.InstancedMesh | null = null;
   private islets: Islets | null = null;
 
   constructor(level: Level) {
@@ -172,10 +201,10 @@ export abstract class Place {
   /** Looks of a level that are more than their shape. Returns `null` for all others. */
   protected createSpecial(solid: Solid): THREE.BufferGeometry | null {
     const { shape, look, variant } = solid;
-    if (look === 'suitcase' && shape.kind === 'box') return createSuitcase(shape.half, variant);
+    if (look === 'suitcase' && shape.kind === 'box') return buildSimple(() => createSuitcase(shape.half, variant));
     if (look === 'tyre' && shape.kind === 'cylinder') return createTyre(shape.radius, shape.halfHeight);
-    if (look === 'hedge' && shape.kind === 'box') return createHedge(shape.half);
-    if (look === 'propeller' && shape.kind === 'box') return createPropeller(shape.half.x, variant === 2);
+    if (look === 'hedge' && shape.kind === 'box') return buildSimple(() => createHedge(shape.half));
+    if (look === 'propeller' && shape.kind === 'box') return buildSimple(() => createPropeller(shape.half.x, variant === 2));
     if (look === 'mailbag' && shape.kind === 'cylinder') return createMailbag(shape.radius, shape.halfHeight, this.ropeLength);
     return null;
   }
@@ -254,8 +283,23 @@ export abstract class Place {
         parts.push(pill(0.29, length, PALETTE.cream, { at: [x + side * (1 + length / 2), y + 5.5 - feather * 0.56, z + 9.1], turn: [0, 0, side * (Math.PI / 2 + 0.16 - feather * 0.1)], scale: [1, 1, 0.5] }));
       }
     }
+    // Bulbs around the arch, lamps that shine onto the winners and loudspeakers on both sides
+    parts.push(...buildSimple(() => [
+      ...Array.from({ length: 23 }, (_, bulb) => {
+        const angle = ((bulb + 0.5) / 23) * Math.PI;
+        return ball(0.2, '#ffefb5', { at: [x + Math.cos(angle) * 8.7 * 1.15, y - 0.5 + Math.sin(angle) * 8.7 * 0.92, z + 8.86], finish: 'glass' }, 9);
+      }),
+      ...[-1, 1].flatMap((side) => [
+        ...put(createLoudspeaker(PALETTE.petrol), [x + side * 8.6, y, z + 7.4], Math.PI - side * 0.35, 1.25), ...put(createLoudspeaker(PALETTE.cobalt), [x + side * 8.6, y + 2.75, z + 7.4], Math.PI - side * 0.35, 0.9),
+        ...[2.3, 4.3].flatMap((away, lamp) => put(createSpotlight(lamp ? PALETTE.coral : PALETTE.mint), [x + side * away, y + 6.35 - lamp * 0.9, z + 8.5], Math.PI - side * 0.3, 1.1)),
+      ]),
+      ...createBolts([x - 9.8, y - 0.24, z - 3.62], [x + 9.8, y - 0.24, z - 3.62], 15, Math.PI, PALETTE.sun, 0.14),
+    ]));
     this.addMesh(join(parts));
     this.addMesh(createShell({ shape: { kind: 'box', half: { x: 10.5, y: 0.4, z: 7 } } }, 4), getMaterial('runway')).position.set(x, y - 0.4, z + 3.4);
+    const markings = new Markings().add('star', { at: [x, y, z + 1.6], size: [6, 6], color: '#fff8ec', strength: 0.5, turn: Math.PI });
+    for (const side of [-1, 1]) markings.add('wings', { at: [x + side * 6.7, y, z + 0.6], size: [3.6, 3.6], color: '#fff8ec', strength: 0.45, turn: Math.PI });
+    this.addMesh(markings.build(), getMarkingMaterial()).castShadow = false;
   }
 
   /** Small islands with something on them. `engines` are propellers below larger islands that stand still. */
@@ -283,7 +327,8 @@ export abstract class Place {
   protected createAudience(rafts: readonly Raft[], { rows, seats, size }: Stand = SMALL_STAND): void {
     const random = createSequence(23);
     const benches: THREE.BufferGeometry[] = [];
-    for (const raft of rafts) {
+    for (const [index, raft] of rafts.entries()) {
+      benches.push(...buildSimple(() => put(createStandFittings(rows, seats, index), [raft.x, raft.y, raft.z], raft.turn, size)));
       const [away, along] = [new THREE.Vector2(-Math.cos(raft.turn), Math.sin(raft.turn)), new THREE.Vector2(Math.sin(raft.turn), Math.cos(raft.turn))];
       for (let row = 0; row < rows; row++) {
         const [x, y, z] = [raft.x + away.x * (row * 1.6 * size - 1), raft.y + row * 1.1 * size, raft.z + away.y * (row * 1.6 * size - 1)];
@@ -298,9 +343,14 @@ export abstract class Place {
       }
     }
     this.addMesh(join(benches));
-    this.gulls = new THREE.InstancedMesh(createGull(), painted, this.gullPlaces.length);
+    this.gulls = new THREE.InstancedMesh(buildCoarse(0.8, createGull, false), painted, this.gullPlaces.length);
     this.gulls.frustumCulled = false;
     this.group.add(this.gulls);
+    this.cheerFlags = new THREE.InstancedMesh(createCheerFlag(), painted, Math.ceil(this.gullPlaces.length / FLAG_EVERY));
+    this.cheerFlags.frustumCulled = false;
+    const tint = new THREE.Color();
+    for (let flag = 0; flag < this.cheerFlags.count; flag++) this.cheerFlags.setColorAt(flag, tint.set(CHEER_COLORS[flag % CHEER_COLORS.length]!));
+    this.group.add(this.cheerFlags);
   }
 
   private updateAudience({ beat, excitement }: Moment): void {
@@ -308,14 +358,18 @@ export abstract class Place {
     const matrix = new THREE.Matrix4();
     const rotation = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
+    const swing = new THREE.Matrix4();
     this.gullPlaces.forEach((gull, index) => {
       const hop = Math.abs(Math.sin((beat + gull.phase * 0.5) * Math.PI)) * excitement;
       rotation.setFromAxisAngle(up, gull.turn + Math.sin(beat * Math.PI * 0.5 + index) * 0.25 * excitement);
       const stretch = 0.9 + hop * 0.22;
       matrix.compose(new THREE.Vector3(gull.x, gull.y + hop * 0.55 * gull.size, gull.z), rotation, new THREE.Vector3(gull.size / Math.sqrt(stretch), gull.size * stretch, gull.size / Math.sqrt(stretch)));
       this.gulls!.setMatrixAt(index, matrix);
+      if (index % FLAG_EVERY > 0) return;
+      const wave = Math.sin((beat + gull.phase) * Math.PI + index) * (0.2 + 0.45 * excitement);
+      this.cheerFlags!.setMatrixAt(index / FLAG_EVERY, matrix.multiply(swing.makeRotationZ(wave).setPosition(0.44, 0.45, -0.1)));
     });
-    this.gulls.instanceMatrix.needsUpdate = true;
+    this.gulls.instanceMatrix.needsUpdate = this.cheerFlags!.instanceMatrix.needsUpdate = true;
   }
 
   update(moment: Moment): void {

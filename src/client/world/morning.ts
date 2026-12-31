@@ -10,12 +10,14 @@ import type { Vec3 } from '../../shared/math.ts';
 import type { Solid } from '../../shared/solid.ts';
 import { createLacquer } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, block, join, paint, pill, place, ring, tube } from '../shapes.ts';
+import { ball, block, buildSimple, join, paint, pill, place, ring, tube } from '../shapes.ts';
 import { MORNING } from '../sky.ts';
 import type { CloudPlan, Raft } from '../sky.ts';
 import { createChecks, createPrint } from '../textures.ts';
-import { createFlowers, createIsland, getIsletDepth } from './islands.ts';
+import { createIsland, getIsletDepth } from './islands.ts';
 import type { Hull, Islet } from './islands.ts';
+import { getMarkingMaterial } from './markings.ts';
+import { createMorningMarkings, createMorningProps } from './morning-details.ts';
 import { Place, createMaterial, createSequence, createShell } from './place.ts';
 import type { Moment } from './place.ts';
 import { createBalloon, createBiplane, createCushion, createDoor, createDoorCoil, createSpring, createStamp } from './toys.ts';
@@ -84,12 +86,14 @@ export class MorningPlace extends Place {
     this.createWalls();
     this.createStamps();
     this.createDecoration();
+    this.addMesh(join(buildSimple(createMorningProps))).castShadow = false;
+    this.addMesh(createMorningMarkings(), getMarkingMaterial()).castShadow = false;
     this.createAudience(RAFTS);
   }
 
   protected override createSpecial(solid: Solid): THREE.BufferGeometry | null {
     const { shape } = solid;
-    if (solid.look === 'door') return createDoor(DOOR_HALF);
+    if (solid.look === 'door') return buildSimple(() => createDoor(DOOR_HALF));
     if (shape.kind !== 'cylinder') return super.createSpecial(solid);
     if (solid.look === 'spring') return createSpring(shape.radius, shape.halfHeight);
     if (solid.look === 'cushion') return createCushion(shape.radius, shape.halfHeight, solid.variant);
@@ -101,7 +105,7 @@ export class MorningPlace extends Place {
     if (solid.look === 'spring') this.springs.push(object.children[0]!);
     if (solid.look === 'barrier') this.barrier = object;
     // Behind every door waits a coil, but only the ones of the dummies ever come out.
-    if (solid.look === 'door') this.doors.push({ object, coil: this.addMesh(createDoorCoil()), position: { ...this.level.touchables[solid.touchable]!.position }, door: solid.touchable - FIRST_DOOR });
+    if (solid.look === 'door') this.doors.push({ object, coil: this.addMesh(buildSimple(createDoorCoil)), position: { ...this.level.touchables[solid.touchable]!.position }, door: solid.touchable - FIRST_DOOR });
     return object;
   }
 
@@ -110,12 +114,6 @@ export class MorningPlace extends Place {
     const parts: THREE.BufferGeometry[] = [];
     ISLANDS.forEach(({ distance, width, depth, top }, index) => {
       parts.push(createIsland({ width, depth, height: COURSE_HULL_HEIGHT, hull: COURSE_HULLS[index % COURSE_HULLS.length]!, at: [0, top - LAWN_DROP, -distance] }));
-      for (let flower = 0; flower < 34; flower++) {
-        const angle = flower * 2.4;
-        const [x, away] = [Math.cos(angle) * width * 0.94, Math.sin(angle) * depth * 0.94];
-        // Only beside the course, where somebody can see them.
-        if (Math.abs(x) > HALF_WIDTH + 0.5) parts.push(...createFlowers([[x, away - distance]], top - LAWN_DROP, flower));
-      }
     });
     this.createIslets(ISLETS, ISLANDS.map(({ distance, width, depth, top }) => ({ x: 0, y: top - COURSE_HULL_HEIGHT - 1.75, z: -distance, size: Math.min(width, depth + 2), turn: 0 })));
     // Scaffolding under everything between the islands

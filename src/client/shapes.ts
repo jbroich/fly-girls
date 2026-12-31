@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from './palette.ts';
 
 /** Roughness, clear coat, metal and how much light shines through, each from 0 to 1. */
-const FINISHES = {
+export const FINISHES = {
   lacquer: [0.44, 1, 0, 0],
   leather: [0.5, 0.55, 0, 0],
   cloth: [0.8, 0.12, 0, 0.18],
@@ -13,6 +13,7 @@ const FINISHES = {
   glass: [0.06, 1, 0, 0.35],
   rubber: [0.62, 0.35, 0, 0],
   fluff: [1, 0, 0, 0.5],
+  grass: [0.92, 0.06, 0, 0.12],
 } as const;
 
 export type Finish = keyof typeof FINISHES;
@@ -56,17 +57,26 @@ export function place(geometry: THREE.BufferGeometry, { at = [0, 0, 0], turn = [
 
 /** 1 for the full shape, less for one that is only seen from far away. */
 let fineness = 1;
+/** Whether tiny parts and soft edges are worth it. */
+let isFar = false;
 const TINY_RADIUS = 0.05;
 
 /** Whatever is built inside has fewer corners, and tiny parts are left out. */
-export function buildCoarse<Result>(share: number, build: () => Result): Result {
-  fineness = share;
+export function buildCoarse<Result>(share: number, build: () => Result, isSeenFromFar = true): Result {
+  const before = [fineness, isFar] as const;
+  [fineness, isFar] = [share, isSeenFromFar && share < 1];
   try {
     return build();
   } finally {
-    fineness = 1;
+    [fineness, isFar] = before;
   }
 }
+
+/** For small things of which there are many: complete, but with few corners. */
+export const buildSimple = <Result>(build: () => Result): Result => buildCoarse(0.55, build, false);
+
+/** Details that nobody could see from far away. */
+export const buildUpClose = (build: () => THREE.BufferGeometry[]): THREE.BufferGeometry[] => (isFar ? [] : buildSimple(build));
 
 /** Number of corners for the current fineness, but never fewer than `least`. */
 const cut = (count: number, least: number): number => Math.max(least, Math.round(count * fineness));
@@ -76,7 +86,7 @@ export function join(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
     part.computeBoundingSphere();
     return part.boundingSphere!.radius > TINY_RADIUS;
   };
-  return mergeGeometries(fineness < 1 ? parts.filter(isBigEnough) : parts)!;
+  return mergeGeometries(isFar ? parts.filter(isBigEnough) : parts)!;
 }
 
 export const ball = (radius: number, color: string, placement: Placement = {}, detail = 18): THREE.BufferGeometry =>
@@ -97,7 +107,7 @@ export const tube = (top: number, bottom: number, height: number, color: string,
 
 /** A box with soft edges. */
 export const block = (width: number, height: number, depth: number, softness: number, color: string, placement: Placement = {}, corners = 3): THREE.BufferGeometry =>
-  paint(place(fineness < 1 ? new THREE.BoxGeometry(width, height, depth) : new RoundedBoxGeometry(width, height, depth, corners, softness), placement), color, placement.finish);
+  paint(place(isFar ? new THREE.BoxGeometry(width, height, depth) : new RoundedBoxGeometry(width, height, depth, cut(corners, 1), softness), placement), color, placement.finish);
 
 /** A shape around the y axis: `getPoint` places the corners of a net, `getColor` paints whole patches of it, so that stripes have sharp edges. */
 export function wrap(columns: number, rows: number, getPoint: (column: number, row: number) => THREE.Vector3, getColor: (column: number, row: number) => string, finish: Finish = 'lacquer'): THREE.BufferGeometry {

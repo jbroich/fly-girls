@@ -7,12 +7,15 @@ import { clamp } from '../../shared/math.ts';
 import type { Solid } from '../../shared/solid.ts';
 import { createGlow, createLacquer, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, block, dome, join, paint, pill, place, ring, tube } from '../shapes.ts';
+import { ball, block, buildSimple, dome, join, paint, pill, place, ring, tube } from '../shapes.ts';
 import { NOON } from '../sky.ts';
 import { createStripes } from '../textures.ts';
 import { ArenaPlace } from './arena.ts';
-import { createHalo, fadeAlongY } from './place.ts';
+import { CHALK, circleMarkings, scatterAround } from './floor-details.ts';
+import { Markings, getMarkingMaterial } from './markings.ts';
+import { createHalo, createSequence, fadeAlongY } from './place.ts';
 import type { Moment } from './place.ts';
+import { createBolts } from './props.ts';
 import { createEngine, createLongBlade, createLyingPropeller, createPiston, createTower } from './toys.ts';
 
 const RING_COLORS = ['#ffbe42', '#ff8260', '#3fcd99', '#5b9dff'];
@@ -96,7 +99,12 @@ export class RotorPlace extends ArenaPlace {
         this.addSpinner(propeller, 'y', side * 9);
       }
     }
-    this.addMesh(join(parts));
+    // Rivets along the nose and the wings
+    parts.push(...buildSimple(() => [
+      ...[-6.4, -10.4, -13.6].flatMap((y) => Array.from({ length: 22 }, (_, rivet) => ball(0.16, PALETTE.sun, { at: [Math.cos((rivet / 22) * Math.PI * 2) * (9 + (y + 5) * 0.1), y, Math.sin((rivet / 22) * Math.PI * 2) * (9 + (y + 5) * 0.1)] }, 6))),
+      ...[-1, 1].flatMap((side) => [1, 2, 3, 4, 5, 6, 7].flatMap((seam) => [-1, 1].flatMap((face) => createBolts([side * (WING.from + seam * 5), WING.top - 1, face * 1.42], [side * (WING.from + seam * 5), WING.top - WING.depth + 3, face * 1.3], 8, 0, PALETTE.steel, 0.17)))),
+    ]));
+    this.addMesh(join(parts)).castShadow = false;
   }
 
   /** A padded ring. The inner one has holes with a collar for the pistons. */
@@ -128,8 +136,29 @@ export class RotorPlace extends ArenaPlace {
       }
     }
     this.addMesh(join(details), painted, object);
+    this.addMesh(this.createMarkings(index, inner, outer), getMarkingMaterial(), object).castShadow = false;
     this.group.add(object);
     this.rings.push({ object, material });
+  }
+
+  /** Every ring has its own pattern: arrows the way the blade turns, runway keys, wings and stars. */
+  private createMarkings(index: number, inner: number, outer: number): THREE.BufferGeometry {
+    const markings = new Markings();
+    const middle = (inner + outer) / 2;
+    const around = Math.PI * 2 * middle;
+    if (index === 0) {
+      circleMarkings(markings, 'steps', { count: 14, radius: TOWER_RADIUS + 1.1, size: [0.62, 0.86], color: '#8a4a1c', strength: 0.3 });
+      for (let piston = 0; piston < PISTON_COUNT; piston++) {
+        const angle = getPistonAngle(piston) + Math.PI / PISTON_COUNT;
+        markings.add('arrow', { at: [Math.cos(angle) * PISTON_REACH, 0, -Math.sin(angle) * PISTON_REACH], size: [1.3, 1.3], color: CHALK, strength: 0.7, turn: angle });
+      }
+      return markings.build();
+    }
+    circleMarkings(markings, (['chevrons', 'wings', 'star'] as const)[index - 1]!, { count: Math.round(around / 7), radius: middle, size: [1.9, 1.9], color: CHALK, strength: 0.55, isOutwards: index > 1 });
+    circleMarkings(markings, 'dash', { count: Math.round(around / 1.5), radius: outer - 0.62, size: [0.1, 0.62], color: CHALK, strength: 0.75 });
+    circleMarkings(markings, 'dash', { count: Math.round(around / 1.8), radius: inner + 0.95, size: [0.1, 0.62], color: CHALK, strength: 0.75 });
+    scatterAround(markings, Math.round(around / 4.5), createSequence(index + 11), '#3c2a4a', inner + 1.4, outer - 1.3);
+    return markings.build();
   }
 
   protected override createSpecial(solid: Solid): THREE.BufferGeometry | null {

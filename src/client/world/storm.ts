@@ -10,13 +10,14 @@ import type { Vec3 } from '../../shared/math.ts';
 import { MAX_PILOTS } from '../../shared/protocol.ts';
 import { createGlow, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, join, paint, pill, place, ring } from '../shapes.ts';
+import { ball, buildSimple, join, paint, pill, place, ring } from '../shapes.ts';
 import { STORM } from '../sky.ts';
 import type { CloudPlan, Raft } from '../sky.ts';
 import { getIsletDepth } from './islands.ts';
 import type { Islet } from './islands.ts';
 import { Place, createHalo, createSequence, createShell, fadeAlongY, getMaterial } from './place.ts';
 import type { Moment } from './place.ts';
+import { createBolts, createGarland } from './props.ts';
 
 const SHIP_HEIGHT = 20;
 const ROPE_TOP = SHIP_HEIGHT - 6.2;
@@ -88,6 +89,14 @@ export class StormPlace extends Place {
       paint(place(new RoundedBoxGeometry(2.6, 1.7, 7, 4, 0.5), { at: [0, -5.5, 0] }), PALETTE.wood),
       paint(place(new RoundedBoxGeometry(2.7, 0.3, 7.2, 2, 0.1), { at: [0, -5, 0] }), PALETTE.sun),
       ring(1.7, 0.16, PALETTE.steel, { at: [0, -6.4, 0], turn: [Math.PI / 2, 0, 0] }),
+      // A net of ropes over the hull, bolts on the gondola and a string of pennants below it
+      ...buildSimple(() => [
+        ...[-11, -8, -5, -2, 1, 4, 7, 10].map((z) => place(ring(5.04 * Math.sqrt(1 - (z / 14.5) ** 2), 0.055, '#e8d6b0', { finish: 'cloth' }), { at: [0, 0, z], scale: [1, 0.92, 1] })),
+        ...[-1, 1].flatMap((side) => [
+          ...createBolts([side * 1.36, -5, -3.3], [side * 1.36, -5, 3.3], 12, Math.PI / 2, PALETTE.ink, 0.07), ...createBolts([side * 1.32, -6.15, -3.2], [side * 1.32, -6.15, 3.2], 10, Math.PI / 2, PALETTE.sun, 0.08),
+          ...createGarland([side * 1.5, -6.2, -3.6], [side * 1.5, -6.2, 3.6], 0.5, side + 1),
+        ]),
+      ]),
     );
     this.addMesh(join(hull), painted, this.ship).castShadow = false;
     const lights = [-1, 1].flatMap((side) => [

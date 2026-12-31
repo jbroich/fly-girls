@@ -4,13 +4,14 @@ import {
 } from '../../shared/levels/luggage.ts';
 import { createGlow, createLacquer, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, block, join, paint, pill, place, ring, tube } from '../shapes.ts';
+import { ball, block, buildSimple, join, paint, pill, place, ring, tube } from '../shapes.ts';
 import { EVENING } from '../sky.ts';
 import type { Weather } from '../sky.ts';
 import { createArrows } from '../textures.ts';
 import { ArenaPlace } from './arena.ts';
 import { createIsland } from './islands.ts';
 import type { Moment } from './place.ts';
+import { createBolts, createCrate, createLampPost, put } from './props.ts';
 import { createSuitcase } from './toys.ts';
 
 /** Late afternoon, warm and golden. */
@@ -83,6 +84,16 @@ export class LuggagePlace extends ArenaPlace {
         ring(1, 0.18, PALETTE.steel, { at: [side * 4.6, 6.6, z], turn: [0, side * 0.5, 0] }), tube(0.14, 0.2, 1.4, PALETTE.steel, { at: [side * 4.6, 6.1, z] }),
       ]),
     ]));
+    // Bolts and hazard stripes on the machine, and on its roof whatever nobody has picked up
+    this.addMesh(join(buildSimple(() => [
+      ...[4, 5.15].flatMap((y) => createBolts([-FIELD_HALF.x - 1.2, y, z + 2.02], [FIELD_HALF.x + 1.2, y, z + 2.02], 18, 0, PALETTE.sun, 0.11)),
+      ...[-1, 1].flatMap((side) => [
+        ...createBolts([side * (FIELD_HALF.x + 0.5), 4, z + 2.02], [side * (FIELD_HALF.x + 0.5), -1.6, z + 2.02], 8, 0, PALETTE.sun, 0.1), ...createBolts([side * (FIELD_HALF.x + 1.4), 4, z + 2.02], [side * (FIELD_HALF.x + 1.4), -1.6, z + 2.02], 8, 0, PALETTE.sun, 0.1),
+        ...[0, 1, 2, 3].map((stripe) => block(1.1, 0.24, 0.08, 0.03, stripe % 2 ? PALETTE.ink : PALETTE.sun, { at: [side * (FIELD_HALF.x + 0.95), 0.9 - stripe * 0.3, z + 2.02], turn: [0, 0, 0.35] }, 1)),
+        ...put([createSuitcase({ x: 0.8, y: 0.45, z: 0.55 }, 4 + side)], [side * (FIELD_HALF.x - 0.2), 6.2, z - 0.4], 0.4), ...put([createSuitcase({ x: 0.6, y: 0.35, z: 0.45 }, 2 + side)], [side * (FIELD_HALF.x - 0.35), 7, z - 0.4], -0.3),
+        ...put([createSuitcase({ x: 0.55, y: 0.8, z: 0.5 }, 3 + side)], [side * (FIELD_HALF.x + 1.1), 6.55, z + 0.6], 0.2), ...put(createCrate(1.1), [side * (FIELD_HALF.x + 1.05), 5.75, z - 1], 0.5), ...put(createLampPost(2.4, 1), [side * (FIELD_HALF.x + 0.4), 5.7, z + 1.5], side * 1.2),
+      ]),
+    ])));
     this.addBanner('SPERRGEPÄCK', 9.4, { x: 0, y: 4.6, z: z + 1.95 }, PALETTE.coral);
     this.addMesh(block(6.6, 1.5, 0.7, 0.3, PALETTE.ink, { at: [0, 6.5, z + 1.4] }));
     for (let gear = 0; gear < GEARS.length; gear++) {
@@ -163,5 +174,15 @@ function createTrunk(halfWidth: number, halfHeight: number, halfDepth: number, k
     ring(0.24, 0.06, PALETTE.ink, { at: [0, 0.1, halfDepth + 0.05] }), ball(0.36, PALETTE.cream, { at: [0, -halfHeight * 0.3, halfDepth], scale: [1.3, 1, 0.14] }),
     paint(place(new THREE.CircleGeometry(0.3, 20), { at: [halfWidth * 0.1, halfHeight * 0.8, halfDepth + 0.03] }), PALETTE.mint),
     pill(0.07, 0.4, PALETTE.steel, { at: [0, halfHeight + 0.05, 0], turn: [0, 0, Math.PI / 2] }),
+    // Corners of brass, locks, rivets on the straps and stickers from all over the world
+    ...buildSimple(() => [
+      ...[-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => ball(0.19, '#f0b63a', { at: [x * (halfWidth - 0.07), y * (halfHeight - 0.07), z * (halfDepth - 0.07)], finish: 'metal' }, 9)))),
+      ...[-1, 1].flatMap((side) => [
+        block(0.24, 0.3, 0.09, 0.03, '#f0b63a', { at: [side * halfWidth * 0.55, halfHeight * 0.32, halfDepth + 0.05], finish: 'metal' }, 1), ball(0.045, PALETTE.ink, { at: [side * halfWidth * 0.55, halfHeight * 0.3, halfDepth + 0.1] }, 6),
+        ...[-0.62, 0.62].flatMap((share) => createBolts([side * halfWidth * 0.2, halfHeight * share, halfDepth + 0.04], [side * halfWidth * 0.92, halfHeight * share, halfDepth + 0.04], 4, 0, '#f0b63a', 0.045)),
+      ]),
+      block(0.52, 0.34, 0.03, 0.01, PALETTE.sun, { at: [-halfWidth * 0.12, halfHeight * 0.42, halfDepth + 0.01], turn: [0, 0, 0.3] }, 1), block(0.4, 0.06, 0.035, 0.01, PALETTE.coral, { at: [-halfWidth * 0.12, halfHeight * 0.42, halfDepth + 0.02], turn: [0, 0, 0.3] }, 1),
+      ball(0.24, PALETTE.coral, { at: [halfWidth * 0.12, -halfHeight * 0.78, halfDepth + 0.01], scale: [1, 1, 0.1] }, 12), ball(0.13, PALETTE.cream, { at: [halfWidth * 0.12, -halfHeight * 0.78, halfDepth + 0.02], scale: [1, 1, 0.2] }, 5),
+    ]),
   ]);
 }

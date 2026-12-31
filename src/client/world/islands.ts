@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { Vec3 } from '../../shared/math.ts';
 import { PALETTE } from '../palette.ts';
 import { createGlow, painted } from '../materials.ts';
-import { ball, block, dome, join, paint, pill, place, ring, tube, wrap } from '../shapes.ts';
+import { ball, block, buildSimple, dome, join, paint, pill, place, ring, tube, wrap } from '../shapes.ts';
+import { createBarrel, createCone, createCrate, createLampPost, createMeadow, createSignpost, createToolbox, createTyreStack, put } from './props.ts';
 import { createBiplane, createGull } from './toys.ts';
 
 /*
@@ -29,6 +30,9 @@ const LAMP_DEPTH = 0.15;
 /** So far below the top of the lawn the hull begins. */
 const HULL_TOP = 0.75;
 const HULL_TWIST = 1.15;
+/** Where along the profile the portholes and the ropes are, as a share. */
+const PORTHOLE_DEPTH = 0.42;
+const ROPE_DEPTH = 0.31;
 const SCALLOP_WIDTH = 1.75;
 const SCALLOP_COLUMNS = 4;
 
@@ -45,7 +49,7 @@ function createLawn(width: number, depth: number): THREE.BufferGeometry {
     const across = ((column % SCALLOP_COLUMNS) / SCALLOP_COLUMNS) * 2 - 1;
     const [reach, y, pull] = rows[row]!;
     return new THREE.Vector3(Math.cos(angle) * width * reach, y - Math.sqrt(1 - across ** 2) * pull, Math.sin(angle) * depth * reach);
-  }, (column, row) => (row < 3 ? LAWN : LAWN_EDGE)[Math.floor(column / SCALLOP_COLUMNS) % 2]!, 'leather');
+  }, (column, row) => (row < 3 ? LAWN : LAWN_EDGE)[Math.floor(column / SCALLOP_COLUMNS) % 2]!, 'grass');
 }
 
 /** The lacquered body below the lawn, from y = 0 down to the golden tip. */
@@ -63,9 +67,31 @@ function createHull(width: number, depth: number, height: number, hull: Hull): T
   const tip = Math.min(width, depth) * 0.13;
   return join([
     body,
+    ...buildSimple(() => createHullFittings(width, depth, height, stripes)),
     place(ring(1, 0.028, PALETTE.sun, { turn: [Math.PI / 2, 0, 0] }), { scale: [width * collar.x, Math.min(width, depth) * 1.1, depth * collar.x], at: [0, -collar.y * height, 0] }),
     ball(tip, PALETTE.sun, { at: [0, -height * 0.985, 0], scale: [width / Math.min(width, depth), 1.25, depth / Math.min(width, depth)] }, 16),
   ]);
+}
+
+/** Portholes with light behind them on every other stripe, and ropes that hang from one stripe to the next. */
+function createHullFittings(width: number, depth: number, height: number, stripes: number): THREE.BufferGeometry[] {
+  const getPoint = (angle: number, down: number, out = 1): [number, number, number] => {
+    const reach = HULL_PROFILE.getPoint(down).x * out;
+    const turned = angle + HULL_PROFILE.getPoint(down).y * HULL_TWIST;
+    return [Math.cos(turned) * width * reach, -HULL_PROFILE.getPoint(down).y * height, Math.sin(turned) * depth * reach];
+  };
+  return Array.from({ length: stripes }, (_, stripe) => {
+    const angle = ((stripe + 0.5) / stripes) * Math.PI * 2;
+    const at = getPoint(angle, PORTHOLE_DEPTH, 1.004);
+    const turn: [number, number, number] = [0.32, Math.atan2(at[0] / width ** 2, at[2] / depth ** 2), 0];
+    const knots = [-0.5, -0.25, 0, 0.25, 0.5].map((share) => new THREE.Vector3(...getPoint(angle + (share / stripes) * Math.PI * 2, ROPE_DEPTH + (0.25 - share * share) * 0.24, 1.012)));
+    return [
+      paint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(knots), 6, 0.075, 4), PALETTE.sun, 'cloth'), ball(0.17, PALETTE.sun, { at: [knots[0]!.x, knots[0]!.y, knots[0]!.z] }, 8),
+      ...(stripe % 2 ? [] : [
+        place(ring(0.4, 0.11, PALETTE.sun), { at, turn }), place(ball(0.38, '#ffeeb0', { scale: [1, 1, 0.22], finish: 'glass' }, 14), { at, turn }),
+      ]),
+    ];
+  }).flat();
 }
 
 export interface IslandPlan {
@@ -123,7 +149,7 @@ const SCENE_RADIUS = 5;
 type Point = [number, number, number];
 
 /** A painted shadow under whatever stands on the lawn. The real ones do not reach that far. */
-const createShade = (x: number, z: number, radius: number): THREE.BufferGeometry => paint(place(new THREE.CircleGeometry(radius, 14), { at: [x, 0.085, z], turn: [-Math.PI / 2, 0, 0] }), '#3f9e41', 'leather');
+const createShade = (x: number, z: number, radius: number): THREE.BufferGeometry => paint(place(new THREE.CircleGeometry(radius, 14), { at: [x, 0.085, z], turn: [-Math.PI / 2, 0, 0] }), '#3f9e41', 'grass');
 
 /** Round trees like lollipops, in one, two or three scoops. */
 function createTree(x: number, z: number, scoops: number, color: string, size = 1): THREE.BufferGeometry[] {
@@ -142,7 +168,7 @@ function createTree(x: number, z: number, scoops: number, color: string, size = 
 function createBush(x: number, y: number, z: number, size: number, variant: number): THREE.BufferGeometry[] {
   const blossom = ['#ffffff', PALETTE.sun, '#ffc9d6'][variant % 3]!;
   return [
-    ball(0.72 * size, '#41c46c', { at: [x, y + 0.3 * size, z], scale: [1.15, 0.85, 1.05], finish: 'leather' }, 12), ball(0.5 * size, '#5ad67c', { at: [x + 0.62 * size, y + 0.18 * size, z + 0.25 * size], scale: [1.1, 0.8, 1], finish: 'leather' }, 10),
+    ball(0.72 * size, '#41c46c', { at: [x, y + 0.3 * size, z], scale: [1.15, 0.85, 1.05], finish: 'grass' }, 12), ball(0.5 * size, '#5ad67c', { at: [x + 0.62 * size, y + 0.18 * size, z + 0.25 * size], scale: [1.1, 0.8, 1], finish: 'grass' }, 10),
     ...([[0.1, 0.86, 0.35], [-0.5, 0.6, 0.35], [0.72, 0.56, 0.45], [-0.25, 0.72, -0.4]] as const).map(([side, up, front]) => ball(0.17 * size, blossom, { at: [x + side * size, y + up * size, z + front * size] }, 6)),
   ];
 }
@@ -234,6 +260,30 @@ const SCENES = {
   },
 } satisfies Record<string, Scene>;
 type SceneName = keyof typeof SCENES;
+/** What somebody has left on the lawn of each scene. */
+const LEFTOVERS: Record<SceneName, () => THREE.BufferGeometry[]> = {
+  mill: () => [...put(createCrate(0.8), [1.9, 0.05, 2.2], 0.4), ...put(createCrate(0.55, '#e8bf86'), [2.6, 0.05, 1.7], 1.1), ...put(createCrate(0.5), [1.95, 0.84, 2.15], 0.9)],
+  hangar: () => [...put(createBarrel(PALETTE.coral), [1.5, 0.05, 1.5], 0), ...put(createBarrel(PALETTE.sun), [2.3, 0.05, 1.1], 1), ...put(createToolbox(), [0.9, 0.05, 3.6], 0.5, 0.8), ...put(createCone(), [-2.6, 0.05, 3.2]), ...put(createCone(), [-2.4, 0.05, 1.9])],
+  tower: () => [...put(createLampPost(2.8), [2.6, 0.05, 2.5], 0.6), ...put(createCrate(0.7), [-2.9, 0.05, 2.3], 0.3)],
+  tent: () => [...put(createSignpost(), [3.2, 0.05, 2.3], -0.3, 0.85), ...put(createLampPost(2.5, 1), [-3.3, 0.05, 2.1], 0.2)],
+  cap: () => [...put(createSignpost(), [-3.2, 0.05, 2.9], 0.3, 0.7)],
+  beach: () => [...put(createCrate(0.55, '#8fd6ee'), [1.1, 0.05, 1.2], 0.5), ...put(createSignpost(), [-2.9, 0.05, 2.4], 0.4, 0.75)],
+  garden: () => [...put(createTyreStack(2), [3.1, 0.05, 2.4], 0, 0.8), ...put(createLampPost(2.6), [-3.1, 0.05, 2.1], 0.5)],
+};
+
+/** Grass and flowers around whatever stands on the lawn. */
+function createIsletMeadow(seed: number): THREE.BufferGeometry[] {
+  let state = seed * 7919 + 1;
+  const random = (): number => {
+    state = (state * 16807) % 2147483647;
+    return state / 2147483647;
+  };
+  return createMeadow(34, random, (first, second) => {
+    const away = SCENE_RADIUS * (0.52 + Math.sqrt(second) * 0.38);
+    return [Math.cos(first * Math.PI * 2) * away, 0.06, Math.sin(first * Math.PI * 2) * away];
+  });
+}
+
 /** In this order, so that neighbours never look alike. */
 const SCENE_ORDER: readonly SceneName[] = ['mill', 'cap', 'tent', 'hangar', 'garden', 'tower', 'beach'];
 const HULL_ORDER: readonly Hull[] = ['coral', 'cobalt', 'mint', 'violet'];
@@ -276,7 +326,7 @@ export class Islets {
     const indices = islets.map((_, index) => index);
     const still = new THREE.Matrix4();
     for (const [order, name] of SCENE_ORDER.entries()) {
-      this.addPart(() => join([createLawn(SCENE_RADIUS, SCENE_RADIUS), ...SCENES[name].build()]), painted, indices.filter((index) => index % SCENE_ORDER.length === order).map((islet) => ({ islet, getLocal: () => still })));
+      this.addPart(() => join([createLawn(SCENE_RADIUS, SCENE_RADIUS), ...SCENES[name].build(), ...buildSimple(() => [...LEFTOVERS[name](), ...createIsletMeadow(order + 1)])]), painted, indices.filter((index) => index % SCENE_ORDER.length === order).map((islet) => ({ islet, getLocal: () => still })));
     }
     const getSpin = (islet: number) => (time: number): THREE.Matrix4 => new THREE.Matrix4().makeRotationY(time * (islet % 2 ? 0.35 : -0.35) + islet).setPosition(0, -HULL_TOP, 0);
     for (const [order, hull] of HULL_ORDER.entries()) {

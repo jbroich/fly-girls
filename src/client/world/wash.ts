@@ -7,7 +7,7 @@ import { hashNumber } from '../../shared/math.ts';
 import type { Solid } from '../../shared/solid.ts';
 import { createGlow, createLacquer, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, block, join, pill, ring, tube } from '../shapes.ts';
+import { ball, block, buildSimple, join, pill, ring, tube } from '../shapes.ts';
 import { NOON } from '../sky.ts';
 import type { CloudPlan, Raft, Weather } from '../sky.ts';
 import { createChecks } from '../textures.ts';
@@ -16,6 +16,8 @@ import type { Islet } from './islands.ts';
 import { createBottle, createBrush, createDuck, createFoamBall, createNozzle, createSponge } from './novelties.ts';
 import { Place, createSequence, createShell, getMaterial } from './place.ts';
 import type { Moment } from './place.ts';
+import { getMarkingMaterial } from './markings.ts';
+import { createWashMarkings, createWashProps } from './race-details.ts';
 import { createBalloon } from './toys.ts';
 
 /** Fresh and clean, in turquoise and rose. */
@@ -24,7 +26,7 @@ const WASH_DAY: Weather = {
 };
 
 const RAFTS: readonly Raft[] = ([[4, 1], [16, -1], [29, 1], [43, -1], [55, 1], [70, -1], [84, 1], [98, -1], [112, 1], [COURSE_END - 6, 1], [COURSE_END - 6, -1]] as const)
-  .map(([distance, side]) => ({ x: side * 17, y: getWashHeight(distance) + 1.5, z: -distance, turn: side > 0 ? 0 : Math.PI }));
+  .map(([distance, side]) => ({ x: side * 17, y: getWashHeight(distance) + 1.5, z: -distance, turn: side > 0 ? Math.PI : 0 }));
 const ISLETS: readonly Islet[] = ((): Islet[] => {
   const random = createSequence(31);
   return Array.from({ length: 12 }, (_, index) => {
@@ -69,6 +71,8 @@ export class WashPlace extends Place {
     this.bubbles.castShadow = this.bubbles.receiveShadow = false;
     this.poolFoam = this.addInstances(ball(1, '#ffffff', { finish: 'fluff' }, 12), painted, POOL_PUFFS);
     this.poolFoam.castShadow = false;
+    this.addMesh(join(buildSimple(createWashProps))).castShadow = false;
+    this.addMesh(createWashMarkings(), getMarkingMaterial()).castShadow = false;
     this.createIslets(ISLETS);
     this.createAudience(RAFTS);
   }

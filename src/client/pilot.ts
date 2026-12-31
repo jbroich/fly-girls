@@ -3,6 +3,7 @@ import type { Action } from '../shared/body.ts';
 import type { PilotLook } from '../shared/protocol.ts';
 import { createLacquer } from './materials.ts';
 import { PALETTE, SCARVES } from './palette.ts';
+import { createScarfCloth } from './textures.ts';
 
 /* How a little pilot moves: running, dancing, tumbling, and a scarf in the wind. Her parts are in figure.ts. */
 
@@ -15,10 +16,11 @@ const scarfMaterials = new Map<string, THREE.Material>();
 
 function createScarf(jacket: number): THREE.Mesh {
   const color = SCARVES[jacket]!;
-  const material = scarfMaterials.get(color) ?? createLacquer({ color, side: THREE.DoubleSide, roughness: 0.8, clearcoat: 0 });
+  const material = scarfMaterials.get(color) ?? createLacquer({ map: createScarfCloth(color), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8, clearcoat: 0 });
   scarfMaterials.set(color, material);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SCARF_POINTS * 2 * 3), 3));
+  geometry.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from({ length: SCARF_POINTS * 4 }, (_, index) => (index % 2 ? 1 - Math.floor(index / 4) / (SCARF_POINTS - 1) : Math.floor(index / 2) % 2)), 2));
   geometry.setIndex(Array.from({ length: SCARF_POINTS - 1 }, (_, part) => [part * 2, part * 2 + 1, part * 2 + 2, part * 2 + 1, part * 2 + 3, part * 2 + 2]).flat());
   const scarf = new THREE.Mesh(geometry, material);
   scarf.frustumCulled = false;

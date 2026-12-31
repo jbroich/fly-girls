@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import type { Level } from '../../shared/level.ts';
 import type { Vec3 } from '../../shared/math.ts';
+import { painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, join, paint, pill, place } from '../shapes.ts';
+import { ball, block, buildSimple, join, paint, pill, place, ring } from '../shapes.ts';
 import type { CloudPlan, Raft } from '../sky.ts';
 import { getIsletDepth } from './islands.ts';
 import type { Islet } from './islands.ts';
 import { Place } from './place.ts';
 import type { Moment } from './place.ts';
+import { createBalloonBunch, createLoudspeaker, createSpotlight, put } from './props.ts';
 import { createAirship, createBalloon, createBiplane, createGiantPilot } from './toys.ts';
 
 /*
@@ -36,6 +38,9 @@ const BALLOON_GAPS = [-3.5, -1.5, 0.5, 2.5, 3.5];
 /** Beyond the last circle, where it stays in the picture and never meets an island. */
 const AIRSHIP = { away: CIRCLE_GAP * 2 + 21, height: 15, size: 1.6 };
 
+/** Balloons with parcels fill the air between the arena and the stands. They stay below the floor, so that nobody takes them for ground. */
+const BUNCH = { kinds: 2, count: 12, gap: 5, height: -5.4 };
+
 export interface ArenaPlan {
   /** Distance of the audience and of the islands around. */
   seatsAt: number;
@@ -57,6 +62,7 @@ export abstract class ArenaPlace extends Place {
   private readonly planes: THREE.Object3D[] = [];
   private readonly giants: THREE.Object3D[] = [];
   private airship!: THREE.Object3D;
+  private readonly bunches: THREE.InstancedMesh[] = [];
   private readonly rafts: readonly Raft[];
   private readonly islands: readonly Islet[];
   private readonly plan: ArenaPlan;
@@ -96,6 +102,17 @@ export abstract class ArenaPlace extends Place {
     const parts = tops.flatMap(({ x, y, z }, index) => [
       pill(0.17, POLE_HEIGHT + 3, index % 2 ? PALETTE.cream : PALETTE.coral, { at: [x, y - POLE_HEIGHT / 2 - 1.5, z] }), ball(0.5, PALETTE.sun, { at: [x, y + 0.3, z] }),
     ]);
+    // Rings, loudspeakers and lamps on the poles, all of them for the middle
+    parts.push(...buildSimple(() => tops.flatMap(({ x, y, z }, index) => {
+      const inwards = Math.atan2(-x, -z);
+      const [inX, inZ] = [Math.sin(inwards), Math.cos(inwards)];
+      return [
+        ...[0.2, 0.42, 0.64, 0.86].map((share) => ring(0.2, 0.07, PALETTE.sun, { at: [x, y - POLE_HEIGHT * share, z], turn: [Math.PI / 2, 0, 0] })),
+        ...put(createLoudspeaker(index % 2 ? '#7a45d8' : PALETTE.petrol), [x + inX * 0.65, y - 8.4, z + inZ * 0.65], inwards, 1.15),
+        place(block(2.6, 0.16, 0.16, 0.05, PALETTE.ink, {}, 1), { at: [x + inX * 0.25, y - 0.75, z + inZ * 0.25], turn: [0, inwards, 0] }),
+        ...[-1, 1].flatMap((side) => put(createSpotlight(side > 0 ? PALETTE.coral : PALETTE.mint), [x + inX * 0.55 + inZ * side, y - 1.35, z + inZ * 0.55 - inX * side], inwards, 1.15)),
+      ];
+    })));
     tops.slice(1).forEach((to, index) => {
       const from = tops[index]!;
       const count = 9;
@@ -124,6 +141,11 @@ export abstract class ArenaPlace extends Place {
       giant.castShadow = false;
       this.giants.push(giant);
     }
+    for (let variant = 0; variant < BUNCH.kinds; variant++) {
+      const bunches = this.addInstances(join(buildSimple(() => createBalloonBunch(variant))), painted, BUNCH.count / BUNCH.kinds);
+      bunches.castShadow = false;
+      this.bunches.push(bunches);
+    }
     this.airship = this.addMesh(createAirship());
     this.airship.castShadow = false;
     this.airship.scale.setScalar(AIRSHIP.size);
@@ -151,6 +173,16 @@ export abstract class ArenaPlace extends Place {
       giant.scale.set(1.04 - bounce * 0.05, 0.97 + bounce * 0.06, 1.04 - bounce * 0.05);
       giant.rotation.z = Math.sin(time * 1.1 + index * 2) * 0.07;
     });
+    const matrix = new THREE.Matrix4();
+    const rotation = new THREE.Quaternion();
+    for (let bunch = 0; bunch < BUNCH.count; bunch++) {
+      const angle = (bunch / BUNCH.count) * Math.PI * 2 + 0.2 + time * 0.012;
+      const away = this.plan.seatsAt - BUNCH.gap + Math.sin(bunch * 4.1) * 1.2;
+      rotation.setFromEuler(new THREE.Euler(Math.sin(time * 0.9 + bunch) * 0.08, time * 0.2 + bunch, Math.cos(time * 0.8 + bunch * 2) * 0.08));
+      matrix.compose(new THREE.Vector3(Math.sin(angle) * away, BUNCH.height + Math.sin(time * 0.6 + bunch * 1.9) * 0.5 - (bunch % 3) * 0.9, Math.cos(angle) * away), rotation, new THREE.Vector3(1, 1, 1));
+      this.bunches[bunch % BUNCH.kinds]!.setMatrixAt(Math.floor(bunch / BUNCH.kinds), matrix);
+    }
+    for (const bunches of this.bunches) bunches.instanceMatrix.needsUpdate = true;
     const way = time * 0.06;
     const far = this.plan.islandsAt + AIRSHIP.away;
     this.airship.position.set(Math.cos(way) * far, AIRSHIP.height + Math.sin(time * 0.4) * 1.2, Math.sin(way) * far);

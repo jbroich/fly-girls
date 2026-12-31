@@ -10,6 +10,9 @@ import type { Weather } from '../sky.ts';
 import { ArenaPlace } from './arena.ts';
 import { createBalcony, createBuoy, createGoldenCollar, createGoldenTail, createRoundFloor, createTurnstileArm } from './gadgets.ts';
 import { createIsland } from './islands.ts';
+import { CHALK, circleMarkings, scatterAround } from './floor-details.ts';
+import { Markings, getMarkingMaterial } from './markings.ts';
+import { createSequence } from './place.ts';
 import type { Moment } from './place.ts';
 import { createSpring } from './toys.ts';
 
@@ -40,6 +43,13 @@ export class ScarfPlace extends ArenaPlace {
         createIsland({ width: radius * 0.94, depth: radius * 0.94, height: 9, hull: size ? 'cobalt' : 'coral', at: [0, -0.7, 0], hasLawn: false }),
         ring(carousel + 0.25, 0.2, PALETTE.petrol, { at: [0, 0.02, 0], turn: [Math.PI / 2, 0, 0], scale: [1, 1, 0.6] }),
       ]), painted, group);
+      const markings = new Markings();
+      circleMarkings(markings, 'chevrons', { count: Math.round(carousel * 3), radius: carousel + 1.5, size: [1.15, 1.4], color: CHALK, strength: 0.75 });
+      circleMarkings(markings, 'dash', { count: Math.round(radius * 4), radius: radius * 0.8, size: [0.13, 0.8], color: CHALK, strength: 0.8 });
+      circleMarkings(markings, 'wings', { count: 8, radius: radius * 0.68, size: [2.3, 2.3], color: CHALK, strength: 0.45, isOutwards: true, start: 0.39 });
+      circleMarkings(markings, 'star', { count: 12, radius: radius * 0.91, size: [1.1, 1.1], color: PALETTE.ink, strength: 0.22, isOutwards: true });
+      scatterAround(markings, Math.round(radius * 1.9), createSequence(size + 5), '#1f5a78', carousel + 2.6, radius * 0.78);
+      this.addMesh(markings.build(), getMarkingMaterial(), group).castShadow = false;
       this.squares.push(group);
       this.group.add(group);
     });

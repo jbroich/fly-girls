@@ -13,7 +13,9 @@ import { ArenaPlace } from './arena.ts';
 import { createRoundFloor } from './gadgets.ts';
 import { HULLS, createIsland } from './islands.ts';
 import type { Hull } from './islands.ts';
-import { createHalo, createShell, fadeAlongY, getMaterial } from './place.ts';
+import { CHALK, circleMarkings, scatterAround } from './floor-details.ts';
+import { Markings, getMarkingMaterial } from './markings.ts';
+import { createHalo, createSequence, createShell, fadeAlongY, getMaterial } from './place.ts';
 import type { Moment } from './place.ts';
 import { createLyingPropeller, createSpring } from './toys.ts';
 
@@ -86,6 +88,15 @@ export class RingsPlace extends ArenaPlace {
       parts.push(ring(1.3, 0.12, PALETTE.cream, { at: [x, ISLES[isle + 1]!.top + 0.02, z], turn: [Math.PI / 2, 0, 0], scale: [1, 1, 0.5] }));
     }
     this.addMesh(join(parts));
+    const markings = new Markings();
+    ISLES.forEach(({ x, z, top, radius }, isle) => {
+      const own = new Markings();
+      circleMarkings(own, 'dash', { count: Math.round(radius * 4.5), radius: radius * 0.8, size: [0.09, 0.55], color: CHALK, strength: 0.7 });
+      circleMarkings(own, isle % 2 ? 'star' : 'wings', { count: 6, radius: radius * 0.42, size: [1.05, 1.05], color: CHALK, strength: 0.42, isOutwards: true });
+      scatterAround(own, 5, createSequence(isle + 3), '#5a2a3a', radius * 0.5, radius * 0.76);
+      markings.addAll(own, [x, top, z]);
+    });
+    this.addMesh(markings.build(), getMarkingMaterial()).castShadow = false;
     this.createMarks();
   }
 

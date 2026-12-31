@@ -12,7 +12,8 @@ import type { PilotFigure } from './pilot.ts';
 
 /** So many pilots are shown with all details at most. */
 export const MOST_DETAILED = 14;
-/** Corners of the coarse figure compared with the full one. */
+/** How many corners the full figure needs to look round right in front of the camera, and the coarse one from far away. */
+const FULL_SHARE = 0.84;
 const COARSE_SHARE = 0.4;
 
 /** One part of the figure, drawn for many pilots. */
@@ -48,7 +49,7 @@ class PartSet {
   private readonly heads: PartMesh[];
 
   constructor(scene: THREE.Scene, share: number, material: THREE.Material, capacity: number) {
-    const { heads, ...others } = buildFigure(share);
+    const { heads, ...others } = buildFigure(share, share < FULL_SHARE);
     const create = (geometry: THREE.BufferGeometry, count = capacity): PartMesh => {
       const part = new PartMesh(geometry, material, count);
       scene.add(part.mesh);
@@ -93,7 +94,7 @@ export class Crowd {
 
   constructor(scene: THREE.Scene) {
     const material = createDyedLacquer(DYE_COLORS);
-    this.full = new PartSet(scene, 1, material, MOST_DETAILED);
+    this.full = new PartSet(scene, FULL_SHARE, material, MOST_DETAILED);
     this.coarse = new PartSet(scene, COARSE_SHARE, material, MAX_PILOTS);
   }
 

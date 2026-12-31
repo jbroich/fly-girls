@@ -4,9 +4,9 @@ import {
 } from '../../shared/levels/signal.ts';
 import { createGlow, createLacquer, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, block, join, pill, ring, tube } from '../shapes.ts';
+import { ball, block, join, pill, place, ring, tube } from '../shapes.ts';
 import { EVENING } from '../sky.ts';
-import { createSignPicture } from '../textures.ts';
+import { createMats, createSignPicture, getMatRelief } from '../textures.ts';
 import { ArenaPlace } from './arena.ts';
 import { createIsland } from './islands.ts';
 import { createShell } from './place.ts';
@@ -17,8 +17,8 @@ const WARNING_COLOR = new THREE.Color(2.6, 0.5, 0.25);
 const SIGN_COLORS = SIGNS.map(({ color }) => new THREE.Color(color));
 /** High enough that the camera never gets into it. */
 const CUBE_HEIGHT = 15;
-/** The same sign once more on boards behind the front rows, where everybody looks anyway. */
-const BOARD = { away: 24.5, y: 8.6, size: 5 };
+/** The same sign once more on boards above the front rows, where everybody looks anyway. They hang in front of the poles. */
+const BOARD = { away: 19.2, y: 8.6, size: 5 };
 
 export class SignalPlace extends ArenaPlace {
   readonly weather = EVENING;
@@ -33,8 +33,18 @@ export class SignalPlace extends ArenaPlace {
 
   constructor() {
     super(SIGNAL_LEVEL, { seatsAt: 21, islandsAt: 45, height: 1.4, podium: { x: 0, y: 0, z: 40 }, feet: [{ x: 0, y: -16, z: 0 }] });
-    this.tiles = this.addInstances(createShell(SIGNAL_LEVEL.solids[0]!, 4), createLacquer({ roughness: 0.62, clearcoat: 0.55, clearcoatRoughness: 0.35 }), TILE_COUNT);
-    this.floats = this.addInstances(join([-1, 0, 1].map((x) => pill(0.24, TILE_SIZE - 0.9, x ? PALETTE.cream : PALETTE.petrol, { at: [x, -0.42, 0], turn: [Math.PI / 2, 0, 0] }))), painted, TILE_COUNT);
+    // One stitched mat per tile. It is white and takes on the color of the sign.
+    const [map, relief] = [createMats('#ffffff', '#ffffff', '#ffffff', null), getMatRelief(null).clone()];
+    for (const texture of [map, relief]) texture.offset.set(0.25, 0.25);
+    this.tiles = this.addInstances(createShell(SIGNAL_LEVEL.solids[0]!, TILE_SIZE * 2), createLacquer({ map, normalMap: relief, clearcoatNormalMap: relief, roughness: 0.62, clearcoat: 0.55, clearcoatRoughness: 0.35 }), TILE_COUNT);
+    this.floats = this.addInstances(join([
+      ...[-1, 0, 1].map((x) => pill(0.24, TILE_SIZE - 0.9, x ? PALETTE.cream : PALETTE.petrol, { at: [x, -0.42, 0], turn: [Math.PI / 2, 0, 0] })),
+      // Screws in the corners and lamps along the edges
+      ...[-1, 1].flatMap((x) => [-1, 1].flatMap((z) => [
+        ball(0.15, PALETTE.sun, { at: [x * TILE_SIZE * 0.42, 0.35, z * TILE_SIZE * 0.42], scale: [1, 0.35, 1] }, 9), block(0.2, 0.02, 0.045, 0.01, PALETTE.ink, { at: [x * TILE_SIZE * 0.42, 0.4, z * TILE_SIZE * 0.42], turn: [0, x * z * 0.7, 0] }, 1),
+      ])),
+      ...[0, 1, 2, 3].flatMap((side) => [-0.9, 0, 0.9].map((along) => place(ball(0.1, '#fff0c0', { at: [along, 0, TILE_SIZE / 2 - 0.05], finish: 'glass' }, 7), { turn: [0, (side * Math.PI) / 2, 0] }))),
+    ]), painted, TILE_COUNT);
     const picture = new THREE.PlaneGeometry(TILE_SIZE * 0.8, TILE_SIZE * 0.8).rotateX(-Math.PI / 2);
     this.pictures = SIGNS.map((_, sign) => {
       const mesh = this.addInstances(picture, createLacquer({ map: createSignPicture(sign, null), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }), TILE_COUNT);

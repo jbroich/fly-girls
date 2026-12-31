@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { addHaze } from './sky.ts';
+import { FINISHES } from './shapes.ts';
 import type { Weather } from './sky.ts';
 
 /*
@@ -43,6 +44,46 @@ const EVEN_LIGHT_FUNCTION = `
   }`;
 
 /**
+ * What a surface is made of can be seen from close by: woven cloth, grained leather, brushed metal and
+ * blades of grass. Its roughness tells which one it is. Everything fades out before it could flicker.
+ */
+const isFinish = (finish: keyof typeof FINISHES): string => `abs(vFinish.x - ${FINISHES[finish][0].toFixed(3)}) < 0.012`;
+const GRAIN_FUNCTIONS = `
+  varying vec3 vGrainPlace;
+  varying vec3 vGrainNormal;
+  float hashCell(vec3 cell) {
+    vec3 place = fract(cell * 0.1031);
+    place += dot(place, place.zyx + 31.32);
+    return fract((place.x + place.y) * place.z);
+  }
+  float getNoise(vec3 place) {
+    vec3 cell = floor(place);
+    vec3 share = fract(place);
+    share = share * share * (3.0 - 2.0 * share);
+    return mix(
+      mix(mix(hashCell(cell), hashCell(cell + vec3(1, 0, 0)), share.x), mix(hashCell(cell + vec3(0, 1, 0)), hashCell(cell + vec3(1, 1, 0)), share.x), share.y),
+      mix(mix(hashCell(cell + vec3(0, 0, 1)), hashCell(cell + vec3(1, 0, 1)), share.x), mix(hashCell(cell + vec3(0, 1, 1)), hashCell(cell + vec3(1, 1, 1)), share.x), share.y),
+      share.z);
+  }
+  /** How much brighter or darker the grain makes a surface */
+  float getGrain() {
+    float reach = length(fwidth(vGrainPlace));
+    if (${isFinish('grass')}) {
+      float blades = getNoise(vec3(vGrainPlace.x * 17.0, vGrainPlace.y * 3.0, vGrainPlace.z * 17.0)) - 0.5;
+      float patches = getNoise(vGrainPlace * 0.9) - 0.5;
+      return blades * 0.5 * smoothstep(0.1, 0.02, reach) + patches * 0.22;
+    }
+    if (${isFinish('cloth')}) {
+      vec3 side = abs(vGrainNormal);
+      vec2 thread = (side.y > side.x && side.y > side.z ? vGrainPlace.xz : side.x > side.z ? vGrainPlace.zy : vGrainPlace.xy) * 150.0;
+      return sin(thread.x) * sin(thread.y) * 0.14 * smoothstep(0.02, 0.006, reach);
+    }
+    if (${isFinish('leather')}) return (getNoise(vGrainPlace * 42.0) - 0.5) * 0.26 * smoothstep(0.03, 0.008, reach) + (getNoise(vGrainPlace * 3.0) - 0.5) * 0.12;
+    if (${isFinish('metal')}) return (getNoise(vec3(vGrainPlace.x * 9.0, vGrainPlace.y * 110.0, vGrainPlace.z * 9.0)) - 0.5) * 0.24 * smoothstep(0.02, 0.005, reach);
+    return 0.0;
+  }`;
+
+/**
  * `isPainted` materials read the color and the finish of every vertex, see `paint` in shapes.ts. One
  * material is enough for a whole island with soft cloth, glossy signs and metal lamps then.
  */
@@ -55,13 +96,14 @@ export function createLacquer(options: THREE.MeshPhysicalMaterialParameters = {}
     addHaze(shader);
     const replace = (source: string, part: string, text: string): string => source.replace(`#include <${part}>`, text);
     if (isPainted) {
-      shader.vertexShader = replace(shader.vertexShader, 'common', '#include <common>\nattribute vec4 finish;\nvarying vec4 vFinish;');
-      shader.vertexShader = replace(shader.vertexShader, 'begin_vertex', '#include <begin_vertex>\nvFinish = finish;');
+      shader.vertexShader = replace(shader.vertexShader, 'common', '#include <common>\nattribute vec4 finish;\nvarying vec4 vFinish;\nvarying vec3 vGrainPlace;\nvarying vec3 vGrainNormal;');
+      shader.vertexShader = replace(shader.vertexShader, 'begin_vertex', '#include <begin_vertex>\nvFinish = finish;\nvGrainPlace = position;\nvGrainNormal = normal;');
+      shader.fragmentShader = replace(shader.fragmentShader, 'color_fragment', '#include <color_fragment>\ndiffuseColor.rgb *= 1.0 + getGrain();');
       shader.fragmentShader = replace(shader.fragmentShader, 'roughnessmap_fragment', 'float roughnessFactor = roughness * vFinish.x;');
       shader.fragmentShader = replace(shader.fragmentShader, 'metalnessmap_fragment', 'float metalnessFactor = metalness * vFinish.z;');
       shader.fragmentShader = replace(shader.fragmentShader, 'lights_physical_fragment', '#include <lights_physical_fragment>\nmaterial.clearcoat *= vFinish.y;');
     }
-    shader.fragmentShader = replace(shader.fragmentShader, 'common', `#include <common>${EVEN_LIGHT_FUNCTION}${isPainted ? '\nvarying vec4 vFinish;' : ''}`);
+    shader.fragmentShader = replace(shader.fragmentShader, 'common', `#include <common>${EVEN_LIGHT_FUNCTION}${isPainted ? `\nvarying vec4 vFinish;${GRAIN_FUNCTIONS}` : ''}`);
     shader.fragmentShader = replace(shader.fragmentShader, 'lights_fragment_maps', EVEN_LIGHT);
     shader.fragmentShader = replace(shader.fragmentShader, 'opaque_fragment', `
       float facing = saturate(dot(normal, normalize(vViewPosition)));

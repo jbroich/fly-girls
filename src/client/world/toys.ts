@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Vec3 } from '../../shared/math.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, block, dome, join, paint, pill, place, ring, tube } from '../shapes.ts';
+import { ball, block, buildSimple, dome, join, paint, pill, place, ring, tube } from '../shapes.ts';
 
 /* The movable things of the levels, built from code. */
 
@@ -44,6 +44,14 @@ export function createGull(): THREE.BufferGeometry {
       ball(0.08, PALETTE.sun, { at: [side * 0.13, 1.1, -0.2], scale: [1, 1, 0.5] }, 6),
     ]),
     paint(place(new THREE.ConeGeometry(0.085, 0.26, 8), { at: [0, 0.78, -0.42], turn: [-Math.PI / 2, 0, 0] }), '#ff9a3d'),
+  ]);
+}
+
+/** A small flag on a stick for the audience. White, because every copy has its own color. */
+export function createCheerFlag(): THREE.BufferGeometry {
+  return join([
+    paint(new THREE.CylinderGeometry(0.022, 0.022, 0.95, 4, 1, true).translate(0, 0.4, 0), '#ffffff'),
+    paint(place(new THREE.PlaneGeometry(0.52, 0.34, 3, 1), { at: [0.27, 0.68, 0] }), '#ffffff', 'cloth'), paint(place(new THREE.PlaneGeometry(0.52, 0.34, 3, 1), { at: [0.27, 0.68, -0.01], turn: [0, Math.PI, 0] }), '#ffffff', 'cloth'),
   ]);
 }
 
@@ -103,12 +111,12 @@ export function createHedge(half: Vec3): THREE.BufferGeometry {
   const humps = Math.max(1, Math.round((half.x * 2) / 0.95));
   const planter = 0.42;
   return join([
-    block(half.x * 2, half.y * 2 - planter, half.z * 1.7, 0.3, '#34b56a', { at: [0, planter / 2 - 0.12, 0], finish: 'leather' }),
+    block(half.x * 2, half.y * 2 - planter, half.z * 1.7, 0.3, '#34b56a', { at: [0, planter / 2 - 0.12, 0], finish: 'grass' }),
     ...Array.from({ length: humps }, (_, hump) => {
       const x = ((hump + 0.5) / humps - 0.5) * half.x * 2;
       return [
         block((half.x * 2) / humps, planter, half.z * 2, 0.12, hump % 2 ? PALETTE.cream : PALETTE.coral, { at: [x, planter / 2 - half.y, 0] }),
-        ball(half.x / humps, '#4fd07c', { at: [x, half.y - 0.2, 0], scale: [1.08, 0.8, 0.95], finish: 'leather' }, 12),
+        ball(half.x / humps, '#4fd07c', { at: [x, half.y - 0.2, 0], scale: [1.08, 0.8, 0.95], finish: 'grass' }, 12),
         ...[-1, 1].map((side) => ball(0.12, hump % 2 ? PALETTE.sun : '#ffffff', { at: [x, half.y * (hump % 2 ? 0.35 : -0.1), side * half.z * 0.86] }, 6)),
       ];
     }).flat(),
@@ -135,6 +143,11 @@ export function createBalloon(variant: number): THREE.BufferGeometry {
     parts.push(paint(place(new THREE.SphereGeometry(3, 5, 18, (slice / 12) * Math.PI * 2, Math.PI / 6 + 0.01), { scale: [1, 1.12, 1], at: [0, 1.5, 0] }), colors[slice % 2]!));
   }
   parts.push(tube(0.95, 0.75, 0.8, PALETTE.wood, { at: [0, -3.9, 0] }), ring(0.95, 0.1, PALETTE.cream, { at: [0, -3.5, 0], turn: [Math.PI / 2, 0, 0] }));
+  // A band of patches, weave on the basket and bags of sand
+  parts.push(...buildSimple(() => [
+    ring(3.02, 0.07, PALETTE.sun, { at: [0, 1.5, 0], turn: [Math.PI / 2, 0, 0] }), ring(1.35, 0.09, PALETTE.sun, { at: [0, -1.5, 0], turn: [Math.PI / 2, 0, 0] }), ...[-3.72, -3.95, -4.18].map((y) => ring(0.88 + (y + 3.95) * 0.25, 0.03, '#8a5527', { at: [0, y, 0], turn: [Math.PI / 2, 0, 0] })),
+    ...[0, 1, 2, 3, 4, 5].flatMap((bag) => [ball(0.17, '#e3c08c', { at: [Math.cos(bag * 1.047) * 0.98, -3.95, Math.sin(bag * 1.047) * 0.98], scale: [1, 1.4, 1], finish: 'cloth' }, 7), pill(0.02, 0.3, PALETTE.ink, { at: [Math.cos(bag * 1.047) * 0.97, -3.65, Math.sin(bag * 1.047) * 0.97] })]),
+  ]));
   for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) parts.push(pill(0.035, 1.9, PALETTE.ink, { at: [x * 0.8, -2.5, z * 0.8], turn: [z * 0.18, 0, -x * 0.18] }));
   return join(parts);
 }
@@ -148,19 +161,39 @@ export function createBiplane(variant: number): THREE.BufferGeometry {
     paint(place(new RoundedBoxGeometry(2, 0.12, 0.6, 2, 0.06), { at: [0, 0.15, 1.6] }), PALETTE.cream),
     paint(place(new RoundedBoxGeometry(0.12, 0.9, 0.6, 2, 0.06), { at: [0, 0.6, 1.65] }), color),
     ball(0.28, '#f2b98c', { at: [0, 0.62, 0.15] }), ball(0.3, PALETTE.petrol, { at: [0, 0.7, 0.2] }),
+    // Goggles and a scarf in the wind, circles on the wings, wires between them, exhausts and a skid
+    ...buildSimple(() => [
+      ...[-1, 1].flatMap((side) => [
+        ring(0.1, 0.035, PALETTE.sun, { at: [side * 0.11, 0.72, -0.09] }), tube(0.42, 0.42, 0.03, PALETTE.coral, { at: [side * 2.25, 0.94, -0.6] }, 14), tube(0.24, 0.24, 0.04, PALETTE.sun, { at: [side * 2.25, 0.945, -0.6] }, 12),
+        ...[-1, 1].map((lean) => pill(0.018, 1.5, PALETTE.ink, { at: [side * 1.25, 0.25, -0.6 + lean * 0.2], turn: [0, 0, lean * 0.86] })), pill(0.07, 0.5, PALETTE.steel, { at: [side * 0.5, -0.12, -1.25], turn: [Math.PI / 2 - 0.2, 0, 0] }),
+        ...[-0.6, 0.2, 0.9].map((z) => ring(0.6 - Math.abs(z) * 0.12, 0.018, PALETTE.cream, { at: [0, 0, z] })), pill(0.05, 0.6, PALETTE.wood, { at: [side * 0.42, -0.72, -0.7], turn: [0, 0, side * 0.4] }),
+      ]),
+      block(0.16, 0.05, 0.9, 0.02, PALETTE.sun, { at: [0.1, 0.55, 0.75], turn: [0.15, 0.1, 0], finish: 'cloth' }), pill(0.05, 0.3, PALETTE.wood, { at: [0, -0.4, 1.6], turn: [0.5, 0, 0] }),
+    ]),
   ]);
 }
 
 /** Fills one opening of a wall. The real ones and the painted ones look the same, that is the joke. */
 export function createDoor(half: Vec3): THREE.BufferGeometry {
   const [width, height] = [half.x * 2, half.y * 2];
+  const [windowY, face] = [height * 0.24, 0.13];
   return join([
     block(width, height, 0.2, 0.09, PALETTE.coral),
+    // A frame of darker boards around it
     ...[-1, 1].flatMap((side) => [
-      block(width * 0.4, height * 0.4, 0.3, 0.07, PALETTE.cream, { at: [side * width * 0.225, -height * 0.24, 0] }),
-      ring(0.13, 0.05, PALETTE.sun, { at: [side * 0.16, -0.02, side * 0.17] }),
+      block(0.17, height * 0.98, 0.27, 0.05, '#d9492c', { at: [side * (width / 2 - 0.1), 0, 0] }, 2), block(width * 0.96, 0.15, 0.27, 0.05, '#d9492c', { at: [0, side * (height / 2 - 0.09), 0] }, 2),
+      block(width * 0.36, height * 0.34, 0.3, 0.07, PALETTE.cream, { at: [side * width * 0.2, -height * 0.23, 0] }), block(width * 0.25, height * 0.23, 0.33, 0.05, '#f3dcb4', { at: [side * width * 0.2, -height * 0.23, 0] }, 2),
+      // A handle on each side, hinges and rivets
+      ring(0.13, 0.05, PALETTE.sun, { at: [side * 0.16, -0.02, side * 0.17] }), ball(0.09, PALETTE.sun, { at: [side * 0.16, 0.1, side * 0.15] }, 8),
+      ...[-0.32, 0.32].map((share) => block(0.42, 0.13, 0.31, 0.04, PALETTE.steel, { at: [-width / 2 + 0.24, share * height, 0] }, 1)),
+      ...[-0.32, 0.32].flatMap((share) => [0.12, 0.34].map((away) => ball(0.04, PALETTE.ink, { at: [-width / 2 + away, share * height, side * 0.16] }, 5))),
+      ring(0.42, 0.09, PALETTE.sun, { at: [0, windowY, side * 0.06] }),
+      ...Array.from({ length: 8 }, (_, rivet) => ball(0.032, '#b8771a', { at: [Math.cos(rivet * 0.785) * 0.42, windowY + Math.sin(rivet * 0.785) * 0.42, side * (face + 0.02)] }, 5)),
+      pill(0.025, 0.7, PALETTE.sun, { at: [0, windowY, side * 0.14] }), pill(0.025, 0.7, PALETTE.sun, { at: [0, windowY, side * 0.14], turn: [0, 0, Math.PI / 2] }),
+      // A light spot on the glass
+      pill(0.03, 0.12, '#ffffff', { at: [-0.17, windowY + 0.18, side * 0.135], turn: [0, 0, -0.8] }),
     ]),
-    ring(0.42, 0.09, PALETTE.sun, { at: [0, height * 0.24, 0] }), tube(0.4, 0.4, 0.26, '#8fe0ee', { at: [0, height * 0.24, 0], turn: [Math.PI / 2, 0, 0], finish: 'glass' }),
+    tube(0.4, 0.4, 0.26, '#8fe0ee', { at: [0, windowY, 0], turn: [Math.PI / 2, 0, 0], finish: 'glass' }),
   ]);
 }
 
@@ -179,6 +212,19 @@ export function createStamp(half: number): THREE.BufferGeometry {
     block(size * 0.8, 0.5, size * 0.8, 0.2, PALETTE.sun, { at: [0, 1.75, 0] }),
     tube(0.55, 0.95, 1.3, PALETTE.wood, { at: [0, 2.5, 0] }), ball(1.05, PALETTE.coral, { at: [0, 3.5, 0], scale: [1, 0.82, 1] }, 24),
     tube(0.3, 0.3, 9, PALETTE.steel, { at: [0, 8, 0] }),
+    // Grooves of the rubber, a brass plate with the winged propeller, corners of brass and rings on the handle
+    ...[0, 1, 2, 3].flatMap((side) => {
+      const turn = (side * Math.PI) / 2;
+      const put = (part: THREE.BufferGeometry): THREE.BufferGeometry => place(part, { turn: [0, turn, 0] });
+      return [
+        ...Array.from({ length: 9 }, (_, groove) => put(block(0.12, 0.3, 0.06, 0.02, '#8f2436', { at: [(groove - 4) * size * 0.105, 0.24, half + 0.01] }, 1))),
+        put(block(size * 0.46, 0.62, 0.1, 0.05, '#f0b63a', { at: [0, 1.02, half * 1.06 + 0.02], finish: 'metal' }, 1)), put(ball(0.15, PALETTE.coral, { at: [0, 1.02, half * 1.06 + 0.08], scale: [1, 1, 0.4] }, 10)),
+        ...[-1, 1].map((wing) => put(pill(0.08, 0.36, PALETTE.cream, { at: [wing * 0.4, 1.05, half * 1.06 + 0.07], turn: [0, 0, wing * 1.42], scale: [1, 1, 0.4] }))),
+        put(block(0.5, 1.02, 0.5, 0.08, '#f0b63a', { at: [half * 1.06 - 0.22, 1, half * 1.06 - 0.22], finish: 'metal' }, 1)),
+        ...[0.72, 1.28].map((y) => put(ball(0.07, PALETTE.ink, { at: [half * 1.06 - 0.22, y, half * 1.06 + 0.03] }, 6))),
+      ];
+    }),
+    ...([[1.95, 0.98], [3.1, 0.6]] as const).map(([y, radius]) => ring(radius, 0.09, PALETTE.sun, { at: [0, y, 0], turn: [Math.PI / 2, 0, 0] })), ...[5.4, 7.2].map((y) => ring(0.32, 0.08, PALETTE.ink, { at: [0, y, 0], turn: [Math.PI / 2, 0, 0] })),
   ]);
 }
 
@@ -191,9 +237,11 @@ export function createLongBlade(halfLength: number, halfHeight: number, halfDept
   ))));
 }
 
+export const ROLLER_PANELS = 20;
+
 /** A roller around the y axis, with stripes so that everybody sees how it turns. */
 export function createRoller(radius: number, halfHeight: number, colors: readonly [string, string]): THREE.BufferGeometry {
-  const panels = 20;
+  const panels = ROLLER_PANELS;
   return join([
     ...Array.from({ length: panels }, (_, panel) => paint(
       new THREE.CylinderGeometry(radius, radius, halfHeight * 2, 3, 1, true, (panel / panels) * Math.PI * 2, (Math.PI * 2) / panels + 0.002), colors[panel % 2]!, 'cloth',
@@ -201,6 +249,13 @@ export function createRoller(radius: number, halfHeight: number, colors: readonl
     ...[-1, 1].flatMap((side) => [
       ring(radius - 0.1, 0.18, PALETTE.cream, { at: [0, side * (halfHeight - 0.1), 0], turn: [Math.PI / 2, 0, 0] }),
       tube(radius - 0.2, radius - 0.2, 0.06, PALETTE.petrol, { at: [0, side * (halfHeight - 0.12), 0] }, 40),
+      // Rivets on the rims, and spokes on the faces
+      ...Array.from({ length: panels }, (_, rivet) => {
+        const angle = (rivet / panels) * Math.PI * 2;
+        return ball(0.11, PALETTE.sun, { at: [Math.sin(angle) * (radius - 0.02), side * (halfHeight - 0.16), Math.cos(angle) * (radius - 0.02)], turn: [0, angle, 0], scale: [1, 1, 0.45] }, 7);
+      }),
+      ...[0, 1, 2, 3].map((spoke) => block(radius * 1.8, 0.09, 0.42, 0.04, colors[spoke % 2]!, { at: [0, side * (halfHeight - 0.08), 0], turn: [0, (spoke * Math.PI) / 4, 0] }, 1)),
+      tube(0.9, 0.9, 0.14, PALETTE.sun, { at: [0, side * (halfHeight - 0.05), 0] }, 22),
     ]),
   ]);
 }
@@ -211,6 +266,19 @@ export function createTower(radius: number, halfHeight: number): THREE.BufferGeo
     tube(radius * 0.8, radius, halfHeight * 2, PALETTE.petrol, {}, 30),
     ...[-0.8, 0, 0.8].map((share) => ring(radius * 0.9, 0.12, PALETTE.sun, { at: [0, share * halfHeight, 0], turn: [Math.PI / 2, 0, 0] })),
     dome(radius * 0.92, Math.PI / 2, PALETTE.coral, { at: [0, halfHeight, 0] }, 28), ball(0.3, PALETTE.sun, { at: [0, halfHeight + radius * 0.95, 0] }),
+    // Portholes with light behind them, rivets above and below, and a ladder for the mechanics
+    ...buildSimple(() => [
+      ...Array.from({ length: 6 }, (_, porthole) => {
+        const angle = (porthole / 6) * Math.PI * 2;
+        const at: [number, number, number] = [Math.sin(angle) * radius * 0.89, halfHeight * 0.4, Math.cos(angle) * radius * 0.89];
+        return [ring(0.3, 0.08, PALETTE.sun, { at, turn: [0, angle, 0] }), ball(0.29, '#ffeeb0', { at, turn: [0, angle, 0], scale: [1, 1, 0.3], finish: 'glass' }, 14)];
+      }).flat(),
+      ...[-0.42, 0.72].flatMap((share) => Array.from({ length: 14 }, (_, rivet) => {
+        const angle = (rivet / 14) * Math.PI * 2;
+        const reach = radius * (0.9 - share * 0.1);
+        return ball(0.075, PALETTE.steel, { at: [Math.sin(angle) * reach, share * halfHeight, Math.cos(angle) * reach] }, 6);
+      })),
+    ]),
   ]);
 }
 
@@ -230,6 +298,16 @@ export function createGiantPilot(jacket: string, scarf: string, hair: string): T
       ball(0.85, hair, { at: [side * 2.35, 7.7, 0.5] }), ball(0.62, hair, { at: [side * 2.6, 6.6, 0.45] }),
     ]),
     ring(0.6, 0.11, '#a9483b', { at: [0, 8.15, -2.42], turn: [0.15, 0, Math.PI] }, Math.PI),
+    // A zip, pockets, a badge and buttons, seams where the balloon is glued, and the valve somebody blew into
+    ...buildSimple(() => [
+      pill(0.09, 2.2, PALETTE.sun, { at: [0, 4.75, -2.28], turn: [-0.1, 0, 0] }), pill(0.1, 0.5, PALETTE.wood, { at: [2.42, 7.3, 1.2], turn: [Math.PI / 2, 0, 0] }), ball(0.17, PALETTE.coral, { at: [2.42, 7.3, 1.65] }, 8),
+      ...[-1, 1].flatMap((side) => [
+        block(0.95, 0.8, 0.22, 0.1, scarf, { at: [side * 1.15, 3.95, -2.02], turn: [0.05, side * -0.5, 0] }), block(1.02, 0.3, 0.28, 0.1, jacket, { at: [side * 1.15, 4.28, -2.03], turn: [0.05, side * -0.5, 0] }), ball(0.11, PALETTE.sun, { at: [side * 1.22, 4.22, -2.2] }, 7),
+        ring(1.12, 0.07, PALETTE.cream, { at: [side * 1.05, 1.65, 0], turn: [Math.PI / 2, 0, 0] }), ball(0.3, PALETTE.cream, { at: [side * 0.32 - 1, 5.35, -2.1], scale: [1.4, 0.55, 0.4], turn: [0, 0.4, 0] }, 9),
+        place(ring(2.8, 0.05, '#8a5527', {}, Math.PI), { at: [0, 9.1, 0.1], turn: [0.1, Math.PI / 2 + side * 0.6, 0] }), pill(0.07, 0.42, hair, { at: [side * 0.88, 9.72, -2.32], turn: [0, 0, Math.PI / 2 - side * 0.2] }),
+      ]),
+      ball(0.22, PALETTE.sun, { at: [-1, 5.35, -2.2], scale: [1, 1, 0.5] }, 9),
+    ]),
     ...[-1, 1].map((side) => pill(0.4, 1.9, scarf, { at: [side * 0.7 + 0.6, 5.6, 2.3], turn: [0.9, 0, side * 0.35], scale: [1, 1, 0.4] })),
   ]);
 }
@@ -252,6 +330,7 @@ export function createPiston(radius: number, halfHeight: number): THREE.BufferGe
     tube(radius, radius, 0.42, PALETTE.cream, { at: [0, top - 0.21, 0] }, 34), tube(radius * 0.72, radius * 0.72, 0.02, PALETTE.coral, { at: [0, top + 0.005, 0] }, 30),
     tube(radius * 0.42, radius * 0.42, 0.03, PALETTE.cream, { at: [0, top + 0.01, 0] }, 26), tube(radius * 0.9, radius * 0.9, halfHeight * 2 - 0.4, PALETTE.steel, { at: [0, -0.2, 0] }, 30),
     ...[0.55, 0.95, 1.35].map((down) => ring(radius * 0.92, 0.075, PALETTE.ink, { at: [0, top - down, 0], turn: [Math.PI / 2, 0, 0] })),
+    ...Array.from({ length: 8 }, (_, bolt) => ball(0.085, PALETTE.sun, { at: [Math.cos(bolt * 0.785) * radius * 0.86, top, Math.sin(bolt * 0.785) * radius * 0.86], scale: [1, 0.35, 1] }, 7)),
   ]);
 }
 

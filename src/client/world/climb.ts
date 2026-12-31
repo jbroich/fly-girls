@@ -7,7 +7,7 @@ import { clamp, hashNumber } from '../../shared/math.ts';
 import type { Solid } from '../../shared/solid.ts';
 import { createGlow, createLacquer, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, block, join, pill, ring, tube } from '../shapes.ts';
+import { ball, block, buildSimple, join, pill, ring, tube } from '../shapes.ts';
 import { MORNING } from '../sky.ts';
 import type { CloudPlan, Raft, Weather } from '../sky.ts';
 import { createChecks } from '../textures.ts';
@@ -16,6 +16,8 @@ import { getIsletDepth } from './islands.ts';
 import type { Islet } from './islands.ts';
 import { Place, createHalo, createSequence, createShell, fadeAlongY, getMaterial } from './place.ts';
 import type { Moment } from './place.ts';
+import { getMarkingMaterial } from './markings.ts';
+import { createClimbMarkings, createClimbProps } from './race-details.ts';
 import { createBalloon, createLyingPropeller } from './toys.ts';
 
 /** The last sunny hour before the weather changes. */
@@ -77,6 +79,8 @@ export class ClimbPlace extends Place {
       this.flashes.push(light);
       this.group.add(light);
     }
+    this.addMesh(join(buildSimple(createClimbProps))).castShadow = false;
+    this.addMesh(createClimbMarkings(), getMarkingMaterial()).castShadow = false;
     this.createIslets(ISLETS);
     this.createAudience(RAFTS);
   }

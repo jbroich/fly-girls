@@ -259,6 +259,45 @@ function createPlayfield(): THREE.CanvasTexture {
   for (const side of [-1, 1]) for (let arrow = 0; arrow < 4; arrow++) drawArrow(side * 3.6, 9.2 - arrow * 2.3, 0.72, ['#ffd23a', '#ffb84a', '#ff9f6a', '#ff8a8a'][arrow]!);
   for (let lamp = 0; lamp < 7; lamp++) drawCircle(0, 11.6 - lamp * 1.5, 0.42, lamp % 2 ? '#fff3dc' : '#ffd23a');
   for (const { x, z, side } of SLINGS) for (let step = 0; step < 3; step++) drawCircle(x - side * (2.1 + step * 0.9), z + 1.3 + step * 0.9, 0.3, '#19c4ff');
+  // Rows of inserts, stars and numbers like on a real table, and screws along the edges
+  const write = (text: string, x: number, z: number, size: number, color: string, turn = 0): void => {
+    context.save();
+    context.translate(...toPicture(x, z));
+    context.rotate(turn);
+    context.font = `800 ${size * scale}px "Unbounded Variable", sans-serif`;
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.lineWidth = size * scale * 0.16;
+    context.lineJoin = 'round';
+    context.strokeStyle = 'rgba(42, 22, 86, 0.75)';
+    context.strokeText(text, 0, 0);
+    context.fillStyle = color;
+    context.fillText(text, 0, 0);
+    context.restore();
+  };
+  const reach = TABLE_HALF.x - 0.7;
+  for (const side of [-1, 1]) {
+    write(side < 0 ? '2×' : '3×', side * 6.6, 1.4, 1.3, '#fff3dc', side * -0.2);
+    write('TILT', side * (reach - 0.2), -2.5, 0.8, '#ffd23a', side * Math.PI / 2);
+    for (let insert = 0; insert < 5; insert++) {
+      drawCircle(side * (5.1 + insert * 0.42), 5.4 - insert * 0.95, 0.31, 'rgba(42, 22, 86, 0.65)');
+      drawCircle(side * (5.1 + insert * 0.42), 5.4 - insert * 0.95, 0.22, ['#ff6b4a', '#ffd23a', '#3ecf9b', '#19c4ff', '#ff85b8'][insert]!);
+    }
+    for (let screw = 0; screw < 12; screw++) {
+      drawCircle(side * reach, -TABLE_HALF.z + 1.4 + screw * 2.2, 0.17, '#2a1656');
+      drawCircle(side * reach, -TABLE_HALF.z + 1.4 + screw * 2.2, 0.12, '#c9d4e6');
+    }
+  }
+  write('FLY GIRLS', 0, 2.1, 1.25, '#ffd23a');
+  write('EXTRABALL', 0, 3.5, 0.62, '#fff3dc');
+  for (const [x, z, size] of [[-2.2, 6.4, 0.9], [2.2, 6.4, 0.9], [-7, 8.6, 0.8], [7, 8.6, 0.8], [0, -11.4, 1.1]] as const) write('★', x, z, size, '#ffd23a');
+  context.lineWidth = scale * 0.12;
+  context.strokeStyle = 'rgba(255, 243, 220, 0.55)';
+  for (const away of [4.4, 5]) {
+    context.beginPath();
+    context.ellipse(...toPicture(0, 2.6), (away + 1.6) * scale, (away - 2.4) * scale, 0, 0, Math.PI * 2);
+    context.stroke();
+  }
   // Hazard stripes at the end where the floor stops
   const [, edge] = toPicture(0, TABLE_HALF.z - 1.1);
   for (let stripe = -1; stripe < 26; stripe++) {
