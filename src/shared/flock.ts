@@ -91,6 +91,7 @@ export function moveFlock({ level, state, from, to, birds, onEvents }: Flight): 
       else if ((brain.steps + member.id) % STEPS_PER_THOUGHT === 0) {
         brain.controls = steerBot({ level, state, bot: brain, body, pilotId: member.id, place: member.place, score: member.score, courseTime, neighbors, everybody });
       }
+      body.pace = level.getPace?.(member.score) ?? 1;
       stepBody(level, body, brain.controls, courseTime, state, neighbors);
       Object.assign(member.neighbor, { facing: body.facing, action: body.isOut ? 'ride' : body.action });
       member.neighbor.position = body.position;

@@ -1,5 +1,6 @@
 import { getShoveWait } from '../../shared/body.ts';
 import type { Body } from '../../shared/body.ts';
+import { getWave } from '../../shared/levels/alarm.ts';
 import { LEVELS } from '../../shared/levels/index.ts';
 import { RING_GOAL } from '../../shared/levels/rings.ts';
 import { SIGNS } from '../../shared/levels/signal.ts';
@@ -88,15 +89,20 @@ export class Hud {
     const { secondsLeft, courseTime, standings, place, puffWait } = facts;
     const { course, goal } = LEVELS[room.level];
     const isRace = course !== null;
-    setText('#timer', formatSeconds(secondsLeft));
-    find('#timer').classList.toggle('short', secondsLeft < HURRY_SECONDS);
+    // Where alarm clocks are going around, only the next ringing counts.
+    const wave = goal === 'alarm' ? getWave(courseTime) : null;
+    const clock = wave ? wave.rings - courseTime : secondsLeft;
+    setText('#timer', formatSeconds(clock));
+    find('#timer').classList.toggle('short', wave !== null || clock < HURRY_SECONDS);
     // The last game is not over with the clock but with the last but one.
-    find('#timer').hidden = goal === 'last';
+    find('#timer').hidden = goal === 'last' || (goal === 'alarm' && !wave);
     const own = room.pilots.find((pilot) => pilot.id === this.pilotId);
     const isFlying = own !== undefined && own.isIn && own.outAfter === null && own.finishedAfter === null;
     this.showPips(isFlying && goal === 'rings' ? own.score : null);
-    setText('#place', place !== null ? `Platz ${place}` : isFlying && goal === 'scarf' ? (own.score > 0 ? 'Mit Schal' : 'Kein Schal') : '');
-    find('#place').classList.toggle('golden', isFlying && goal === 'scarf' && own.score > 0);
+    const hasThing = isFlying && own.score > 0;
+    setText('#place', place !== null ? `Platz ${place}` : isFlying && goal === 'scarf' ? (hasThing ? 'Mit Schal' : 'Kein Schal') : goal === 'alarm' && hasThing ? 'Wecker!' : '');
+    find('#place').classList.toggle('golden', goal === 'scarf' && hasThing);
+    find('#place').classList.toggle('hot', goal === 'alarm' && hasThing);
     const arrived = standings.filter(({ view }) => view.finishedAfter !== null).length;
     const remaining = standings.filter(({ view }) => view.outAfter === null).length;
     const scarves = standings.filter(({ view }) => view.score > 0).length;
@@ -132,6 +138,8 @@ export class Hud {
       const distance = ownDistance ?? -100;
       return level.course.sections.find((section) => distance > section.from - 6 && distance < section.from + 9)?.hint ?? '';
     }
+    const own = room.pilots.find((pilot) => pilot.id === this.pilotId);
+    if (level.goal === 'alarm' && own && own.score > 0) return 'Fang jemanden, dann hast du ihn los';
     if (sign !== null) return `Schnell auf ${SIGNS[sign]!.name}!`;
     return courseTime < 9 ? level.hint : '';
   }
@@ -266,6 +274,7 @@ function describeRule({ level, groupSize }: RoomView): string {
     case 'stay': return `Wer nach ${clock} noch oben ist, ist weiter`;
     case 'scarf': return `Wer nach ${clock} einen Schal trägt, ist weiter`;
     case 'rings': return `Wer in ${clock} ${RING_GOAL} Ringe holt, ist weiter`;
+    case 'alarm': return 'Wer beim Klingeln einen Wecker hat, fliegt raus';
     case 'last': return `${groupSize} fliegen, die Letzte gewinnt`;
   }
 }

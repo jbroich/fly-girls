@@ -47,9 +47,9 @@ const OTHER_END_SECONDS = 1.3;
 /** After a round everybody dances for a moment, then the curtain closes. */
 const CHEER_SECONDS = 2.5;
 /** The last seconds of a clock that somebody runs against, when the music gets faster. */
-const HURRY_SECONDS: Record<Goal, number> = { arrive: 25, rings: 20, scarf: 15, stay: 0, last: 0 };
+const HURRY_SECONDS: Record<Goal, number> = { arrive: 25, rings: 20, scarf: 15, stay: 0, alarm: 0, last: 0 };
 /** What the end means for whoever did not make it, but has not fallen either. */
-const MISSED: Record<Goal, string> = { arrive: 'Zu spät!', rings: 'Zu wenig Ringe!', scarf: 'Kein Schal!', stay: 'Raus!', last: 'Raus!' };
+const MISSED: Record<Goal, string> = { arrive: 'Zu spät!', rings: 'Zu wenig Ringe!', scarf: 'Kein Schal!', stay: 'Raus!', alarm: 'Raus!', last: 'Raus!' };
 /** This part of every frame may go into preparing the next level, and at least so many milliseconds. */
 const WARM_UP = { share: 0.35, least: 7 };
 /** From here on a fall is over, and the camera stays above. */
@@ -267,6 +267,11 @@ async function start(): Promise<void> {
       // Whoever falls in the last moment still gets further if the others have fallen before her.
       const isThrough = room !== null && rank <= room.reserve;
       if (view && !isOwn && !view.isBot && !isThrough) hud.showToast(`${view.name} ist raus`);
+      if (level.goal === 'alarm' && position) {
+        effects.addImpact(position, isOwn ? 40 : 18);
+        effects.addDust(position, 10, 1.6);
+        feedback.say('ringing', position);
+      }
       if (!isOwn) return;
       sound.play(isThrough ? 'finish' : 'out');
       showForAMoment(isThrough ? 'Gerade so!' : 'Raus!');
@@ -318,10 +323,11 @@ async function start(): Promise<void> {
     if (scene === 'menu' && previous?.firstLevel !== next.firstLevel) prepareNextLevel(next);
   }
 
-  /** A ring more, or a scarf that has changed its owner. */
+  /** A ring more, or a scarf or an alarm clock that has changed its owner. */
   function showScore(own: PilotView, before: number): void {
     if (own.score === before) return;
     const position = crew.getPose(pilotId)?.position;
+    if (level.goal === 'alarm') return showClock(own, position);
     if (own.score < before) {
       sound.play('robbed');
       director.shakeBy(0.35);
@@ -333,6 +339,23 @@ async function start(): Promise<void> {
       return showForAMoment('Schal!', 900);
     }
     if (position) feedback.gain(own.score - before, own.score, position);
+  }
+
+  function showClock({ score, outAfter }: PilotView, position: Vec3 | undefined): void {
+    // When it rings, that is news enough.
+    if (outAfter !== null || !position) return;
+    if (score === 0) {
+      feedback.say('away', position);
+      effects.addConfetti(position, 40);
+      sound.play('scarf');
+      return showForAMoment('Weg damit!', 900);
+    }
+    feedback.say('hot', position);
+    sound.play('robbed');
+    director.shakeBy(0.4);
+    hud.flash(0.7);
+    input.rumble(0.8, 160);
+    showForAMoment('Wecker!', 1300);
   }
 
   /** What the end of a round means for the own pilot, right where she is. */
@@ -437,6 +460,7 @@ async function start(): Promise<void> {
     const neighbors = crew.findNeighbors(room.pilots, body.position);
     leftOver = Math.min(leftOver + seconds, 0.25);
     const checkpointBefore = body.checkpointIndex;
+    body.pace = level.getPace?.(findView(pilotId)?.score ?? 0) ?? 1;
     let before = { ...body.position };
     while (leftOver >= STEP) {
       leftOver -= STEP;

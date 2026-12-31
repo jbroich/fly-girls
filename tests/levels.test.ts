@@ -40,7 +40,7 @@ for (const level of levels) {
 const deadly = levels.filter(({ goal }) => goal === 'stay' || goal === 'last');
 
 test('a fall is the end where staying up is what counts', () => {
-  assert.equal(deadly.length, 6);
+  assert.equal(deadly.length, 8);
   for (const level of deadly) {
     const state = level.createState(5, 36);
     const body = createBody(level, state, 3);

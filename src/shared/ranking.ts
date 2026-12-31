@@ -18,7 +18,7 @@ export function hasMadeIt(level: Level, { finishedAfter, outAfter, rank, score }
   if (rank > 0 && rank <= reserve) return true;
   switch (level.goal) {
     case 'last': return false;
-    case 'stay': return outAfter === null;
+    case 'stay': case 'alarm': return outAfter === null;
     case 'scarf': return score > 0;
     default: return finishedAfter !== null;
   }

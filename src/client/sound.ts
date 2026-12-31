@@ -3,7 +3,7 @@ import { MusicPlayer } from './music.ts';
 
 /* All effects are made here, only the music is recorded. */
 
-export type Effect = 'jump' | 'land' | 'hit' | 'glide' | 'dive' | 'fall' | 'bounce' | 'bump' | 'spring' | 'shove' | 'shoved' | 'respawn' | 'checkpoint' | 'finish' | 'tick' | 'go' | 'click' | 'win' | 'lose' | 'out' | 'puff' | 'warn' | 'backfire' | 'thunder' | 'door' | 'stamp' | 'signal' | 'drop' | 'ready' | 'switch' | 'ring' | 'scarf' | 'robbed' | 'punch' | 'smack' | 'siren' | 'crate';
+export type Effect = 'jump' | 'land' | 'hit' | 'glide' | 'dive' | 'fall' | 'bounce' | 'bump' | 'spring' | 'shove' | 'shoved' | 'respawn' | 'checkpoint' | 'finish' | 'tick' | 'go' | 'click' | 'win' | 'lose' | 'out' | 'puff' | 'warn' | 'backfire' | 'thunder' | 'door' | 'stamp' | 'signal' | 'drop' | 'ready' | 'switch' | 'ring' | 'scarf' | 'robbed' | 'punch' | 'smack' | 'siren' | 'crate' | 'pling' | 'splash' | 'tock' | 'alarm' | 'crunch' | 'blower';
 
 export interface Playing {
   /** 1 for what happens to the own pilot, less for everything further away. */
@@ -180,6 +180,24 @@ export class Sound {
       case 'crate':
         this.playTone('sine', 95, 45, 0.24, 0.5);
         return this.playNoise(420, 120, 0.3, 0.35);
+      case 'pling':
+        this.playTone('square', 988, 1318, 0.07, 0.07);
+        this.playTone('square', 1318, 1318, 0.22, 0.08, 0.07);
+        return this.playTone('triangle', 196, 98, 0.1, 0.3);
+      case 'splash':
+        this.playNoise(900, 3800, 0.45, 0.34);
+        return this.playNoise(3200, 1400, 0.7, 0.16, 0.12);
+      case 'tock': return this.playTone('square', 1180, 900, 0.035, 0.09);
+      case 'alarm':
+        for (let stroke = 0; stroke < 16; stroke++) this.playTone('square', stroke % 2 ? 1480 : 1760, stroke % 2 ? 1480 : 1760, 0.06, 0.1, stroke * 0.055);
+        this.playTone('sine', 150, 38, 0.5, 0.6);
+        return this.playNoise(1500, 240, 0.4, 0.4);
+      case 'crunch':
+        this.playNoise(1900, 500, 0.09, 0.4);
+        return this.playNoise(2600, 700, 0.1, 0.34, 0.08);
+      case 'blower':
+        this.playTone('sawtooth', 392, 440, 0.34, 0.09);
+        return this.playTone('square', 196, 220, 0.34, 0.06);
       case 'win': return playNotes([0, 4, 7, 12, 7, 12, 16], 0.12, 0.22);
       case 'lose': return playNotes([4, 2, 0, -5], 0.18, 0.2);
     }

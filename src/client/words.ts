@@ -6,7 +6,7 @@ import { PALETTE } from './palette.ts';
 
 const LOOKS = {
   ouch: ['AUTSCH!', PALETTE.coral], oof: ['UFF!', PALETTE.coral], smack: ['ZACK!', PALETTE.sun], pow: ['WUMMS!', PALETTE.sun], bonk: ['BONK!', PALETTE.mint],
-  boing: ['BOING!', PALETTE.mint], one: ['+1', PALETTE.sun], two: ['+2', '#ff7da0'], hot: ['HEISS!', PALETTE.coral], away: ['WEG DAMIT!', PALETTE.mint],
+  boing: ['BOING!', PALETTE.mint], one: ['+1', PALETTE.sun], two: ['+2', '#ff7da0'], hot: ['HEISS!', PALETTE.coral], away: ['WEG DAMIT!', PALETTE.mint], ringing: ['RIIING!', PALETTE.sun], splash: ['PLATSCH!', '#7fdcf5'],
 } as const;
 export type Word = keyof typeof LOOKS;
 const WORDS = Object.keys(LOOKS) as Word[];

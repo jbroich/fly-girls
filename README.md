@@ -7,7 +7,7 @@ A party game for up to 100 pilots in the browser, everybody against everybody. L
 Four rounds from sunrise into the night. The clock decides who gets further:
 
 - In a race, whoever is not at the finish when the time is up has to leave.
-- In the other games, whoever is still up, wears a scarf or has enough rings when the time is up gets further.
+- In the other games, whoever is still up, wears a scarf, has enough rings or never had an alarm clock when it rang gets further.
 - In the final, only the last one who is still up wins. She gets golden wings until the next day is over.
 
 If a round goes badly for almost everybody, the best quarter gets further anyway, so there is always a final. With 100 bots, 60 to 75 are left after the race, 20 to 50 after the second round, and 7 to 20 reach the final.
@@ -16,10 +16,10 @@ Nobody has to press a button in between: after a round everybody dances for a mo
 
 | Round | Game |
 |---|---|
-| 1 | Morgenflug or Wolkenflucht |
-| 2 | Luftschraube, Rollfeld or Schaljagd |
-| 3 | Sperrgepäck, Funkzeichen or Ringflug |
-| 4 | Gewitternacht or Lampionnacht |
+| 1 | Morgenflug, Wolkenflucht or Waschstraße |
+| 2 | Luftschraube, Rollfeld, Schaljagd or Flipper |
+| 3 | Sperrgepäck, Funkzeichen, Ringflug or Weckeralarm |
+| 4 | Gewitternacht, Lampionnacht or Luftschlange |
 
 Chance picks one of them for every round.
 
@@ -55,19 +55,35 @@ A thundercloud rises from below and is the clock. Whoever falls comes back at th
 | Gebläse | Fans blow pilots up to the next ledge, and take breaks |
 | Boxtreppe | A boxing glove trembles beside every step, then shoots across |
 
+### Waschstraße: a race through a machine that washes planes
+
+Whoever falls comes back at the last checkpoint. The race lasts 68 seconds.
+
+| Section | What happens |
+|---|---|
+| Einseifer | A slope full of soap, on which nobody can stop, with sponges that glide from side to side |
+| Bürstenwald | Four rows of brushes that wander while they turn |
+| Walzen | Two brushes across the whole course that come down again and again |
+| Entenbecken | Rubber ducks swim past in three lanes, jump from one to the next |
+| Spülgang | Jets of water sweep everybody off, they drip before they come |
+| Schaumberg | Up a hill of soap while balls of foam roll down |
+
 ### Games in which a fall is the end
 
 - **Luftschraube:** the nose of a giant plane that stands upright in the air. Jump over the lower blade, stay below the upper one. The pistons of the engine lift pilots up, backfires shoot through the floor, the lower blade turns around now and then, and the outer rings drop one after the other.
 - **Rollfeld:** six drums turn against each other, faster and faster. Run against them and jump over the bars. An arrow in front of every drum shows its direction and blinks before it changes.
+- **Flipper:** a pinball table that leans towards its open end, more and more. Steel balls roll down between the bumpers, and there are more of them all the time. Run uphill and get out of their way. The flippers throw up whoever has slid too far down. The way of the balls comes from the seed of the round, so it is the same for everybody and nothing about it has to be sent.
 - **Funkzeichen:** the tower calls a sign, and shortly afterwards all other tiles fall. Later, the signs are covered when the call comes.
 - **Sperrgepäck:** the floor is a belt that carries everybody towards the edge, and out of the scanner come walls of luggage that knock pilots over. Find the gap or jump over the flat suitcases. The belt shifts up three times.
 - **Gewitternacht:** the final on a raft that hangs under an airship in a thunderstorm. It leans to where most pilots stand. Mats light up before lightning strikes them, and then they are gone.
 - **Lampionnacht:** the final on four floors of paper lanterns. A lantern lights up under the first step and burns out a second later. Whoever falls lands on the next floor, below the last one there is nothing. After a while, lanterns also go out by themselves.
+- **Luftschlange:** the final on a dance floor that paper snakes eat up, one, two or three of them. They are after whoever is close, and the tiles they want next tremble in red. Their heads knock pilots over, their backs throw them up. In the beginning the floor grows back, later it does not, and then it also falls from the outside to the inside.
 
 ### Games in which a fall only costs time
 
 - **Schaljagd:** golden scarves for a bit more than half of the group, on a square with a carousel, springs, balconies and turnstiles. A shove takes the scarf of whoever is hit, and arms are ready again much sooner here. A new scarf is safe for a moment. Whoever falls loses hers to the closest pilot without one. After 45 seconds, those who wear one get further.
 - **Ringflug:** golden rings hang above and between seven islands. Some take a jump on the spot, arrows on the floor show the way through the others. Every ring belongs to the first one who flies through it and comes back after a while. The ones with wings high above the fan in the middle count twice. Whoever has seven within 55 seconds is through.
+- **Weckeralarm:** on the face of a giant clock, some get an alarm clock and only get rid of it by catching somebody else. Those who have one are a little faster. When it rings, whoever still has one is thrown out. That happens five times. The hands sweep over the floor, cogs turn, and bells and springs throw pilots around.
 
 ## Controls
 
@@ -120,9 +136,9 @@ The package has to be public, because the hub pulls images without credentials.
 | Join a running server without a hub 50 times | `HOSTS=1 COPIES=50 node tools/autopilot.ts http://localhost:8080` |
 
 - `src/shared`: levels, physics, bots, room. Runs in the server and in the browser. Moving obstacles are functions of the time since the start, so nothing about them has to be sent.
-  - `level.ts`: what a level is for physics, bots and picture. `LevelState` holds the little that players change: cushions and doors, rings and lanterns, the tilt of the raft, gusts.
+  - `level.ts`: what a level is for physics, bots and picture. `LevelState` holds the little that players change: cushions and doors, rings and lanterns, the bites of the snakes, the tilt of the raft, gusts.
   - `levels/`, `bots/`: one file per level each, for its shape and for how bots play it. `bots/mood.ts` is what bots do while nothing threatens them: stroll, hop and go after each other.
-  - `rules/`: how the room judges a race, scarves, rings and a game in which a fall is the end, and what is special about the storm.
+  - `rules/`: how the room judges a race, scarves, rings, alarm clocks and a game in which a fall is the end, what is special about the storm, and where the snakes go.
   - `ranking.ts`: places, and who gets further.
   - `flock.ts`: moves all bots. Everybody only looks at those in the cells around her, and a third of the bots thinks in every step.
   - `change.ts`, `wire.ts`: the room is sent once and then only its differences, and movements travel as bytes.
@@ -134,7 +150,7 @@ The package has to be public, because the hub pulls images without credentials.
   - `crew.ts`: where all pilots are and who is drawn. `pilot.ts` moves the limbs of one, `figure.ts` has the shapes.
   - `crowd.ts`: draws all pilots together, one call per part of the body. The closest ones have all details.
   - `camera.ts`: follows the own pilot or the one she watches.
-  - `world/`: `world.ts` is the scene with light and sky, and brings the next level to the graphics card in small steps before anybody sees it, `place.ts` what all levels have in common, and then one file per level. `toys.ts` and `gadgets.ts` have the shapes of things that move. `arena.ts` surrounds the round ones with stands, garlands and inflated pilots. `islands.ts` builds the islands: humming tops with a lawn, a propeller and a little scene each.
+  - `world/`: `world.ts` is the scene with light and sky, and brings the next level to the graphics card in small steps before anybody sees it, `place.ts` what all levels have in common, and then one file per level. `toys.ts`, `gadgets.ts` and `novelties.ts` have the shapes of things that move. `arena.ts` surrounds the round ones with stands, garlands and inflated pilots. `islands.ts` builds the islands: humming tops with a lawn, a propeller and a little scene each.
   - `sky.ts`: a `Weather` holds the colors of sky, sun, haze and clouds, so every level has its own time of day. Every cloud in the atlas is lit from six sides, and the shader mixes them for any position of the sun.
   - `materials.ts`: one lacquer for everything. `paint` in `shapes.ts` gives every part its color and its finish, such as metal, leather or cloth.
   - `picture.ts`: glow and resolution. On a slow device it first draws fewer pixels and then leaves out the glow.

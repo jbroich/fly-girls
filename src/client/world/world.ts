@@ -8,17 +8,21 @@ import { createLacquer, setAmbience } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
 import { Sky } from '../sky.ts';
 import { createBanner } from '../textures.ts';
+import { AlarmPlace } from './alarm.ts';
 import { ClimbPlace } from './climb.ts';
 import { LanternsPlace } from './lanterns.ts';
 import { LuggagePlace } from './luggage.ts';
 import { MorningPlace } from './morning.ts';
+import { PinballPlace } from './pinball.ts';
 import type { Moment, Place } from './place.ts';
 import { RingsPlace } from './rings.ts';
 import { RollersPlace } from './rollers.ts';
 import { RotorPlace } from './rotor.ts';
 import { ScarfPlace } from './scarf.ts';
 import { SignalPlace } from './signal.ts';
+import { SnakePlace } from './snake.ts';
 import { StormPlace } from './storm.ts';
+import { WashPlace } from './wash.ts';
 
 /** Half the width of the area around the own pilot that has shadows, in meters. */
 const SHADOW_RANGE = 25;
@@ -29,10 +33,10 @@ const HIDDEN_LAYER = 5;
 const WARM_UP_PART = 4;
 
 const PLACES: Record<LevelId, new () => Place> = {
-  morning: MorningPlace, climb: ClimbPlace,
-  rotor: RotorPlace, rollers: RollersPlace, scarf: ScarfPlace,
-  signal: SignalPlace, luggage: LuggagePlace, rings: RingsPlace,
-  storm: StormPlace, lanterns: LanternsPlace,
+  morning: MorningPlace, climb: ClimbPlace, wash: WashPlace,
+  rotor: RotorPlace, rollers: RollersPlace, scarf: ScarfPlace, pinball: PinballPlace,
+  signal: SignalPlace, luggage: LuggagePlace, rings: RingsPlace, alarm: AlarmPlace,
+  storm: StormPlace, lanterns: LanternsPlace, snake: SnakePlace,
 };
 
 /** The scene with sky and light, and in it the place of the current level. */

@@ -8,13 +8,13 @@ import type { Solid } from './solid.ts';
  * browsers therefore agree on every obstacle, and only what players change has to be sent.
  */
 
-export type LevelId = 'morning' | 'climb' | 'rotor' | 'rollers' | 'scarf' | 'signal' | 'luggage' | 'rings' | 'storm' | 'lanterns';
+export type LevelId = 'morning' | 'climb' | 'wash' | 'rotor' | 'rollers' | 'scarf' | 'pinball' | 'signal' | 'luggage' | 'rings' | 'alarm' | 'storm' | 'lanterns' | 'snake';
 
 /**
  * What gets somebody further: to arrive in time, not to fall until the end, to be the last one, to wear a
- * scarf when the clock runs out, or to collect enough rings.
+ * scarf when the clock runs out, to collect enough rings, or not to have an alarm clock whenever they ring.
  */
-export type Goal = 'arrive' | 'stay' | 'last' | 'scarf' | 'rings';
+export type Goal = 'arrive' | 'stay' | 'last' | 'scarf' | 'rings' | 'alarm';
 
 export interface Checkpoint {
   distance: number;
@@ -124,6 +124,8 @@ export interface Level {
   /** The solids that could touch a pilot at this point. */
   findSolidsNear(point: Vec3): readonly Solid[];
   getWind(point: Vec3, courseTime: number, state: LevelState): { x: number; z: number };
+  /** How much faster than usual a pilot runs, given what she has collected. */
+  getPace?(score: number): number;
   /** How fast the air rises here, in meters per second. */
   getUpdraft?(point: Vec3, courseTime: number, state: LevelState): number;
   /** A blow that hits the point within the last step. */

@@ -28,6 +28,8 @@ const PERSON_LABEL_REACH = 45;
 const MOST_BOT_LABELS = 6;
 /** The way from the finish line to the place where she watches the others. */
 const REST_SECONDS = 0.95;
+/** So long one sees whoever is thrown out by an alarm clock. */
+const CATAPULT_SECONDS = 1.9;
 /** So many stand together after a round. */
 const MOST_ON_STAGE = 48;
 
@@ -152,6 +154,9 @@ export class Crew {
       if (level.id === 'storm' && isRider(view)) {
         pilot.isShown = true;
         showRider(pilot, view, moment);
+      } else if (level.goal === 'alarm' && view.isOnline && view.outAfter !== null && courseTime < view.outAfter + CATAPULT_SECONDS) {
+        pilot.isShown = true;
+        catapult(pilot, Math.max(0, courseTime - view.outAfter));
       } else if (!view.isIn || !view.isOnline || view.outAfter !== null) pilot.isShown = false;
       else {
         pilot.isShown = true;
@@ -202,8 +207,8 @@ export class Crew {
         const hasLost = !view.isIn;
         const flight = hasLost ? Math.max(0, seconds - 0.35 - (view.place % 10) * 0.05) : 0;
         const floor = flight > 0 ? null : findFloor(level, { ...pose.position, y: pose.position.y + 0.6 }, courseTime, state);
-        // Without a floor she is on her wings, unless a last lantern carries her.
-        const isInAir = !hasLost && !floor && level.id !== 'lanterns';
+        // Without a floor she is on her wings, unless a last lantern or tile carries her.
+        const isInAir = !hasLost && !floor && level.id !== 'lanterns' && level.id !== 'snake';
         pilot.restFrom ??= { position: { ...pose.position, y: floor?.point.y ?? Math.max(pose.position.y, level.getFallHeight(courseTime, 0) + CAUGHT_ABOVE) }, at: 0 };
         const { x, y, z } = pilot.restFrom.position;
         pilot.pose = createPose({ x, y: y + 13 * flight ** 2, z: z + 5 * flight ** 2 }, {
@@ -331,6 +336,19 @@ function showRider(pilot: PilotOnScreen, { place }: PilotView, { courseTime, sta
 }
 
 /** Behind the finish she does not run on: one hop to her place, then she watches how the others arrive. */
+/** Up, away from the middle, and head over heels. */
+function catapult(pilot: PilotOnScreen, seconds: number): void {
+  pilot.restFrom ??= { position: { ...pilot.pose.position }, at: 0 };
+  const { x, y, z } = pilot.restFrom.position;
+  const away = Math.hypot(x, z) || 1;
+  const way = seconds * 13;
+  const [directionX, directionZ] = [x / away, z / away];
+  pilot.pose.position = { x: x + directionX * way, y: Math.max(y - 40, y + 21 * seconds - 8 * seconds ** 2), z: z + directionZ * way };
+  pilot.pose.velocity = { x: directionX * 13, y: 21 - 16 * seconds, z: directionZ * 13 };
+  pilot.pose.facing += 0.24;
+  Object.assign(pilot.pose, { action: 'tumble', isGrounded: false });
+}
+
 function goToRest(pilot: PilotOnScreen, view: PilotView, level: Level, courseTime: number): void {
   // Whoever has just joined finds everybody already in their places.
   pilot.restFrom ??= { position: { ...pilot.pose.position }, at: pilot.pose.position.y < -50 ? -Infinity : courseTime };

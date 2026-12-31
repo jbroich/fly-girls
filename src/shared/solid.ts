@@ -16,7 +16,11 @@ export type SolidLook =
   | 'wall' | 'door' | 'stamp' | 'raft' | 'lawn' | 'hedge'
   | 'disc' | 'piston' | 'rotor' | 'tower' | 'roller' | 'bumper' | 'tile' | 'crate'
   | 'cabinet' | 'drawer' | 'record' | 'arm' | 'lift' | 'glove'
-  | 'plaza' | 'carousel' | 'balcony' | 'turnstile' | 'buoy' | 'lantern';
+  | 'plaza' | 'carousel' | 'balcony' | 'turnstile' | 'buoy' | 'lantern'
+  | 'soap' | 'sponge' | 'brush' | 'roofbrush' | 'duck' | 'foam'
+  | 'table' | 'tablewall' | 'popbumper' | 'sling' | 'flipper' | 'steelball'
+  | 'clockface' | 'clockrim' | 'clockhub' | 'clockhand' | 'cog' | 'bell'
+  | 'dancetile' | 'snakehead' | 'snakebody';
 
 export interface Solid {
   index: number;
@@ -29,6 +33,8 @@ export interface Solid {
   beltSpeed: number;
   /** The same along the z axis, for belts that get faster in the course of a round. */
   getDrift: ((courseTime: number) => number) | null;
+  /** How well feet hold on it, from 0 to 1. Less on something slippery. */
+  grip: number;
   /** How hard it throws a pilot it runs into. 0 only pushes. */
   knock: number;
   /** Throws up whoever steps on it, and forward if `forward` is not 0. */
@@ -51,7 +57,7 @@ export class SolidList {
     const reach = shape.kind === 'box'
       ? Math.hypot(shape.half.x, shape.half.y, shape.half.z)
       : Math.hypot(shape.radius * Math.max(1, shape.stretch ?? 1), shape.halfHeight);
-    this.solids.push({ moves: false, beltSpeed: 0, getDrift: null, knock: 0, launch: null, bounce: 0, touchable: -1, variant: 0, ...solid, reach, index: this.solids.length });
+    this.solids.push({ moves: false, beltSpeed: 0, getDrift: null, grip: 1, knock: 0, launch: null, bounce: 0, touchable: -1, variant: 0, ...solid, reach, index: this.solids.length });
   }
 
   addStatic(look: SolidLook, shape: Shape, position: Vec3, extra: Partial<Solid> = {}, rotation: Quaternion = NO_ROTATION): void {

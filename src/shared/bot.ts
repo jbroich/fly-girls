@@ -1,17 +1,21 @@
 import { BODY_RADIUS, RUN_SPEED, STEP, canShove } from './body.ts';
 import type { Body, Controls, Neighbor } from './body.ts';
+import { steerWithAlarm } from './bots/alarm.ts';
 import { steerInClimb } from './bots/climb.ts';
 import { steerOverLanterns } from './bots/lanterns.ts';
 import { steerInLuggage } from './bots/luggage.ts';
 import { createMood } from './bots/mood.ts';
 import type { Mood } from './bots/mood.ts';
 import { steerInMorning } from './bots/morning.ts';
+import { steerOnTable } from './bots/pinball.ts';
 import { steerToRings } from './bots/rings.ts';
 import { steerOnRollers } from './bots/rollers.ts';
 import { steerAroundRotor } from './bots/rotor.ts';
 import { steerForScarf } from './bots/scarf.ts';
 import { steerBySignal } from './bots/signal.ts';
+import { steerFromSnake } from './bots/snake.ts';
 import { steerInStorm } from './bots/storm.ts';
+import { steerInWash } from './bots/wash.ts';
 import { hasFloor } from './level.ts';
 import type { Level, LevelId, LevelState } from './level.ts';
 import { clamp, toLocal } from './math.ts';
@@ -97,10 +101,10 @@ export function createBot(random: () => number): Bot {
 }
 
 const STEERING: Record<LevelId, (situation: Situation) => Aim> = {
-  morning: steerInMorning, climb: steerInClimb,
-  rotor: steerAroundRotor, rollers: steerOnRollers, scarf: steerForScarf,
-  signal: steerBySignal, luggage: steerInLuggage, rings: steerToRings,
-  storm: steerInStorm, lanterns: steerOverLanterns,
+  morning: steerInMorning, climb: steerInClimb, wash: steerInWash,
+  rotor: steerAroundRotor, rollers: steerOnRollers, scarf: steerForScarf, pinball: steerOnTable,
+  signal: steerBySignal, luggage: steerInLuggage, rings: steerToRings, alarm: steerWithAlarm,
+  storm: steerInStorm, lanterns: steerOverLanterns, snake: steerFromSnake,
 };
 
 export function steerBot(situation: Situation): Controls {

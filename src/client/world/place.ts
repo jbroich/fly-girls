@@ -110,6 +110,7 @@ export function createMaterial(look: SolidLook): THREE.Material {
     case 'beam': return createMat('#35b6d6', '#5accec', '#f2fdff');
     case 'wall': return createMat('#2f7fe0', '#4c98f0', '#e8f3ff');
     case 'cabinet': return createMat('#e2574c', '#ee6b5c', '#ffe3d6');
+    case 'soap': return createLacquer({ map: createTiles('#6fd3f4', '#9be5fb', '#f4fdff'), roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.03 });
     case 'raft': return createMat('#ffffff', '#e9ecff', '#ffffff');
     case 'rail': case 'post': return createLacquer({ map: createStripes(PALETTE.coral, PALETTE.cream) });
     case 'barrier': return createLacquer({ map: createStripes(PALETTE.ink, PALETTE.sun) });
@@ -147,7 +148,7 @@ export interface Stand {
 const SMALL_STAND: Stand = { rows: 2, seats: 6, size: 1 };
 
 /** Moving things that a place draws itself, all of a kind together or in a way of its own. */
-const OWN_LOOKS: readonly SolidLook[] = ['raft', 'tile', 'crate', 'disc', 'stamp', 'wall', 'lawn', 'plaza', 'lantern'];
+const OWN_LOOKS: readonly SolidLook[] = ['raft', 'tile', 'crate', 'disc', 'stamp', 'wall', 'lawn', 'plaza', 'lantern', 'dancetile', 'snakehead', 'snakebody'];
 
 export abstract class Place {
   abstract readonly weather: Weather;

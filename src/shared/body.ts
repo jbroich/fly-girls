@@ -90,6 +90,8 @@ export interface Body {
   hasDived: boolean;
   checkpointIndex: number;
   place: number;
+  /** How fast she runs, 1 is as usual. */
+  pace: number;
   /** Has fallen off where a fall is the end, or has arrived. She does not move anymore. */
   isOut: boolean;
   events: BodyEvent[];
@@ -119,6 +121,7 @@ export function createBody(level: Level, state: LevelState, place: number): Body
     hasDived: false,
     checkpointIndex: 0,
     place,
+    pace: 1,
     isOut: false,
     events: [],
     touched: [],
@@ -277,11 +280,11 @@ export function stepBody(level: Level, body: Body, controls: Controls, courseTim
   // Running
   const length = Math.hypot(controls.moveX, controls.moveZ);
   // On the parachute she can only steer a little, so that nobody lands beside the platform.
-  const scale = (length > 1 ? 1 / length : 1) * RUN_SPEED * (body.action === 'respawn' ? 0.2 : 1);
+  const scale = (length > 1 ? 1 / length : 1) * RUN_SPEED * body.pace * (body.action === 'respawn' ? 0.2 : 1);
   if (canSteer) {
     const isBraking = (velocity.x - carrierX) * controls.moveX + (velocity.z - carrierZ) * controls.moveZ <= 0
-      || Math.hypot(velocity.x - carrierX, velocity.z - carrierZ) > length * RUN_SPEED;
-    const acceleration = body.isGrounded ? (isBraking ? BRAKE_ACCELERATION : GROUND_ACCELERATION) : AIR_ACCELERATION;
+      || Math.hypot(velocity.x - carrierX, velocity.z - carrierZ) > length * RUN_SPEED * body.pace;
+    const acceleration = body.isGrounded ? (isBraking ? BRAKE_ACCELERATION : GROUND_ACCELERATION) * (body.groundSolid?.grip ?? 1) : AIR_ACCELERATION;
     velocity.x = moveTowards(velocity.x, controls.moveX * scale + carrierX + wind.x, acceleration * STEP);
     velocity.z = moveTowards(velocity.z, controls.moveZ * scale + carrierZ + wind.z, acceleration * STEP);
     if (length > 0.15) body.facing = turnTowards(body.facing, Math.atan2(-controls.moveX, -controls.moveZ), TURN_SHARE);

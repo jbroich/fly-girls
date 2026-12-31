@@ -41,11 +41,11 @@ function pass(from: Pilot, to: Pilot, courseTime: number): void {
   to.safeUntil = courseTime + SAFE_SECONDS;
 }
 
-function measure([x, , z]: Motion, [otherX, , otherZ]: Motion): number {
+export function measure([x, , z]: Motion, [otherX, , otherZ]: Motion): number {
   return Math.hypot(otherX - x, otherZ - z);
 }
 
-function findClosest({ motion }: Pilot, others: readonly Pilot[]): Pilot | null {
+export function findClosest({ motion }: Pilot, others: readonly Pilot[]): Pilot | null {
   let closest: Pilot | null = null;
   for (const other of others) if (!closest || measure(motion, other.motion) < measure(motion, closest.motion)) closest = other;
   return closest;

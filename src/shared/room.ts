@@ -13,9 +13,11 @@ import { COLOR_COUNT, HAIR_COUNT, MAX_PILOTS, SKIN_COUNT, cleanName } from './pr
 import type { ClientMessage, Motion, Phase, PilotLook, RoomView, ServerMessage, Settings } from './protocol.ts';
 import { getReserve, hasMadeIt, rankPilots } from './ranking.ts';
 import { judgeRace } from './rules/race.ts';
+import { passClocks } from './rules/alarm.ts';
 import { collectRings } from './rules/rings.ts';
 import type { Pilot, Round } from './rules/round.ts';
 import { handOutScarves, passScarves } from './rules/scarf.ts';
+import { moveSnakes } from './rules/snake.ts';
 import { blowPuff, moveRaft } from './rules/storm.ts';
 import { judgeSurvival, takeOut } from './rules/survival.ts';
 
@@ -149,7 +151,7 @@ export class Room {
       motion: this.createStartMotion(place),
       motionAt: this.options.now(),
       puffedAt: 0,
-      safeUntil: 0,
+      safeUntil: 0, heldSince: 0,
       offlineSince: -Infinity,
       bot: brain ? { brain, body: createBody(this.level, this.state, place) } : null,
     });
@@ -319,7 +321,7 @@ export class Room {
       Object.assign(pilot.view, { place, checkpointIndex: 0, score: 0, finishedAfter: null, outAfter: null, rank: pilot.view.isIn ? 0 : pilot.view.rank });
       pilot.motion = this.createStartMotion(place);
       pilot.motionAt = this.startsAt;
-      pilot.puffedAt = pilot.safeUntil = 0;
+      pilot.puffedAt = pilot.safeUntil = pilot.heldSince = 0;
       if (pilot.bot) pilot.bot = { brain: createBot(this.options.random), body: createBody(this.level, this.state, place) };
     });
     if (this.level.goal === 'scarf') handOutScarves(flying);
@@ -333,6 +335,7 @@ export class Room {
       const round = this.createRound();
       this.judge(round);
       if (this.level.id === 'storm') moveRaft(round);
+      if (this.level.id === 'snake') moveSnakes(round);
       if (this.options.now() >= this.endsAt) this.finishRound();
     }
     // Without anybody there, the next round waits.
@@ -352,6 +355,7 @@ export class Room {
     if (course) judgeRace(round, course);
     else if (goal === 'scarf') passScarves(round);
     else if (goal === 'rings') collectRings(round);
+    else if (goal === 'alarm') passClocks(round);
     else judgeSurvival(round);
   }
 

@@ -13,7 +13,7 @@ export interface PilotLook {
 
 /** A whole flight day in which some have to leave after every round, or one game for practice. */
 export type Plan = 'day' | LevelId;
-export const PLANS: readonly Plan[] = ['day', 'morning', 'climb', 'rotor', 'rollers', 'scarf', 'signal', 'luggage', 'rings', 'storm', 'lanterns'];
+export const PLANS: readonly Plan[] = ['day', 'morning', 'climb', 'wash', 'rotor', 'rollers', 'scarf', 'pinball', 'signal', 'luggage', 'rings', 'alarm', 'storm', 'lanterns', 'snake'];
 /** More than any level has things that react to a touch. */
 export const MOST_TOUCHABLES = 700;
 export type Phase = 'lobby' | 'countdown' | 'running' | 'results' | 'closed';
@@ -36,7 +36,7 @@ export interface PilotView {
   /** Place on the start grid. */
   place: number;
   checkpointIndex: number;
-  /** What she has collected in this round: rings, or 1 if she wears a scarf. */
+  /** What she has collected in this round: rings, or 1 if she wears a scarf or has an alarm clock. */
   score: number;
   /** Seconds after the start signal when she arrived, or had all rings. */
   finishedAfter: number | null;

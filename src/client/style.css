@@ -111,6 +111,7 @@ kbd { display: inline-block; margin-right: 6px; padding: 2px 7px; border-radius:
 #facts #timer { font-size: 27px; font-weight: 900; padding: 2px 20px; background: var(--sun); box-shadow: 0 4px 0 var(--ink); }
 #facts #timer.short { background: var(--coral); animation: hurry 1s infinite; }
 #facts #place.golden { background: var(--sun); }
+#facts #place.hot { color: var(--cream); background: #d92a20; animation: hurry .5s infinite; }
 #facts #pips { display: flex; gap: 4px; padding: 7px 11px; }
 #pips i { width: 17px; height: 17px; border: 3px solid #16323d55; border-radius: 50%; }
 #pips i.full { border-color: var(--ink); background: radial-gradient(circle, var(--cream) 0 24%, var(--sun) 30%); animation: slam .4s cubic-bezier(.2, 1.8, .4, 1); }
@@ -126,7 +127,7 @@ kbd { display: inline-block; margin-right: 6px; padding: 2px 7px; border-radius:
 #big p, #title p { font: 750 18px/1.3 var(--text); letter-spacing: 0; -webkit-text-stroke: 0; color: var(--ink); padding: 7px 20px; border: var(--line); border-radius: 99px; background: var(--cream); animation: pop .4s .12s cubic-bezier(.2, 1.6, .4, 1) backwards; }
 #title { position: fixed; inset: auto 16px 9vh; display: grid; justify-items: center; gap: 10px; text-align: center; pointer-events: none; }
 /* The margin leaves room for letters that reach below the line. */
-#title h2 { font-size: clamp(42px, 9.5vw, 116px); margin-bottom: .14em; rotate: -2.5deg; filter: drop-shadow(0 .06em 0 var(--ink)); animation: slam .5s .15s cubic-bezier(.2, 1.6, .4, 1) backwards; }
+#title h2 { font-size: clamp(36px, 9.5vw, 116px); margin-bottom: .14em; rotate: -2.5deg; filter: drop-shadow(0 .06em 0 var(--ink)); animation: slam .5s .15s cubic-bezier(.2, 1.6, .4, 1) backwards; }
 #title #title-round { background: var(--coral); font: 900 17px var(--title); }
 #title #title-rule { background: var(--sun); }
 /* Nobody can steer yet, and on a phone the buttons would cover the name. */

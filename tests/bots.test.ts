@@ -43,7 +43,7 @@ function letBotsPlay(level: Level, groupSize: number, seed: number): Play {
   return { survived: 1 - falls.length / groupSize, falls, standing: standing / all };
 }
 
-for (const level of [LEVELS.rotor, LEVELS.rollers, LEVELS.signal, LEVELS.luggage]) {
+for (const level of [LEVELS.rotor, LEVELS.rollers, LEVELS.pinball, LEVELS.signal, LEVELS.luggage]) {
   test(`${level.id}: bots keep moving, some fall early and late, and some are still up at the end`, () => {
     const plays = [1, 2, 3].map((seed) => letBotsPlay(level, 40, seed));
     const survived = plays.reduce((sum, play) => sum + play.survived, 0) / plays.length;

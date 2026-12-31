@@ -10,8 +10,10 @@ export interface Pilot {
   motionAt: number;
   /** Course time of her last puff. */
   puffedAt: number;
-  /** Until this course time nobody can take her scarf. */
+  /** Until this course time nobody can take her scarf, or give her a clock. */
   safeUntil: number;
+  /** Since when she has her alarm clock. */
+  heldSince: number;
   /** Server time since when she is gone. */
   offlineSince: number;
   bot: { brain: Bot; body: Body } | null;
