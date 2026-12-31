@@ -47,23 +47,27 @@ async function play(link: string): Promise<void> {
     simulated = 0;
   }
 
+  function actAsHost({ pilots, phase, runCount }: RoomView): void {
+    if (!process.env.HOSTS || !pilots.find((pilot) => pilot.id === pilotId)?.isHost) return;
+    if (phase === 'lobby' && pilots.every((pilot) => pilot.isOnline)) send({ type: 'start' });
+    if (phase === 'results' && runCount >= Number(process.env.ROUNDS ?? 1)) send({ type: 'close' });
+  }
+
   socket.on('message', (content: Buffer, isBinary) => {
     const message = isBinary ? decodeMotions(new Uint8Array(content).buffer) : (JSON.parse(content.toString()) as ServerMessage);
     if (message.type === 'welcome') {
       pilotId = message.pilotId;
       offset = message.now - Date.now();
       room = message.room;
+      // Whoever joins last is not told about any change afterwards.
+      actAsHost(room);
     } else if (message.type === 'change' && room) {
       const next = applyChange(room, message.change);
       if (next.phase === 'countdown' && (room.phase !== 'countdown' || room.startsAt !== next.startsAt)) prepareRound(next);
       if (next.phase !== room.phase && pilotId === Math.min(...next.pilots.filter((pilot) => !pilot.isBot).map((pilot) => pilot.id))) console.log(next.phase, next.level, `${next.groupSize} fly, ${next.reserve} get further in any case`);
       room = next;
       if (room.phase === 'closed') socket.close();
-      const own = room.pilots.find((pilot) => pilot.id === pilotId);
-      if (process.env.HOSTS && own?.isHost) {
-        if (room.phase === 'lobby' && room.pilots.every((pilot) => pilot.isOnline)) send({ type: 'start' });
-        if (room.phase === 'results' && room.runCount >= Number(process.env.ROUNDS ?? 1)) send({ type: 'close' });
-      }
+      actAsHost(room);
     } else if (message.type === 'touch') state.touches[message.index] = message.courseTime;
     else if (message.type === 'state') Object.assign(state, message.change);
     else if (message.type === 'motions') {
