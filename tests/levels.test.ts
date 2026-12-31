@@ -5,7 +5,7 @@ import { hasFloor } from '../src/shared/level.ts';
 import type { Level } from '../src/shared/level.ts';
 import { LEVELS, planFlightDay } from '../src/shared/levels/index.ts';
 import { COLUMN_COUNT, getPiece } from '../src/shared/levels/luggage.ts';
-import { FINISH_START } from '../src/shared/levels/morning.ts';
+import { DOOR_WALLS, FINISH_START, HALF_WIDTH, ISLANDS, LAWN_DROP, getLawnReach } from '../src/shared/levels/morning.ts';
 import { ROLLER_COUNT, TURNS, getSurfaceSpeed } from '../src/shared/levels/rollers.ts';
 import {
   PISTON_COUNT, RING_RADII, getLowAngle, getLowSpeed, getOuterRing, getPistonAngle, getPistonHeight, getRingAge, getSafeRadius, getSalvos,
@@ -182,6 +182,38 @@ test('rollers turn around one by one', () => {
     for (const at of TURNS[roller]!) {
       assert.ok(getSurfaceSpeed(roller, at - 1) * getSurfaceSpeed(roller, at + 1) < 0);
       for (const other of [roller - 1, roller + 1]) for (const otherAt of TURNS[other] ?? []) assert.ok(Math.abs(otherAt - at) > 1.5, `${roller} and ${other}`);
+    }
+  }
+});
+
+test('the lawn beside the course carries, and one jump leads back up', () => {
+  const level = LEVELS.morning;
+  const state = level.createState(1, 100);
+  for (const { distance, top } of ISLANDS) {
+    for (const side of [-1, 1]) {
+      const body = createBody(level, state, 0);
+      body.position = { x: side * (HALF_WIDTH + 1.4), y: top + 1, z: -distance };
+      let time = 5;
+      for (; time < 7; time += STEP) stepBody(level, body, IDLE, time, state, []);
+      assert.ok(body.isGrounded && Math.abs(body.position.y - top + LAWN_DROP) < 0.05, `falls through the lawn at ${distance}`);
+      for (; time < 8.2; time += STEP) stepBody(level, body, { ...IDLE, moveX: -side, jump: time > 7.2 && time < 7.5 }, time, state, []);
+      assert.ok(Math.abs(body.position.x) < HALF_WIDTH && body.position.y > top - 0.05, `does not get up at ${distance}`);
+    }
+  }
+});
+
+test('nobody gets around the walls of doors on the lawn', () => {
+  const level = LEVELS.morning;
+  const state = level.createState(1, 100);
+  for (const wall of DOOR_WALLS) {
+    for (const side of [-1, 1]) {
+      for (let x = HALF_WIDTH + 0.6; x < getLawnReach(wall); x += 0.5) {
+        const body = createBody(level, state, 0);
+        body.checkpointIndex = 1;
+        body.position = { x: side * x, y: -LAWN_DROP, z: -(wall - 2) };
+        for (let time = 5; time < 9 && body.action !== 'respawn'; time += STEP) stepBody(level, body, { ...IDLE, moveZ: -1, jump: time % 1 < 0.8 }, time, state, []);
+        assert.ok(-body.position.z < wall, `${side * x} at ${wall}`);
+      }
     }
   }
 });

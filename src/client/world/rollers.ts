@@ -33,7 +33,7 @@ export class RollersPlace extends ArenaPlace {
 
   constructor() {
     super(ROLLERS_LEVEL, {
-      seatsAt: 27, islandsAt: 50, height: 2.2, podium: { x: 0, y: 0, z: 46 }, feet: [{ x: -21, y: -15, z: 0 }, { x: 21, y: -15, z: 0 }],
+      seatsAt: 27, islandsAt: 50, height: 2.2, podium: { x: 0, y: 0, z: 46 }, feet: [{ x: -21, y: -18, z: 0 }, { x: 21, y: -18, z: 0 }],
     });
     this.createSolids();
     for (const side of [-1, 1]) this.createSupport(side);
@@ -49,8 +49,8 @@ export class RollersPlace extends ArenaPlace {
   /** A motor on an island that holds the axle. It stands closer when fewer rollers turn. */
   private createSupport(side: number): void {
     const parts = [
-      createIsland({ width: 5.4, depth: 7.5, height: 7, hull: side < 0 ? 'cobalt' : 'coral', at: [side * 4.4, -9.05, 0] }),
-      block(2.4, 6.4, 5.4, 0.5, PALETTE.petrol, { at: [side * 2.4, -7, 0] }),
+      createIsland({ width: 5.4, depth: 7.5, height: 7, hull: side < 0 ? 'cobalt' : 'coral', at: [side * 4.4, -12.7, 0], hasLawn: false }),
+      block(2.4, 9.6, 5.4, 0.5, PALETTE.petrol, { at: [side * 2.4, -8.6, 0] }),
       block(2.8, 0.7, 5.9, 0.25, PALETTE.sun, { at: [side * 2.4, -4, 0] }),
       tube(1.5, 1.5, 2.6, PALETTE.steel, { at: [side * 0.9, -ROLLER_RADIUS, 0], turn: [0, 0, Math.PI / 2] }, 26),
       ring(1.5, 0.22, PALETTE.coral, { at: [side * 1.2, -ROLLER_RADIUS, 0], turn: [0, Math.PI / 2, 0] }),

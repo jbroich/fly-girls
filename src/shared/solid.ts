@@ -6,13 +6,14 @@ import type { LevelState } from './level.ts';
 
 export type Shape =
   | { kind: 'box'; half: Vec3 }
-  | { kind: 'cylinder'; radius: number; halfHeight: number };
+  /** `stretch` makes it longer along its z axis, for floors in the shape of an egg. */
+  | { kind: 'cylinder'; radius: number; halfHeight: number; stretch?: number };
 
 export type SolidLook =
   | 'runway' | 'deck' | 'checkpoint' | 'finish' | 'rail' | 'barrier'
   | 'propeller' | 'hub' | 'belt' | 'suitcase' | 'hatch'
   | 'cushion' | 'bridge' | 'beam' | 'windbreak' | 'ramp' | 'tyre' | 'post' | 'spring' | 'mailbag'
-  | 'wall' | 'door' | 'stamp' | 'raft'
+  | 'wall' | 'door' | 'stamp' | 'raft' | 'lawn' | 'hedge'
   | 'disc' | 'piston' | 'rotor' | 'tower' | 'roller' | 'bumper' | 'tile' | 'crate';
 
 export interface Solid {
@@ -45,7 +46,7 @@ export class SolidList {
     const { shape } = solid;
     const reach = shape.kind === 'box'
       ? Math.hypot(shape.half.x, shape.half.y, shape.half.z)
-      : Math.hypot(shape.radius, shape.halfHeight);
+      : Math.hypot(shape.radius * Math.max(1, shape.stretch ?? 1), shape.halfHeight);
     this.solids.push({ moves: false, beltSpeed: 0, knock: 0, launch: null, bounce: 0, touchable: -1, variant: 0, ...solid, reach, index: this.solids.length });
   }
 

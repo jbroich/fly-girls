@@ -3,7 +3,7 @@ import type { Aim, Situation } from '../bot.ts';
 import {
   BEAMS, BEAM_END, BRIDGES, BRIDGE_END, BRIDGE_START, CATAPULTS, CATAPULT_DISTANCE, CUSHIONS, DOORS_PER_WALL, DOOR_WALLS, FINISH_START, FIRST_BEAMS,
   FIRST_DOOR, HALF_WIDTH, MAILBAGS, MAILBAG_ROPE, RAMP_END, RAMP_START, STAMPS, STAMP_HALF, TYRE_LANES,
-  getDoorX, getMailbagAngle, getTyreLaneX, isBridgeSafe, isCushionThere, isStampSafe,
+  getCourseHeight, getDoorX, getMailbagAngle, getTyreLaneX, isBridgeSafe, isCushionThere, isStampSafe,
 } from '../levels/morning.ts';
 import { clamp } from '../math.ts';
 
@@ -14,6 +14,9 @@ export function steerInMorning(situation: Situation): Aim {
   const { level, state, bot, body, courseTime } = situation;
   const distance = -body.position.z;
   const aim = (x: number, targetDistance: number, mayStop = false): Aim => ({ x, z: -targetDistance, mayStop });
+
+  const isOnLawn = body.isGrounded && body.position.y < getCourseHeight(distance) - 0.4 && (Math.abs(body.position.x) > HALF_WIDTH - 0.3 || distance > LAST_CUSHION + 1.5);
+  if (isOnLawn) return climbBack(body.position.x, distance);
 
   const wall = DOOR_WALLS.findIndex((doorDistance) => distance > doorDistance - 5 && distance < doorDistance + 0.3);
   if (wall >= 0) {
@@ -60,6 +63,15 @@ export function steerInMorning(situation: Situation): Aim {
   // A leap over the line saves the last steps.
   if (distance > FINISH_START + 0.6) return { ...aim(body.position.x, distance + 4), dive: bot.cheek > 0.5 };
   return { ...aim(clamp(bot.laneX * 1.9, -HALF_WIDTH + 1.4, HALF_WIDTH - 1.4), distance + 4), ...(bot.random() < 0.012 ? { jump: true } : {}) };
+}
+
+/** Whoever has fallen onto the lawn beside or in front of a platform jumps up again. */
+function climbBack(x: number, distance: number): Aim {
+  const isBeside = Math.abs(x) > HALF_WIDTH - 0.3;
+  return {
+    x: isBeside ? Math.sign(x) * (HALF_WIDTH - 1.6) : x, z: -(distance + (isBeside ? 0.4 : 3)),
+    mayStop: false, mayJumpOff: false, jump: !isBeside || Math.abs(x) < HALF_WIDTH + 1.2,
+  };
 }
 
 function nearest(places: readonly number[], x: number): number {

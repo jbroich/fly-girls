@@ -141,7 +141,7 @@ export function findFloor(level: Level, point: Vec3, courseTime: number, state: 
     if (down.y > -0.5) continue;
     const depth = (local.y - (shape.kind === 'box' ? shape.half.y : shape.halfHeight)) / -down.y;
     const [x, z] = [local.x + down.x * depth, local.z + down.z * depth];
-    const isAbove = shape.kind === 'box' ? Math.abs(x) <= shape.half.x && Math.abs(z) <= shape.half.z : Math.hypot(x, z) <= shape.radius;
+    const isAbove = shape.kind === 'box' ? Math.abs(x) <= shape.half.x && Math.abs(z) <= shape.half.z : Math.hypot(x, z / (shape.stretch ?? 1)) <= shape.radius;
     // A little above the point still counts, because feet sink in when landing.
     if (!isAbove || depth < -0.35 || (floor && point.y - depth <= floor.point.y)) continue;
     floor = { point: { x: point.x, y: point.y - depth, z: point.z }, rotation: pose.rotation };
@@ -159,7 +159,7 @@ export function hasFloor(level: Level, point: Vec3, courseTime: number, state: L
     const { shape } = solid;
     const isAbove = shape.kind === 'box'
       ? Math.abs(local.x) < shape.half.x && Math.abs(local.z) < shape.half.z && Math.abs(local.y) < shape.half.y + 0.4
-      : Math.hypot(local.x, local.z) < shape.radius && Math.abs(local.y) < shape.halfHeight + 0.4;
+      : Math.hypot(local.x, local.z / (shape.stretch ?? 1)) < shape.radius && Math.abs(local.y) < shape.halfHeight + 0.4;
     if (isAbove) return true;
   }
   return false;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   BEAMS, BEAM_END, BRIDGE_END, BRIDGE_START, CATAPULT_DISTANCE, COURSE_END, CUSHION_CARRY, DOORS_PER_WALL, DOOR_HALF, DOOR_WALLS, FINISH_DISTANCE, FINISH_HEIGHT, FINISH_START,
-  FIRST_BEAMS, FIRST_DOOR, HALF_WIDTH, MAILBAGS, MAILBAG_PIVOT, MAILBAG_ROPE, MORNING_LEVEL, RAMP_END, RAMP_HEIGHT, RAMP_START, SECTIONS, STAMPS,
+  FIRST_BEAMS, FIRST_DOOR, HALF_WIDTH, ISLANDS, LAWN_DROP, MAILBAGS, MAILBAG_PIVOT, MAILBAG_ROPE, MORNING_LEVEL, RAMP_END, RAMP_HEIGHT, RAMP_START, SECTIONS, STAMPS,
   STAMP_HALF, START_LINE, TYRE_LANES, WIND_ZONES, getGust, getStampHeight, getTyreLaneX, isStampTrembling,
 } from '../../shared/levels/morning.ts';
 import { clamp, moveTowards } from '../../shared/math.ts';
@@ -14,23 +14,22 @@ import { ball, block, join, paint, pill, place, ring, tube } from '../shapes.ts'
 import { MORNING } from '../sky.ts';
 import type { CloudPlan, Raft } from '../sky.ts';
 import { createChecks, createPrint } from '../textures.ts';
-import { createBush, createIsland, getIsletDepth } from './islands.ts';
+import { createFlowers, createIsland, getIsletDepth } from './islands.ts';
 import type { Hull, Islet } from './islands.ts';
 import { Place, createMaterial, createSequence, createShell } from './place.ts';
 import type { Moment } from './place.ts';
 import { createBalloon, createBiplane, createCushion, createDoor, createSpring, createStamp } from './toys.ts';
 
-/** The islands that carry the course: distance, width, depth and height of the top. */
-const COURSE_ISLANDS: readonly (readonly [number, number, number, number])[] = [
-  [-2, 13, 15, 0], [19, 11.5, 11, 0], [46, 12, 14, 0], [76, 11, 4.4, 0], [102, 11, 4.4, 0], [116, 11.5, 11, 0], [159.8, 11, 3.8, 0], [188, 11, 5, RAMP_HEIGHT],
-  [FINISH_START + 9, 12.5, 10.5, FINISH_HEIGHT],
-];
-
+/** The audience sits too high for anybody to jump up to it. */
+const SEAT_HEIGHT = 2.3;
 /** Seats of the audience: distance, side and height. A cloud carries each of them. */
 const RAFTS: readonly Raft[] = ([
-  [14, 1, 0], [24, -1, 0.6], [45, 1, 0.8], [45, -1, 0.8], [66, -1, 0.8], [66, 1, 0.8], [89, 1, 0.6], [89, -1, 0.6], [115, 1, 0.8], [133, -1, 1.2],
-  [173, -1, 4.6], [173, 1, 4.6], [FINISH_START + 6, 1, FINISH_HEIGHT + 0.6], [FINISH_START + 6, -1, FINISH_HEIGHT + 0.6],
-] as const).map(([distance, side, height]) => ({ x: side * 14.6, y: height, z: -distance, turn: side > 0 ? Math.PI : 0 }));
+  [14, 1, 0], [24, -1, 0], [45, 1, 0], [45, -1, 0], [66, -1, 0], [66, 1, 0], [89, 1, 0], [89, -1, 0], [115, 1, 0], [133, -1, 0],
+  [173, -1, 3.4], [173, 1, 3.4], [FINISH_START + 6, 1, FINISH_HEIGHT], [FINISH_START + 6, -1, FINISH_HEIGHT],
+] as const).map(([distance, side, height]) => ({ x: side * 15.6, y: height + SEAT_HEIGHT, z: -distance, turn: side > 0 ? Math.PI : 0 }));
+
+/** Too far away from the lawn for a jump. */
+const TOWER_X = 26;
 
 /** The camera stays in front of this plane. */
 const HANGAR_WALL = 13.7;
@@ -51,7 +50,7 @@ const ISLETS: readonly Islet[] = ((): Islet[] => {
   return Array.from({ length: 14 }, (_, index) => {
     const side = index % 2 ? 1 : -1;
     const size = 4.6 + random() * 2.4;
-    return { x: side * (20.5 + size + random() * 15), y: -5 + random() * 12, z: -14 - index * 15 - random() * 6, size, turn: Math.atan2(-side * 0.75, 0.65) };
+    return { x: side * (24 + size + random() * 14), y: -5 + random() * 12, z: -14 - index * 15 - random() * 6, size, turn: Math.atan2(-side * 0.75, 0.65) };
   });
 })();
 const COURSE_HULL_HEIGHT = 8.5;
@@ -62,7 +61,7 @@ export class MorningPlace extends Place {
   readonly clouds: CloudPlan = {
     isRound: false,
     feet: [
-      ...COURSE_ISLANDS.map(([distance, , , top]) => ({ x: 0, y: top - 12.5, z: -distance })),
+      ...ISLANDS.map(({ distance, top }) => ({ x: 0, y: top - 12.5, z: -distance })),
       ...ISLETS.map(({ x, y, z, size }) => ({ x, y: y - getIsletDepth(size), z })),
     ],
     rafts: RAFTS,
@@ -110,16 +109,16 @@ export class MorningPlace extends Place {
   /** Grass and rock under the platforms, so that they are islands and not boards in the air. */
   private createIslands(): void {
     const parts: THREE.BufferGeometry[] = [];
-    COURSE_ISLANDS.forEach(([distance, width, depth, top], index) => {
-      parts.push(createIsland({ width, depth, height: COURSE_HULL_HEIGHT, hull: COURSE_HULLS[index % COURSE_HULLS.length]!, at: [0, top - 0.55, -distance] }));
-      for (let bush = 0; bush < 12; bush++) {
-        const angle = (bush / 12) * Math.PI * 2 + distance;
-        // Only beside the course, not on it.
-        if (Math.abs(Math.cos(angle)) * width < 9.6) continue;
-        parts.push(...createBush(Math.cos(angle) * width * 0.93, top - 0.6, -distance + Math.sin(angle) * depth * 0.9, 1 + (bush % 3) * 0.3, bush));
+    ISLANDS.forEach(({ distance, width, depth, top }, index) => {
+      parts.push(createIsland({ width, depth, height: COURSE_HULL_HEIGHT, hull: COURSE_HULLS[index % COURSE_HULLS.length]!, at: [0, top - LAWN_DROP, -distance] }));
+      for (let flower = 0; flower < 34; flower++) {
+        const angle = flower * 2.4;
+        const [x, away] = [Math.cos(angle) * width * 0.94, Math.sin(angle) * depth * 0.94];
+        // Only beside the course, where somebody can see them.
+        if (Math.abs(x) > HALF_WIDTH + 0.5) parts.push(...createFlowers([[x, away - distance]], top - LAWN_DROP, flower));
       }
     });
-    this.createIslets(ISLETS, COURSE_ISLANDS.map(([distance, width, depth, top]) => ({ x: 0, y: top - COURSE_HULL_HEIGHT - 1.75, z: -distance, size: Math.min(width, depth + 2), turn: 0 })));
+    this.createIslets(ISLETS, ISLANDS.map(({ distance, width, depth, top }) => ({ x: 0, y: top - COURSE_HULL_HEIGHT - 1.75, z: -distance, size: Math.min(width, depth + 2), turn: 0 })));
     // Scaffolding under everything between the islands
     for (const [from, to, spread] of [[62, 72, 6.6], [BRIDGE_END + 1, FIRST_BEAMS, 6.6], [FIRST_BEAMS + 8, FIRST_BEAMS + 9, 6.6]] as const) {
       for (let distance = from; distance <= to; distance += 4.3) {
@@ -255,10 +254,10 @@ export class MorningPlace extends Place {
     }
 
     // Tower and hangar
-    still.push(tube(2, 2.7, 13, PALETTE.cream, { at: [21, 2, -4] }, 24));
-    for (const height of [-1, 3, 7]) still.push(tube(2.52 - height * 0.05, 2.62 - height * 0.05, 1.2, PALETTE.coral, { at: [21, height, -4] }, 24));
-    still.push(tube(3.5, 2.7, 2.4, '#8fe0ee', { at: [21, 9.6, -4], finish: 'glass' }, 10), tube(1, 3.9, 1.3, PALETTE.coral, { at: [21, 11.5, -4] }, 10), ball(0.5, PALETTE.sun, { at: [21, 12.4, -4] }));
-    still.push(createIsland({ width: 6, depth: 6, height: 7, hull: 'mint', at: [21, -2.8, -4] }));
+    still.push(tube(2, 2.7, 13, PALETTE.cream, { at: [TOWER_X, 2, -4] }, 24));
+    for (const height of [-1, 3, 7]) still.push(tube(2.52 - height * 0.05, 2.62 - height * 0.05, 1.2, PALETTE.coral, { at: [TOWER_X, height, -4] }, 24));
+    still.push(tube(3.5, 2.7, 2.4, '#8fe0ee', { at: [TOWER_X, 9.6, -4], finish: 'glass' }, 10), tube(1, 3.9, 1.3, PALETTE.coral, { at: [TOWER_X, 11.5, -4] }, 10), ball(0.5, PALETTE.sun, { at: [TOWER_X, 12.4, -4] }));
+    still.push(createIsland({ width: 6, depth: 6, height: 7, hull: 'mint', at: [TOWER_X, -2.8, -4] }));
     // The hangar. Its back wall is the picture behind everybody before the start: rays of the morning and the winged propeller.
     const back = 14.5;
     still.push(paint(place(new THREE.CylinderGeometry(7.6, 7.6, 8, 30, 1, false, -Math.PI / 2, Math.PI), { at: [0, -0.2, back + 4.1], turn: [-Math.PI / 2, 0, 0], scale: [1.3, 1, 1] }), PALETTE.petrol));

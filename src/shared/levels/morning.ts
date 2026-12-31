@@ -334,6 +334,30 @@ export const SPRINGS: readonly { x: number; distance: number }[] = [56.8, BELT_E
 /** Everybody has to use one of these to get across the last gap. */
 export const CATAPULTS: readonly number[] = [-6.3, -3.15, 0, 3.15, 6.3];
 
+// ---------------------------------------------------------------- Islands
+
+/** The islands that carry the course. `width` and `depth` lead from the middle to the edge. In front of a gap, none of them sticks out. */
+export interface Island {
+  distance: number;
+  width: number;
+  depth: number;
+  top: number;
+}
+export const ISLANDS: readonly Island[] = ([
+  [-2, 13, 15, 0], [19, 11.5, 11, 0], [46, 12, 14, 0], [75.6, 11, 2.8, 0], [102.8, 11, 3.6, 0], [116, 11.5, 11, 0], [160.2, 11, 2.7, 0], [187.4, 11, 4.2, RAMP_HEIGHT],
+  [FINISH_START + 9, 12.5, 10.5, FINISH_HEIGHT],
+] as const).map(([distance, width, depth, top]) => ({ distance, width, depth, top }));
+/** The lawn lies a small step below the course. Whoever falls off lands there and jumps up again. */
+export const LAWN_DROP = 0.55;
+const HEDGE_DEPTH = 0.9;
+/** Higher than anybody can jump from the course. */
+const HEDGE_TOP = 2.1;
+
+/** From the middle of the course to the edge of the lawn, or 0 where there is none. */
+export function getLawnReach(distance: number): number {
+  return Math.max(0, ...ISLANDS.map((island) => island.width * Math.sqrt(Math.max(0, 1 - ((distance - island.distance) / island.depth) ** 2))));
+}
+
 // ---------------------------------------------------------------- Solids
 
 export const TYRE_LANES = 6;
@@ -344,6 +368,16 @@ export function getTyreLaneX(lane: number): number {
 function buildSolids(): readonly Solid[] {
   const list = new SolidList();
   const width = HALF_WIDTH * 2;
+
+  for (const { distance, width: lawnWidth, depth, top } of ISLANDS) {
+    list.addStatic('lawn', { kind: 'cylinder', radius: lawnWidth, halfHeight: 0.5, stretch: depth / lawnWidth }, createVector(0, top - LAWN_DROP - 0.5, -distance));
+  }
+  // Hedges, so that nobody runs around an obstacle on the lawn
+  for (const distance of new Set([...PROPELLERS, ...STAMPS].map((obstacle) => obstacle.distance).concat(DOOR_WALLS))) {
+    const reach = getLawnReach(distance) + 0.5 - HALF_WIDTH;
+    if (reach < 0.8) continue;
+    for (const side of [-1, 1]) list.addBlock('hedge', side * (HALF_WIDTH + reach / 2), distance, createVector(reach, HEDGE_TOP + LAWN_DROP, HEDGE_DEPTH), -LAWN_DROP);
+  }
 
   // Hangar with the starting gate, which disappears with the start signal.
   list.addFloor('runway', -14, PROPELLER_START, width);

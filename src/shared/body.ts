@@ -160,7 +160,7 @@ function findContact(center: Vec3, solid: Solid, pose: Pose): Contact | null {
     nearest.z = clamp(local.z, -shape.half.z, shape.half.z);
     isInside = nearest.x === local.x && nearest.y === local.y && nearest.z === local.z;
   } else {
-    const fromAxis = Math.hypot(local.x, local.z);
+    const fromAxis = Math.hypot(local.x, local.z / (shape.stretch ?? 1));
     const shrink = fromAxis > shape.radius ? shape.radius / fromAxis : 1;
     nearest.x = local.x * shrink;
     nearest.z = local.z * shrink;

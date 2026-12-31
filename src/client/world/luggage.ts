@@ -33,10 +33,10 @@ export class LuggagePlace extends ArenaPlace {
     const half = { x: COLUMN_WIDTH / 2 - 0.05, z: CRATE_HALF_DEPTH };
     this.lows = Array.from({ length: KIND_COUNT }, (_, kind) => this.addInstances(createSuitcase({ x: half.x, y: LOW_HEIGHT / 2, z: half.z }, kind), painted, most));
     this.highs = Array.from({ length: KIND_COUNT }, (_, kind) => this.addInstances(createTrunk(half.x, HIGH_HEIGHT / 2, half.z, kind), painted, most));
-    this.addMesh(createIsland({ width: 9.6, depth: 14, height: 9, hull: 'cobalt', at: [0, -0.72, 0] })).castShadow = false;
+    this.addMesh(createIsland({ width: 6.9, depth: 11.9, height: 8, hull: 'cobalt', at: [0, -0.6, 0], hasLawn: false })).castShadow = false;
     this.createScanner();
     this.createStage(this.podium, { wall: '#e0644a', rays: '#f07f62', frame: PALETTE.cream, hull: 'mint' });
-    this.createSurroundings([{ x: 0, y: -10.9, z: 0, size: 7, turn: 0 }]);
+    this.createSurroundings([{ x: 0, y: -9.8, z: 0, size: 6, turn: 0 }]);
   }
 
   /** The machine that spits out the walls, with rubber strips that swing when one comes. */

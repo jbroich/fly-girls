@@ -74,14 +74,16 @@ export interface IslandPlan {
   height: number;
   hull: Hull;
   at: [number, number, number];
+  /** Without a lawn where nobody can land, because green looks like solid ground. */
+  hasLawn?: boolean;
 }
 
 /** An island that stands still, for whatever carries a course. `at` is the middle of its lawn. */
-export function createIsland({ width, depth, height, hull, at }: IslandPlan): THREE.BufferGeometry {
+export function createIsland({ width, depth, height, hull, at, hasLawn = true }: IslandPlan): THREE.BufferGeometry {
   const lamps = Math.round(getPerimeter(width, depth) / 3.2);
   const { x: reach, y: down } = HULL_PROFILE.getPoint(LAMP_DEPTH);
   return place(join([
-    createLawn(width, depth), place(createHull(width, depth, height, hull), { at: [0, -HULL_TOP, 0] }),
+    hasLawn ? createLawn(width, depth) : place(dome(1, Math.PI / 2, PALETTE.petrol, {}, 40), { scale: [width * 0.9, 0.5, depth * 0.9], at: [0, -HULL_TOP, 0] }), place(createHull(width, depth, height, hull), { at: [0, -HULL_TOP, 0] }),
     ...Array.from({ length: lamps }, (_, lamp) => {
       const angle = (lamp / lamps) * Math.PI * 2;
       return ball(0.24, '#ffe9b0', { at: [Math.cos(angle) * width * reach, -HULL_TOP - down * height, Math.sin(angle) * depth * reach] }, 6);
@@ -137,7 +139,7 @@ function createTree(x: number, z: number, scoops: number, color: string, size = 
 }
 
 /** A bush with blossoms. */
-export function createBush(x: number, y: number, z: number, size: number, variant: number): THREE.BufferGeometry[] {
+function createBush(x: number, y: number, z: number, size: number, variant: number): THREE.BufferGeometry[] {
   const blossom = ['#ffffff', PALETTE.sun, '#ffc9d6'][variant % 3]!;
   return [
     ball(0.72 * size, '#41c46c', { at: [x, y + 0.3 * size, z], scale: [1.15, 0.85, 1.05], finish: 'leather' }, 12), ball(0.5 * size, '#5ad67c', { at: [x + 0.62 * size, y + 0.18 * size, z + 0.25 * size], scale: [1.1, 0.8, 1], finish: 'leather' }, 10),
@@ -145,7 +147,7 @@ export function createBush(x: number, y: number, z: number, size: number, varian
   ];
 }
 
-const createFlowers = (points: readonly (readonly [number, number])[]): THREE.BufferGeometry[] => points.map(([x, z], index) => ball(0.19, ['#ffffff', PALETTE.sun, '#ff9d8a'][index % 3]!, { at: [x, 0.1, z], scale: [1, 0.55, 1] }, 6));
+export const createFlowers = (points: readonly (readonly [number, number])[], y = 0, variant = 0): THREE.BufferGeometry[] => points.map(([x, z], index) => ball(0.19, ['#ffffff', PALETTE.sun, '#ff9d8a'][(index + variant) % 3]!, { at: [x, y + 0.1, z], scale: [1, 0.55, 1] }, 6));
 
 interface Scene {
   build(): THREE.BufferGeometry[];

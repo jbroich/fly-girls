@@ -84,6 +84,23 @@ export function createPropeller(halfLength: number): THREE.BufferGeometry {
   return join(parts);
 }
 
+/** A clipped hedge in a striped planter, with blossoms. */
+export function createHedge(half: Vec3): THREE.BufferGeometry {
+  const humps = Math.max(1, Math.round((half.x * 2) / 0.95));
+  const planter = 0.42;
+  return join([
+    block(half.x * 2, half.y * 2 - planter, half.z * 1.7, 0.3, '#34b56a', { at: [0, planter / 2 - 0.12, 0], finish: 'leather' }),
+    ...Array.from({ length: humps }, (_, hump) => {
+      const x = ((hump + 0.5) / humps - 0.5) * half.x * 2;
+      return [
+        block((half.x * 2) / humps, planter, half.z * 2, 0.12, hump % 2 ? PALETTE.cream : PALETTE.coral, { at: [x, planter / 2 - half.y, 0] }),
+        ball(half.x / humps, '#4fd07c', { at: [x, half.y - 0.2, 0], scale: [1.08, 0.8, 0.95], finish: 'leather' }, 12),
+        ...[-1, 1].map((side) => ball(0.12, hump % 2 ? PALETTE.sun : '#ffffff', { at: [x, half.y * (hump % 2 ? 0.35 : -0.1), side * half.z * 0.86] }, 6)),
+      ];
+    }).flat(),
+  ]);
+}
+
 export function createCushion(radius: number, halfHeight: number, variant: number): THREE.BufferGeometry {
   const accent = [PALETTE.coral, PALETTE.sun, PALETTE.cobalt, PALETTE.mint][variant % 4]!;
   return join([

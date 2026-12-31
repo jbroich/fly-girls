@@ -13,7 +13,7 @@ import type { CloudPlan, Raft, Weather } from '../sky.ts';
 import { createArrows, createBanner, createBulges, createStripes, createTiles } from '../textures.ts';
 import { Islets, createIsland } from './islands.ts';
 import type { Hull, Islet } from './islands.ts';
-import { createGull, createMailbag, createPropeller, createSuitcase, createTyre } from './toys.ts';
+import { createGull, createHedge, createMailbag, createPropeller, createSuitcase, createTyre } from './toys.ts';
 
 /* What the places of all levels have in common. */
 
@@ -158,7 +158,7 @@ export interface Stand {
 const SMALL_STAND: Stand = { rows: 2, seats: 6, size: 1 };
 
 /** Moving things that a place draws itself, all of a kind together or in a way of its own. */
-const OWN_LOOKS: readonly SolidLook[] = ['raft', 'tile', 'crate', 'disc', 'stamp', 'wall'];
+const OWN_LOOKS: readonly SolidLook[] = ['raft', 'tile', 'crate', 'disc', 'stamp', 'wall', 'lawn'];
 
 export abstract class Place {
   abstract readonly weather: Weather;
@@ -184,6 +184,7 @@ export abstract class Place {
     const { shape, look, variant } = solid;
     if (look === 'suitcase' && shape.kind === 'box') return createSuitcase(shape.half, variant);
     if (look === 'tyre' && shape.kind === 'cylinder') return createTyre(shape.radius, shape.halfHeight);
+    if (look === 'hedge' && shape.kind === 'box') return createHedge(shape.half);
     if (look === 'propeller' && shape.kind === 'box') return createPropeller(shape.half.x);
     if (look === 'mailbag' && shape.kind === 'cylinder') return createMailbag(shape.radius, shape.halfHeight, this.ropeLength);
     return null;

@@ -45,11 +45,11 @@ export class SignalPlace extends ArenaPlace {
     this.createCube();
     this.createBoards();
     this.addMesh(join([
-      createIsland({ width: 9, depth: 9, height: 8, hull: 'violet', at: [0, -9, 0] }),
-      ...[[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]].map(([x, z]) => pill(0.35, 7.5, '#e6d3ae', { at: [x! * 5, -5.6, z! * 5] })),
+      createIsland({ width: 8, depth: 8, height: 8, hull: 'violet', at: [0, -10.2, 0], hasLawn: false }),
+      ...[[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]].map(([x, z]) => pill(0.35, 9, '#e6d3ae', { at: [x! * 5, -6.4, z! * 5] })),
     ]));
     this.createStage(this.podium, { wall: '#5a49c8', rays: '#7766de', frame: PALETTE.coral, hull: 'coral' });
-    this.createSurroundings([{ x: 0, y: -18.2, z: 0, size: 7, turn: 0 }]);
+    this.createSurroundings([{ x: 0, y: -19.4, z: 0, size: 7, turn: 0 }]);
   }
 
   /** The radio cube above the field shows the sign to all four sides. */
