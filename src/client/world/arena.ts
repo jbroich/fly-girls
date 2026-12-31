@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import type { Level } from '../../shared/level.ts';
 import type { Vec3 } from '../../shared/math.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, createIsland, join, paint, pill, place } from '../shapes.ts';
+import { ball, join, paint, pill, place } from '../shapes.ts';
 import type { CloudPlan, Raft } from '../sky.ts';
-import { Place, createSequence } from './place.ts';
+import { getIsletDepth } from './islands.ts';
+import type { Islet } from './islands.ts';
+import { Place } from './place.ts';
 import type { Moment } from './place.ts';
 import { createAirship, createBalloon, createBiplane, createGiantPilot } from './toys.ts';
 
@@ -15,7 +17,6 @@ import { createAirship, createBalloon, createBiplane, createGiantPilot } from '.
 
 /** Below this, the mist would be under the surface of the clouds. */
 const LOWEST_FOOT = -7.5;
-const TREE_COLORS = ['#3ea865', '#ffa24d', '#58b96b'];
 const FLAG_COLORS = [PALETTE.coral, PALETTE.sun, PALETTE.mint, PALETTE.cobalt, PALETTE.cream];
 const STAND_COUNT = 8;
 const STAND_GAP = 0.7;
@@ -25,6 +26,15 @@ const POLE_HEIGHT = 9.5;
 const GIANTS = [
   { colors: [PALETTE.coral, PALETTE.cream, '#e8a33a'], gap: 2 }, { colors: [PALETTE.cobalt, PALETTE.sun, '#4a2a1b'], gap: 4 }, { colors: [PALETTE.mint, PALETTE.coral, '#c4502b'], gap: 6 }, { colors: ['#8a4fe0', PALETTE.sun, '#f0d9a6'], gap: 0 },
 ] as const;
+
+/** The small islands stand in three circles around the arena. */
+const ISLET_COUNT = 9;
+const ISLET_GAP = 0.62;
+const CIRCLE_GAP = 13;
+/** Between which islands the balloons float, counted from the one in the middle. */
+const BALLOON_GAPS = [-3.5, -1.5, 0.5, 2.5, 3.5];
+/** Beyond the last circle, where it stays in the picture and never meets an island. */
+const AIRSHIP = { away: CIRCLE_GAP * 2 + 21, height: 15, size: 1.6 };
 
 export interface ArenaPlan {
   /** Distance of the audience and of the islands around. */
@@ -46,7 +56,7 @@ export abstract class ArenaPlace extends Place {
   private readonly giants: THREE.Object3D[] = [];
   private airship!: THREE.Object3D;
   private readonly rafts: readonly Raft[];
-  private readonly islands: readonly Vec3[];
+  private readonly islands: readonly Islet[];
   private readonly plan: ArenaPlan;
 
   constructor(level: Level, plan: ArenaPlan) {
@@ -58,14 +68,15 @@ export abstract class ArenaPlace extends Place {
       const angle = this.getStandAngle(index);
       return { x: Math.sin(angle) * plan.seatsAt, y: plan.height, z: Math.cos(angle) * plan.seatsAt, turn: angle + Math.PI / 2 };
     });
-    this.islands = Array.from({ length: 9 }, (_, index) => {
-      const angle = Math.PI + (index - 4) * 0.62;
-      const away = plan.islandsAt + (index % 3) * 13;
-      return { x: Math.sin(angle) * away, y: -3.5 + ((index * 5) % 7) * 1.4, z: Math.cos(angle) * away };
+    this.islands = Array.from({ length: ISLET_COUNT }, (_, index) => {
+      const angle = Math.PI + (index - (ISLET_COUNT - 1) / 2) * ISLET_GAP;
+      const away = plan.islandsAt + (index % 3) * CIRCLE_GAP;
+      // High enough to be seen above the stands
+      return { x: Math.sin(angle) * away, y: 3.5 + ((index * 5) % 7) * 1.6, z: Math.cos(angle) * away, size: 5.6 + ((index * 4) % 5) * 0.5, turn: angle + Math.PI };
     });
     this.clouds = {
       isRound: true, rafts: this.rafts,
-      feet: [...plan.feet, ...this.islands.map(({ x, y, z }) => ({ x, y: Math.max(y - 7, LOWEST_FOOT), z })), { x: plan.podium.x, y: plan.podium.y - 9, z: plan.podium.z }],
+      feet: [...plan.feet, ...this.islands.map(({ x, y, z, size }) => ({ x, y: Math.max(y - getIsletDepth(size), LOWEST_FOOT), z })), { x: plan.podium.x, y: plan.podium.y - 9, z: plan.podium.z }],
     };
   }
 
@@ -97,20 +108,11 @@ export abstract class ArenaPlace extends Place {
     return parts;
   }
 
-  protected createSurroundings(): void {
-    const random = createSequence(this.plan.islandsAt);
-    const parts: THREE.BufferGeometry[] = [];
-    this.islands.forEach(({ x, y, z }, index) => {
-      const size = 4 + random() * 2.8;
-      parts.push(createIsland(size, size, size * 2.1, index * 1.9 + 1, { at: [x, y, z] }));
-      for (let tree = 0; tree < 4; tree++) {
-        const angle = random() * Math.PI * 2;
-        const [treeX, treeZ] = [x + Math.cos(angle) * size * 0.6, z + Math.sin(angle) * size * 0.6];
-        parts.push(pill(0.15, 1, PALETTE.wood, { at: [treeX, y + 0.7, treeZ] }), ball(0.95, TREE_COLORS[(tree + index) % 3]!, { at: [treeX, y + 1.9, treeZ], scale: [1, 1.2, 1], finish: 'leather' }));
-      }
-    });
+  /** `engines` are the propellers below the arena itself. */
+  protected createSurroundings(engines: readonly Islet[] = []): void {
+    this.createIslets(this.islands, engines);
     // Far away from where shadows are drawn
-    this.addMesh(join([...parts, ...this.createGarlands()])).castShadow = false;
+    this.addMesh(join(this.createGarlands())).castShadow = false;
     this.createAudience(this.rafts, STAND);
     for (const { colors: [jacket, scarf, hair], gap } of GIANTS) {
       const angle = this.getStandAngle(gap + 0.5);
@@ -122,8 +124,9 @@ export abstract class ArenaPlace extends Place {
     }
     this.airship = this.addMesh(createAirship());
     this.airship.castShadow = false;
-    for (let index = 0; index < 5; index++) {
-      const angle = Math.PI + (index - 2) * 0.95;
+    this.airship.scale.setScalar(AIRSHIP.size);
+    for (const [index, gap] of BALLOON_GAPS.entries()) {
+      const angle = Math.PI + gap * ISLET_GAP;
       const balloon = this.addMesh(createBalloon(index));
       balloon.position.set(Math.sin(angle) * (this.plan.islandsAt + 4 + index * 4), 10 + ((index * 3) % 5) * 3, Math.cos(angle) * (this.plan.islandsAt + 4 + index * 4));
       this.balloons.push(balloon);
@@ -147,8 +150,8 @@ export abstract class ArenaPlace extends Place {
       giant.rotation.z = Math.sin(time * 1.1 + index * 2) * 0.07;
     });
     const way = time * 0.06;
-    const far = this.plan.seatsAt + 26;
-    this.airship.position.set(Math.cos(way) * far, 21 + Math.sin(time * 0.4) * 1.2, Math.sin(way) * far);
+    const far = this.plan.islandsAt + AIRSHIP.away;
+    this.airship.position.set(Math.cos(way) * far, AIRSHIP.height + Math.sin(time * 0.4) * 1.2, Math.sin(way) * far);
     this.airship.rotation.y = -way + Math.PI;
     this.balloons.forEach((balloon, index) => {
       balloon.position.y = 10 + ((index * 3) % 5) * 3 + Math.sin(time * 0.6 + index * 1.7) * 0.6;

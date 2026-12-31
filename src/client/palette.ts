@@ -9,8 +9,6 @@ export const PALETTE = {
   ink: '#16323d',
   rubber: '#33414a',
   wood: '#c98650',
-  grass: '#5cb84a',
-  earth: '#b8794e',
   steel: '#a9c3c9',
 };
 

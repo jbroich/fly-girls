@@ -640,7 +640,7 @@ export const MORNING_COURSE: Course = {
 export const MORNING_LEVEL: Level = {
   id: 'morning',
   name: 'Morgenflug',
-  task: 'Lauf ins Ziel, bevor alle Plätze weg sind',
+  task: 'Lauf ins Ziel, bevor die Zeit um ist',
   hint: '',
   seconds: 90,
   isLastOneWinning: false,

@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { ROLLERS_LEVEL, ROLLER_COUNT, ROLLER_RADIUS, ROLLER_WIDTH, TURNS, TURN_WARNING, countRollers, getRollerX, getSurfaceSpeed, isRollerUsed } from '../../shared/levels/rollers.ts';
 import type { Solid } from '../../shared/solid.ts';
+import { createGlow, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, block, createIsland, join, pill, ring, tube } from '../shapes.ts';
+import { ball, block, join, pill, ring, tube } from '../shapes.ts';
 import { MORNING } from '../sky.ts';
 import type { Weather } from '../sky.ts';
 import { ArenaPlace } from './arena.ts';
-import { createGlow, painted } from './place.ts';
+import { createIsland } from './islands.ts';
 import type { Moment } from './place.ts';
 import { createRoller } from './toys.ts';
 
@@ -41,14 +42,14 @@ export class RollersPlace extends ArenaPlace {
     ]), painted, ROLLER_COUNT * 2);
     const arrow = new THREE.Shape([[0, 1.15], [1.35, 0], [0.55, 0], [0.55, -1.1], [-0.55, -1.1], [-0.55, 0], [-1.35, 0]].map(([x, y]) => new THREE.Vector2(x, y)));
     this.arrows = this.addInstances(new THREE.ShapeGeometry(arrow), createGlow('#ffffff', 1, { side: THREE.DoubleSide }), ROLLER_COUNT * 2);
-    this.createStage(this.podium, { wall: '#7a55dc', rays: '#9676ea', frame: PALETTE.sun });
+    this.createStage(this.podium, { wall: '#7a55dc', rays: '#9676ea', frame: PALETTE.sun, hull: 'mint' });
     this.createSurroundings();
   }
 
   /** A motor on an island that holds the axle. It stands closer when fewer rollers turn. */
   private createSupport(side: number): void {
     const parts = [
-      createIsland(5.4, 7.5, 11, side + 3, { at: [side * 4.4, -9.6, 0] }),
+      createIsland({ width: 5.4, depth: 7.5, height: 7, hull: side < 0 ? 'cobalt' : 'coral', at: [side * 4.4, -9.05, 0] }),
       block(2.4, 6.4, 5.4, 0.5, PALETTE.petrol, { at: [side * 2.4, -7, 0] }),
       block(2.8, 0.7, 5.9, 0.25, PALETTE.sun, { at: [side * 2.4, -4, 0] }),
       tube(1.5, 1.5, 2.6, PALETTE.steel, { at: [side * 0.9, -ROLLER_RADIUS, 0], turn: [0, 0, Math.PI / 2] }, 26),

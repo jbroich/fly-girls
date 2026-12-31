@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   BEAMS, BEAM_END, BRIDGE_END, BRIDGE_START, CATAPULT_DISTANCE, COURSE_END, CUSHION_CARRY, DOORS_PER_WALL, DOOR_HALF, DOOR_WALLS, FINISH_DISTANCE, FINISH_HEIGHT, FINISH_START,
@@ -11,10 +10,12 @@ import type { Vec3 } from '../../shared/math.ts';
 import type { Solid } from '../../shared/solid.ts';
 import { createLacquer } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, block, createIsland, join, paint, pill, place, ring, tube } from '../shapes.ts';
+import { ball, block, join, paint, pill, place, ring, tube } from '../shapes.ts';
 import { MORNING } from '../sky.ts';
 import type { CloudPlan, Raft } from '../sky.ts';
 import { createChecks, createPrint } from '../textures.ts';
+import { createBush, createIsland, getIsletDepth } from './islands.ts';
+import type { Hull, Islet } from './islands.ts';
 import { Place, createMaterial, createSequence, createShell } from './place.ts';
 import type { Moment } from './place.ts';
 import { createBalloon, createBiplane, createCushion, createDoor, createSpring, createStamp } from './toys.ts';
@@ -44,28 +45,25 @@ interface Screen {
 }
 const FADED_OPACITY = 0.12;
 
-interface LittleIsland {
-  x: number;
-  y: number;
-  z: number;
-  size: number;
-}
-
-/** Little islands with trees and windmills beside the course. */
-const LITTLE_ISLANDS: readonly LittleIsland[] = ((): LittleIsland[] => {
+/** Small islands on both sides of the course. They look at whoever comes along. */
+const ISLETS: readonly Islet[] = ((): Islet[] => {
   const random = createSequence(5);
-  return Array.from({ length: 14 }, (_, index) => ({
-    x: (index % 2 ? 1 : -1) * (25 + random() * 20), y: -7 + random() * 13, z: -14 - index * 15 - random() * 6, size: 3.4 + random() * 2.6,
-  }));
+  return Array.from({ length: 14 }, (_, index) => {
+    const side = index % 2 ? 1 : -1;
+    const size = 4.6 + random() * 2.4;
+    return { x: side * (20.5 + size + random() * 15), y: -5 + random() * 12, z: -14 - index * 15 - random() * 6, size, turn: Math.atan2(-side * 0.75, 0.65) };
+  });
 })();
+const COURSE_HULL_HEIGHT = 8.5;
+const COURSE_HULLS: readonly Hull[] = ['cobalt', 'coral', 'violet', 'mint'];
 
 export class MorningPlace extends Place {
   readonly weather = MORNING;
   readonly clouds: CloudPlan = {
     isRound: false,
     feet: [
-      ...COURSE_ISLANDS.map(([distance, , , top]) => ({ x: 0, y: top - 9, z: -distance })),
-      ...LITTLE_ISLANDS.map(({ x, y, z, size }) => ({ x, y: y - size * 1.4, z })),
+      ...COURSE_ISLANDS.map(([distance, , , top]) => ({ x: 0, y: top - 12.5, z: -distance })),
+      ...ISLETS.map(({ x, y, z, size }) => ({ x, y: y - getIsletDepth(size), z })),
     ],
     rafts: RAFTS,
   };
@@ -112,18 +110,16 @@ export class MorningPlace extends Place {
   /** Grass and rock under the platforms, so that they are islands and not boards in the air. */
   private createIslands(): void {
     const parts: THREE.BufferGeometry[] = [];
-    const addIsland = (distance: number, width: number, depth: number, top: number): void => {
-      parts.push(createIsland(width, depth, 13, distance, { at: [0, top - 1.15, -distance] }));
-      for (let tuft = 0; tuft < 12; tuft++) {
-        const angle = (tuft / 12) * Math.PI * 2 + distance;
+    COURSE_ISLANDS.forEach(([distance, width, depth, top], index) => {
+      parts.push(createIsland({ width, depth, height: COURSE_HULL_HEIGHT, hull: COURSE_HULLS[index % COURSE_HULLS.length]!, at: [0, top - 0.55, -distance] }));
+      for (let bush = 0; bush < 12; bush++) {
+        const angle = (bush / 12) * Math.PI * 2 + distance;
         // Only beside the course, not on it.
         if (Math.abs(Math.cos(angle)) * width < 9.6) continue;
-        parts.push(ball(0.9 + (tuft % 3) * 0.35, tuft % 2 ? '#6fc24f' : '#4fa844', {
-          at: [Math.cos(angle) * width * 0.97, top - 1.1, -distance + Math.sin(angle) * depth * 0.97], scale: [1.2, 0.7, 1.2], finish: 'grass',
-        }, 14));
+        parts.push(...createBush(Math.cos(angle) * width * 0.93, top - 0.6, -distance + Math.sin(angle) * depth * 0.9, 1 + (bush % 3) * 0.3, bush));
       }
-    };
-    for (const island of COURSE_ISLANDS) addIsland(...island);
+    });
+    this.createIslets(ISLETS, COURSE_ISLANDS.map(([distance, width, depth, top]) => ({ x: 0, y: top - COURSE_HULL_HEIGHT - 1.75, z: -distance, size: Math.min(width, depth + 2), turn: 0 })));
     // Scaffolding under everything between the islands
     for (const [from, to, spread] of [[62, 72, 6.6], [BRIDGE_END + 1, FIRST_BEAMS, 6.6], [FIRST_BEAMS + 8, FIRST_BEAMS + 9, 6.6]] as const) {
       for (let distance = from; distance <= to; distance += 4.3) {
@@ -135,7 +131,8 @@ export class MorningPlace extends Place {
     for (let distance = RAMP_START + 4; distance < RAMP_END - 1; distance += 5) {
       for (const x of [-6.4, 0, 6.4]) parts.push(pill(0.24, 12, '#e6d3ae', { at: [x, (distance - RAMP_START) * 0.3 - 8, -distance] }));
     }
-    this.addMesh(join(parts));
+    // There is nothing below that their shadows could fall on.
+    this.addMesh(join(parts)).castShadow = false;
   }
 
   private createSigns(): void {
@@ -215,7 +212,6 @@ export class MorningPlace extends Place {
   }
 
   private createDecoration(): void {
-    const random = createSequence(6);
     const still: THREE.BufferGeometry[] = [];
 
     // Fans of the Windgasse
@@ -262,7 +258,7 @@ export class MorningPlace extends Place {
     still.push(tube(2, 2.7, 13, PALETTE.cream, { at: [21, 2, -4] }, 24));
     for (const height of [-1, 3, 7]) still.push(tube(2.52 - height * 0.05, 2.62 - height * 0.05, 1.2, PALETTE.coral, { at: [21, height, -4] }, 24));
     still.push(tube(3.5, 2.7, 2.4, '#8fe0ee', { at: [21, 9.6, -4], finish: 'glass' }, 10), tube(1, 3.9, 1.3, PALETTE.coral, { at: [21, 11.5, -4] }, 10), ball(0.5, PALETTE.sun, { at: [21, 12.4, -4] }));
-    still.push(createIsland(6, 6, 11, 4, { at: [21, -3.3, -4] }));
+    still.push(createIsland({ width: 6, depth: 6, height: 7, hull: 'mint', at: [21, -2.8, -4] }));
     // The hangar. Its back wall is the picture behind everybody before the start: rays of the morning and the winged propeller.
     const back = 14.5;
     still.push(paint(place(new THREE.CylinderGeometry(7.6, 7.6, 8, 30, 1, false, -Math.PI / 2, Math.PI), { at: [0, -0.2, back + 4.1], turn: [-Math.PI / 2, 0, 0], scale: [1.3, 1, 1] }), PALETTE.petrol));
@@ -277,28 +273,10 @@ export class MorningPlace extends Place {
       }
     }
 
-    // Little islands with windmills along the way
-    LITTLE_ISLANDS.forEach(({ x, y, z, size }, index) => {
-      still.push(createIsland(size, size, size * 2.1, index * 1.3, { at: [x, y + 0.5, z] }));
-      for (let tree = 0; tree < 3; tree++) {
-        const angle = random() * Math.PI * 2;
-        const [treeX, treeZ] = [x + Math.cos(angle) * size * 0.62, z + Math.sin(angle) * size * 0.62];
-        still.push(pill(0.14, 0.9, PALETTE.wood, { at: [treeX, y + 1.1, treeZ] }), ball(0.85, tree % 2 ? '#3ea865' : '#ffa24d', { at: [treeX, y + 2.2, treeZ], scale: [1, 1.2, 1], finish: 'leather' }));
-      }
-      if (index % 2 === 0) {
-        still.push(tube(0.55, 0.95, 4.6, PALETTE.cream, { at: [x, y + 2.9, z] }), ball(0.72, PALETTE.coral, { at: [x, y + 5.3, z] }));
-        const sails = this.addMesh(join([ball(0.28, PALETTE.sun), ...[0, 1, 2, 3].map((sail) => {
-          const angle = (sail * Math.PI) / 2;
-          return paint(place(new RoundedBoxGeometry(0.75, 2.5, 0.1, 2, 0.05), { at: [Math.sin(angle) * 1.5, Math.cos(angle) * 1.5, 0], turn: [0, 0, -angle] }), sail % 2 ? PALETTE.sun : PALETTE.cream);
-        })]));
-        sails.position.set(x, y + 5.2, z + 0.95);
-        this.addSpinner(sails, 'z', 0.7 + random());
-      }
-    });
     this.addMesh(join(still));
 
-    // Balloons, one of them waits behind the finish
-    const balloonPlaces: [number, number, number, number][] = [[0, FINISH_HEIGHT + 8, -(COURSE_END + 9), 1.7], [-28, 12, -44, 1], [32, 15, -90, 1.1], [-35, 18, -150, 1.3], [27, 10, -24, 0.8], [-24, 24, -232, 1.3]];
+    // Balloons between the islands, one of them waits behind the finish
+    const balloonPlaces: [number, number, number, number][] = [[0, FINISH_HEIGHT + 8, -(COURSE_END + 9), 1.7], [-28, 12, -62, 1], [32, 15, -110, 1.1], [-35, 18, -152, 1.3], [27, 10, -50, 0.8], [-24, 24, -232, 1.3]];
     balloonPlaces.forEach(([x, y, z, size], index) => {
       const balloon = this.addMesh(createBalloon(index));
       balloon.position.set(x, y, z);

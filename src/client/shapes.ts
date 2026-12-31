@@ -12,8 +12,6 @@ const FINISHES = {
   metal: [0.24, 0.5, 0.75, 0.06],
   glass: [0.06, 1, 0, 0.35],
   rubber: [0.62, 0.35, 0, 0],
-  matte: [0.95, 0, 0, 0],
-  grass: [1, 0, 0, 0.42],
   fluff: [1, 0, 0, 0.5],
 } as const;
 
@@ -21,7 +19,7 @@ export type Finish = keyof typeof FINISHES;
 
 /** What a color is made of, unless a part says otherwise. */
 const FINISH_OF_COLOR = new Map<string, Finish>([
-  [PALETTE.grass, 'grass'], [PALETTE.earth, 'matte'], [PALETTE.wood, 'leather'], [PALETTE.rubber, 'rubber'], [PALETTE.steel, 'metal'],
+  [PALETTE.wood, 'leather'], [PALETTE.rubber, 'rubber'], [PALETTE.steel, 'metal'],
 ]);
 
 /** Colors the whole geometry, so that many parts can share one material and one draw call. */
@@ -101,54 +99,26 @@ export const tube = (top: number, bottom: number, height: number, color: string,
 export const block = (width: number, height: number, depth: number, softness: number, color: string, placement: Placement = {}, corners = 3): THREE.BufferGeometry =>
   paint(place(fineness < 1 ? new THREE.BoxGeometry(width, height, depth) : new RoundedBoxGeometry(width, height, depth, corners, softness), placement), color, placement.finish);
 
-/** An island that floats: a soft green top that hangs over the edge, and below it earth and rock in layers. */
-export function createIsland(width: number, depth: number, height: number, seed: number, { at = [0, 0, 0] }: Placement = {}): THREE.BufferGeometry {
-  const getBump = (angle: number, down: number): number =>
-    Math.sin(angle * 3 + seed) * 0.45 + Math.sin(angle * 5 - seed * 2 + down * 4) * 0.3 + Math.sin(angle * 9 + seed * 3 - down * 7) * 0.25;
-  const shape = (geometry: THREE.BufferGeometry, move: (point: THREE.Vector3) => void): THREE.BufferGeometry => {
-    const position = geometry.getAttribute('position');
-    const point = new THREE.Vector3();
-    for (let vertex = 0; vertex < position.count; vertex++) {
-      move(point.fromBufferAttribute(position, vertex));
-      position.setXYZ(vertex, point.x, point.y, point.z);
+/** A shape around the y axis: `getPoint` places the corners of a net, `getColor` paints whole patches of it, so that stripes have sharp edges. */
+export function wrap(columns: number, rows: number, getPoint: (column: number, row: number) => THREE.Vector3, getColor: (column: number, row: number) => string, finish: Finish = 'lacquer'): THREE.BufferGeometry {
+  const points: THREE.Vector3[] = [];
+  const corners: number[] = [];
+  for (let row = 0; row <= rows; row++) for (let column = 0; column < columns; column++) points.push(getPoint(column, row));
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++) {
+      const [left, right] = [row * columns + column, row * columns + ((column + 1) % columns)];
+      corners.push(left, right, left + columns, right, right + columns, left + columns);
     }
-    geometry.computeVertexNormals();
-    return geometry;
-  };
-  const tint = (geometry: THREE.BufferGeometry, getTint: (point: THREE.Vector3) => THREE.Color): THREE.BufferGeometry => {
-    const position = geometry.getAttribute('position');
-    const colors = geometry.getAttribute('color');
-    const point = new THREE.Vector3();
-    for (let vertex = 0; vertex < position.count; vertex++) {
-      const color = getTint(point.fromBufferAttribute(position, vertex));
-      colors.setXYZ(vertex, color.r, color.g, color.b);
-    }
-    return geometry;
-  };
-  const rock = shape(new THREE.CylinderGeometry(1, 1, 1, 36, 12), (point) => {
-    const down = 0.5 - point.y;
-    const angle = Math.atan2(point.z, point.x);
-    // Every layer sticks out a little below its upper edge.
-    const layer = (down * 5 + seed) % 1;
-    const radius = 0.94 * (1 - down) ** 0.72 * (1 + getBump(angle, down) * 0.13) + 0.035 * layer * (1 - down) + 0.02;
-    const reach = Math.hypot(point.x, point.z);
-    point.set(Math.cos(angle) * radius * reach, -down * (1 + Math.sin(angle * 2 + seed) * 0.05), Math.sin(angle) * radius * reach);
-  });
-  const [light, middle, dark] = ['#d59a63', '#b0693f', '#6f4654'].map((color) => new THREE.Color(color)) as [THREE.Color, THREE.Color, THREE.Color];
-  const painted = tint(paint(rock, PALETTE.earth, 'matte'), ({ y }) => {
-    const color = y > -0.4 ? light.clone().lerp(middle, -y / 0.4) : middle.clone().lerp(dark, (-y - 0.4) / 0.6);
-    return color.multiplyScalar(((-y * 5 + seed) % 1) > 0.5 ? 1.08 : 0.94);
-  });
-  const grass = shape(new THREE.SphereGeometry(1, 40, 14), (point) => {
-    const angle = Math.atan2(point.z, point.x);
-    const reach = Math.hypot(point.x, point.z);
-    const swell = 1 + getBump(angle, 0) * 0.07 * reach;
-    point.set(point.x * swell * 1.03, point.y > 0 ? point.y : point.y * (1.5 + Math.sin(angle * 11 + seed) * 0.55 + Math.sin(angle * 7) * 0.3), point.z * swell * 1.03);
-  });
-  const [meadow, edge] = ['#7fd355', '#3f9a48'].map((color) => new THREE.Color(color)) as [THREE.Color, THREE.Color];
-  const thickness = 0.55 + Math.min(width, depth) * 0.045;
-  return join([
-    place(painted, { scale: [width, height, depth], at: [at[0], at[1] - thickness * 0.75, at[2]] }),
-    place(tint(paint(grass, PALETTE.grass), ({ y }) => meadow.clone().lerp(edge, THREE.MathUtils.clamp(0.35 - y * 0.8, 0, 1))), { scale: [width, thickness, depth], at: [at[0], at[1] - thickness * 0.4, at[2]] }),
-  ]);
+  }
+  const net = new THREE.BufferGeometry().setFromPoints(points).setIndex(corners);
+  net.computeVertexNormals();
+  const wrapped = paint(net, '#ffffff', finish);
+  const colors = wrapped.getAttribute('color');
+  const color = new THREE.Color();
+  for (let vertex = 0; vertex < colors.count; vertex++) {
+    const patch = Math.floor(vertex / 6);
+    color.set(getColor(patch % columns, Math.floor(patch / columns)));
+    colors.setXYZ(vertex, color.r, color.g, color.b);
+  }
+  return wrapped;
 }

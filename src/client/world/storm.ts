@@ -8,11 +8,14 @@ import type { LevelState } from '../../shared/level.ts';
 import { clamp, hashNumber, smoothStep } from '../../shared/math.ts';
 import type { Vec3 } from '../../shared/math.ts';
 import { MAX_PILOTS } from '../../shared/protocol.ts';
+import { createGlow, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, createIsland, join, paint, pill, place, ring } from '../shapes.ts';
+import { ball, join, paint, pill, place, ring } from '../shapes.ts';
 import { STORM } from '../sky.ts';
 import type { CloudPlan, Raft } from '../sky.ts';
-import { Place, createGlow, createHalo, createSequence, createShell, fadeAlongY, getMaterial, painted } from './place.ts';
+import { getIsletDepth } from './islands.ts';
+import type { Islet } from './islands.ts';
+import { Place, createHalo, createSequence, createShell, fadeAlongY, getMaterial } from './place.ts';
 import type { Moment } from './place.ts';
 
 const SHIP_HEIGHT = 20;
@@ -29,15 +32,16 @@ const RAFTS: readonly Raft[] = Array.from({ length: 6 }, (_, index) => {
   return { x: Math.sin(angle) * 26, y: 1.6, z: Math.cos(angle) * 26, turn: angle + Math.PI / 2 };
 });
 
-const ROCKS: readonly Vec3[] = Array.from({ length: 7 }, (_, index) => {
-  const angle = index * 0.95 + 0.3;
-  const away = 38 + (index % 3) * 13;
-  return { x: Math.sin(angle) * away, y: -4 + (index % 4) * 3, z: Math.cos(angle) * away };
+/** Other islands in the storm. Their lamps are easy to see in the dark. */
+const ISLETS: readonly Islet[] = Array.from({ length: 7 }, (_, index) => {
+  const angle = index * 0.9 + 0.3;
+  const away = 40 + (index % 3) * 11;
+  return { x: Math.sin(angle) * away, y: 1 + ((index * 3) % 4) * 3.2, z: Math.cos(angle) * away, size: 5.4 + ((index * 5) % 3) * 0.9, turn: angle + Math.PI };
 });
 
 export class StormPlace extends Place {
   readonly weather = STORM;
-  readonly clouds: CloudPlan = { isRound: true, feet: ROCKS.map(({ x, y, z }) => ({ x, y: y - 6, z })), rafts: RAFTS };
+  readonly clouds: CloudPlan = { isRound: true, feet: ISLETS.map(({ x, y, z, size }) => ({ x, y: y - getIsletDepth(size), z })), rafts: RAFTS };
   readonly podium = { x: 0, y: 0, z: -2.2 };
   private readonly mats: THREE.InstancedMesh;
   private readonly floats: THREE.InstancedMesh;
@@ -58,7 +62,7 @@ export class StormPlace extends Place {
     this.puffs = this.addInstances(createPuff(), painted, MOST_PUFFS);
     this.createShip();
     this.createRopes();
-    this.createRocks();
+    this.createIslets(ISLETS);
     this.createAudience(RAFTS);
     for (let bolt = 0; bolt < 2; bolt++) {
       const mesh = new THREE.Mesh(createBolt(bolt), createGlow('#dfe8ff', 6, { side: THREE.DoubleSide, fog: false }));
@@ -111,26 +115,6 @@ export class StormPlace extends Place {
       const corner = new THREE.Vector3(Math.sign(column) * 1.02, 0.32, Math.sign(row) * 1.02);
       this.ropes.push({ mesh, mat, corner, top: new THREE.Vector3(Math.sign(column) * 1.2, ROPE_TOP, Math.sign(row) * 1.2) });
     });
-  }
-
-  /** Other islands in the storm, each with a lantern. */
-  private createRocks(): void {
-    const random = createSequence(31);
-    const parts: THREE.BufferGeometry[] = [];
-    const lanterns: THREE.BufferGeometry[] = [];
-    ROCKS.forEach(({ x, y, z }, index) => {
-      const size = 3.4 + random() * 2.4;
-      parts.push(createIsland(size, size, size * 2.2, index * 1.7 + 2, { at: [x, y, z] }));
-      for (let tree = 0; tree < 4; tree++) {
-        const angle = random() * Math.PI * 2;
-        const [treeX, treeZ] = [x + Math.cos(angle) * size * 0.6, z + Math.sin(angle) * size * 0.6];
-        parts.push(pill(0.14, 0.9, PALETTE.wood, { at: [treeX, y + 0.6, treeZ] }), ball(0.85, '#3a8f6a', { at: [treeX, y + 1.8, treeZ], scale: [1, 1.25, 1], finish: 'leather' }));
-      }
-      parts.push(pill(0.12, 3.4, PALETTE.ink, { at: [x, y + 1.6, z] }));
-      lanterns.push(new THREE.SphereGeometry(0.42, 14, 10).translate(x, y + 3.6, z));
-    });
-    this.addMesh(join(parts));
-    this.group.add(new THREE.Mesh(join(lanterns), createGlow('#ffc46b', 1.7)));
   }
 
   /** Falls through a box around the camera and starts again at the top. */

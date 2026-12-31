@@ -113,9 +113,9 @@ The package has to be public, because the hub pulls images without credentials.
   - `crew.ts`: where all pilots are and who is drawn. `pilot.ts` moves the limbs of one, `figure.ts` has the shapes.
   - `crowd.ts`: draws all pilots together, one call per part of the body. The closest ones have all details.
   - `camera.ts`: follows the own pilot or the one she watches.
-  - `world/`: `world.ts` is the scene with light and sky, `place.ts` what all levels have in common, and then one file per level. `arena.ts` surrounds the round ones with stands, garlands and inflated pilots.
+  - `world/`: `world.ts` is the scene with light and sky, `place.ts` what all levels have in common, and then one file per level. `arena.ts` surrounds the round ones with stands, garlands and inflated pilots. `islands.ts` builds the islands: humming tops with a lawn, a propeller and a little scene each.
   - `sky.ts`: a `Weather` holds the colors of sky, sun, haze and clouds, so every level has its own time of day. Every cloud in the atlas is lit from six sides, and the shader mixes them for any position of the sun.
-  - `materials.ts`: one lacquer for everything. `paint` in `shapes.ts` gives every part its color and its finish, such as metal, leather or grass.
+  - `materials.ts`: one lacquer for everything. `paint` in `shapes.ts` gives every part its color and its finish, such as metal, leather or cloth.
   - `picture.ts`: glow and resolution. On a slow device it first draws fewer pixels and then leaves out the glow.
 
 Browsers move their own pilot themselves, which makes the controls immediate. The server checks speed, arrival and who has fallen, but it does not recompute every step, so a modified browser could cheat within these limits.

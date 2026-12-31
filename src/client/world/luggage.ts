@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import {
   COLUMN_COUNT, COLUMN_WIDTH, CRATE_HALF_DEPTH, FIELD_HALF, HIGH_HEIGHT, LOW_HEIGHT, LUGGAGE_LEVEL, SCANNER_Z, WALL_SLOTS, getWall, getWallSpeed,
 } from '../../shared/levels/luggage.ts';
+import { createGlow, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, block, createIsland, join, paint, pill, place, ring, tube } from '../shapes.ts';
+import { ball, block, join, paint, pill, place, ring, tube } from '../shapes.ts';
 import { EVENING } from '../sky.ts';
 import type { Weather } from '../sky.ts';
 import { ArenaPlace } from './arena.ts';
-import { createGlow, painted } from './place.ts';
+import { createIsland } from './islands.ts';
 import type { Moment } from './place.ts';
 import { createSuitcase } from './toys.ts';
 
@@ -26,16 +27,16 @@ export class LuggagePlace extends ArenaPlace {
   private readonly strips: THREE.Mesh[] = [];
 
   constructor() {
-    super(LUGGAGE_LEVEL, { seatsAt: 23, islandsAt: 38, height: 1.6, podium: { x: 0, y: 0, z: 42 }, feet: [{ x: 0, y: -10, z: -5 }, { x: 0, y: -10, z: 5 }] });
+    super(LUGGAGE_LEVEL, { seatsAt: 23, islandsAt: 46, height: 1.6, podium: { x: 0, y: 0, z: 42 }, feet: [{ x: 0, y: -10, z: -5 }, { x: 0, y: -10, z: 5 }] });
     this.createSolids();
     const most = COLUMN_COUNT * WALL_SLOTS;
     const half = { x: COLUMN_WIDTH / 2 - 0.05, z: CRATE_HALF_DEPTH };
     this.lows = Array.from({ length: KIND_COUNT }, (_, kind) => this.addInstances(createSuitcase({ x: half.x, y: LOW_HEIGHT / 2, z: half.z }, kind), painted, most));
     this.highs = Array.from({ length: KIND_COUNT }, (_, kind) => this.addInstances(createTrunk(half.x, HIGH_HEIGHT / 2, half.z, kind), painted, most));
-    this.addMesh(join([createIsland(9.6, 14, 13, 7, { at: [0, -1.3, 0] })]));
+    this.addMesh(createIsland({ width: 9.6, depth: 14, height: 9, hull: 'cobalt', at: [0, -0.72, 0] })).castShadow = false;
     this.createScanner();
-    this.createStage(this.podium, { wall: '#e0644a', rays: '#f07f62', frame: PALETTE.cream });
-    this.createSurroundings();
+    this.createStage(this.podium, { wall: '#e0644a', rays: '#f07f62', frame: PALETTE.cream, hull: 'mint' });
+    this.createSurroundings([{ x: 0, y: -10.9, z: 0, size: 7, turn: 0 }]);
   }
 
   /** The machine that spits out the walls, with rubber strips that swing when one comes. */

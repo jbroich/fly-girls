@@ -5,13 +5,14 @@ import type { Level, LevelState } from '../../shared/level.ts';
 import type { Vec3 } from '../../shared/math.ts';
 import type { Solid, SolidLook } from '../../shared/solid.ts';
 import type { Effects } from '../effects.ts';
-import { createLacquer } from '../materials.ts';
+import { createGlow, createLacquer, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
 import type { PilotPose } from '../pilot.ts';
-import { ball, createIsland, dome, join, paint, pill, place, ring } from '../shapes.ts';
-import { addHaze } from '../sky.ts';
+import { ball, dome, join, paint, pill, place, ring } from '../shapes.ts';
 import type { CloudPlan, Raft, Weather } from '../sky.ts';
 import { createArrows, createBanner, createBulges, createStripes, createTiles } from '../textures.ts';
+import { Islets, createIsland } from './islands.ts';
+import type { Hull, Islet } from './islands.ts';
 import { createGull, createMailbag, createPropeller, createSuitcase, createTyre } from './toys.ts';
 
 /* What the places of all levels have in common. */
@@ -74,16 +75,6 @@ export function createShell(solid: Pick<Solid, 'shape'>, tileSize: number): THRE
   }
   const { x, y, z } = shape.half;
   return mapInMeters(new RoundedBoxGeometry(x * 2, y * 2, z * 2, 4, Math.min(0.28, x * 0.8, y * 0.8, z * 0.8)), tileSize);
-}
-
-/** One material for everything that is painted, whatever it is made of. */
-export const painted = createLacquer({}, true);
-
-/** Lamps, windows and lightning. A strength above 1 makes them glow. */
-export function createGlow(color: string, strength = 1, options: THREE.MeshBasicMaterialParameters = {}): THREE.MeshBasicMaterial {
-  const material = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength), ...options });
-  material.onBeforeCompile = addHaze;
-  return material;
 }
 
 const DIMMED = 0.1;
@@ -181,6 +172,7 @@ export abstract class Place {
   private readonly spinners: { object: THREE.Object3D; axis: 'x' | 'y' | 'z'; speed: number }[] = [];
   private readonly gullPlaces: GullPlace[] = [];
   private gulls: THREE.InstancedMesh | null = null;
+  private islets: Islets | null = null;
 
   constructor(level: Level) {
     this.level = level;
@@ -254,8 +246,8 @@ export abstract class Place {
   }
 
   /** An island in front of a round place, where everybody meets after the round. The camera has the back wall behind them. */
-  protected createStage({ x, y, z }: Vec3, colors: { wall: string; rays: string; frame: string }): void {
-    const parts = [createIsland(13.5, 9.5, 13, 9, { at: [x, y - 1.25, z + 3] }), dome(9.2, Math.PI / 2, colors.wall, { at: [x, y - 0.6, z + 12.6], scale: [1.15, 0.92, 0.5] }, 36)];
+  protected createStage({ x, y, z }: Vec3, colors: { wall: string; rays: string; frame: string; hull: Hull }): void {
+    const parts = [createIsland({ width: 13.5, depth: 9.5, height: 9, hull: colors.hull, at: [x, y - 0.66, z + 3] }), dome(9.2, Math.PI / 2, colors.wall, { at: [x, y - 0.6, z + 12.6], scale: [1.15, 0.92, 0.5] }, 36)];
     for (let ray = 0; ray < 14; ray++) {
       parts.push(paint(place(new THREE.CircleGeometry(8.4, 6, (ray / 14) * Math.PI, Math.PI / 14), { at: [x, y - 0.5, z + 9.3], turn: [0, Math.PI, 0], scale: [1.15, 0.92, 1] }), ray % 2 ? colors.rays : colors.wall, 'cloth'));
     }
@@ -268,6 +260,12 @@ export abstract class Place {
     }
     this.addMesh(join(parts));
     this.addMesh(createShell({ shape: { kind: 'box', half: { x: 10.5, y: 0.4, z: 7 } } }, 4), getMaterial('runway')).position.set(x, y - 0.4, z + 3.4);
+  }
+
+  /** Small islands with something on them. `engines` are propellers below larger islands that stand still. */
+  protected createIslets(islets: readonly Islet[], engines: readonly Islet[] = []): void {
+    this.islets = new Islets(islets, engines);
+    this.group.add(this.islets.group);
   }
 
   protected addSpinner(object: THREE.Object3D, axis: 'x' | 'y' | 'z', speed: number): void {
@@ -326,6 +324,7 @@ export abstract class Place {
   update(moment: Moment): void {
     const { courseTime, state, seconds } = moment;
     this.updateAudience(moment);
+    this.islets?.update(moment.time, moment.beat);
     for (const { solid, object } of this.movers) {
       const pose = solid.getPose(courseTime, state);
       object.visible = pose !== null;

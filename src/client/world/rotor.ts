@@ -5,13 +5,13 @@ import {
 } from '../../shared/levels/rotor.ts';
 import { clamp } from '../../shared/math.ts';
 import type { Solid } from '../../shared/solid.ts';
-import { createLacquer } from '../materials.ts';
+import { createGlow, createLacquer, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
 import { ball, block, dome, join, paint, pill, place, ring, tube } from '../shapes.ts';
 import { NOON } from '../sky.ts';
 import { createStripes } from '../textures.ts';
 import { ArenaPlace } from './arena.ts';
-import { createGlow, createHalo, fadeAlongY, painted } from './place.ts';
+import { createHalo, fadeAlongY } from './place.ts';
 import type { Moment } from './place.ts';
 import { createEngine, createLongBlade, createLyingPropeller, createPiston, createTower } from './toys.ts';
 
@@ -61,7 +61,7 @@ export class RotorPlace extends ArenaPlace {
     this.streaks = this.addInstances(new THREE.CapsuleGeometry(0.09, 4.5, 3, 6), createGlow('#ffffff', 1, { transparent: true, opacity: 0.5, depthWrite: false }), STREAK_COUNT);
     this.streaks.castShadow = false;
 
-    this.createStage(this.podium, { wall: '#ff8d5c', rays: '#ffa77d', frame: PALETTE.petrol });
+    this.createStage(this.podium, { wall: '#ff8d5c', rays: '#ffa77d', frame: PALETTE.petrol, hull: 'cobalt' });
     this.createSurroundings();
   }
 

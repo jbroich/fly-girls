@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import {
   FIELD_SIDE, SIGNAL_LEVEL, SIGNS, TILE_COUNT, TILE_SIZE, areSignsVisible, getCall, getField, isTileRight, isTileUsed,
 } from '../../shared/levels/signal.ts';
-import { createLacquer } from '../materials.ts';
+import { createGlow, createLacquer, painted } from '../materials.ts';
 import { PALETTE } from '../palette.ts';
-import { ball, block, createIsland, join, pill, ring, tube } from '../shapes.ts';
+import { ball, block, join, pill, ring, tube } from '../shapes.ts';
 import { EVENING } from '../sky.ts';
 import { createSignPicture } from '../textures.ts';
 import { ArenaPlace } from './arena.ts';
-import { createGlow, createShell, painted } from './place.ts';
+import { createIsland } from './islands.ts';
+import { createShell } from './place.ts';
 import type { Moment } from './place.ts';
 
 const COVER_COLOR = new THREE.Color('#2a5668');
@@ -31,7 +32,7 @@ export class SignalPlace extends ArenaPlace {
   private readonly darkScreen = createGlow('#17323f', 1);
 
   constructor() {
-    super(SIGNAL_LEVEL, { seatsAt: 21, islandsAt: 42, height: 1.4, podium: { x: 0, y: 0, z: 40 }, feet: [{ x: 0, y: -16, z: 0 }] });
+    super(SIGNAL_LEVEL, { seatsAt: 21, islandsAt: 45, height: 1.4, podium: { x: 0, y: 0, z: 40 }, feet: [{ x: 0, y: -16, z: 0 }] });
     this.tiles = this.addInstances(createShell(SIGNAL_LEVEL.solids[0]!, 4), createLacquer({ roughness: 0.62, clearcoat: 0.55, clearcoatRoughness: 0.35 }), TILE_COUNT);
     this.floats = this.addInstances(join([-1, 0, 1].map((x) => pill(0.24, TILE_SIZE - 0.9, x ? PALETTE.cream : PALETTE.petrol, { at: [x, -0.42, 0], turn: [Math.PI / 2, 0, 0] }))), painted, TILE_COUNT);
     const picture = new THREE.PlaneGeometry(TILE_SIZE * 0.8, TILE_SIZE * 0.8).rotateX(-Math.PI / 2);
@@ -44,11 +45,11 @@ export class SignalPlace extends ArenaPlace {
     this.createCube();
     this.createBoards();
     this.addMesh(join([
-      createIsland(9, 9, 12, 6, { at: [0, -9.5, 0] }),
+      createIsland({ width: 9, depth: 9, height: 8, hull: 'violet', at: [0, -9, 0] }),
       ...[[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]].map(([x, z]) => pill(0.35, 7.5, '#e6d3ae', { at: [x! * 5, -5.6, z! * 5] })),
     ]));
-    this.createStage(this.podium, { wall: '#5a49c8', rays: '#7766de', frame: PALETTE.coral });
-    this.createSurroundings();
+    this.createStage(this.podium, { wall: '#5a49c8', rays: '#7766de', frame: PALETTE.coral, hull: 'coral' });
+    this.createSurroundings([{ x: 0, y: -18.2, z: 0, size: 7, turn: 0 }]);
   }
 
   /** The radio cube above the field shows the sign to all four sides. */

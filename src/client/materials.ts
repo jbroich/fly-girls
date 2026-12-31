@@ -44,7 +44,7 @@ const EVEN_LIGHT_FUNCTION = `
 
 /**
  * `isPainted` materials read the color and the finish of every vertex, see `paint` in shapes.ts. One
- * material is enough for a whole island with matte grass, glossy signs and metal lamps then.
+ * material is enough for a whole island with soft cloth, glossy signs and metal lamps then.
  */
 export function createLacquer(options: THREE.MeshPhysicalMaterialParameters = {}, isPainted = false): THREE.MeshPhysicalMaterial {
   const material = new THREE.MeshPhysicalMaterial({
@@ -101,5 +101,15 @@ export function createDyedLacquer(dyes: readonly THREE.Color[]): THREE.MeshPhysi
       .replace('vFinish = finish;', 'vFinish = slot > 5 && isGolden ? vec4(0.24, 0.5, 0.75, 0.06) : finish;');
   };
   material.customProgramCacheKey = () => 'dyed';
+  return material;
+}
+
+/** One material for everything that is painted, whatever it is made of. */
+export const painted = createLacquer({}, true);
+
+/** Lamps, windows and lightning. A strength above 1 makes them glow. */
+export function createGlow(color: string, strength = 1, options: THREE.MeshBasicMaterialParameters = {}): THREE.MeshBasicMaterial {
+  const material = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength), ...options });
+  material.onBeforeCompile = addHaze;
   return material;
 }
