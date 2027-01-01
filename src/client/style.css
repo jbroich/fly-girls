@@ -304,6 +304,40 @@ kbd { display: inline-block; margin-right: 6px; padding: 2px 7px; border-radius:
   #next-name { font-size: min(6.4vw, 44px); }
   #ranking { max-height: 24vh; }
 }
+/* On a phone the way ahead is more important than any number: everything in one narrow line at the upper edge. */
+@media (max-height: 520px), (max-width: 600px) {
+  :root { --safe-top: max(8px, env(safe-area-inset-top)); }
+  #hud { right: calc(var(--safe-right) + 48px); gap: 6px; }
+  #hud:not([hidden]) ~ #mute { width: 38px; height: 38px; border-width: 3px; box-shadow: 0 3px 0 var(--ink); }
+  #hud:not([hidden]) ~ #mute::after { content: ""; position: absolute; inset: -8px; }
+  #hud:not([hidden]) ~ #mute svg { width: 24px; height: 24px; }
+  #facts, #track[hidden] + #facts { gap: 5px; margin: 0; }
+  #facts span { padding: 2px 9px; border-width: 2.5px; font-size: 12.5px; }
+  #facts #timer { order: -1; padding: 1px 10px; font-size: 17px; box-shadow: 0 2px 0 var(--ink); }
+  #facts #pips { gap: 2px; padding: 4px 8px; }
+  #pips i { width: 12px; height: 12px; border-width: 2px; }
+  #track { height: 18px; }
+  #sign { width: 60px; height: 60px; border-width: 4px; border-radius: 17px; }
+  #hint { padding: 5px 13px; border-radius: 15px; font-size: 13px; line-height: 1.25; text-wrap: balance; }
+  #toasts { top: calc(var(--safe-top) + 54px); gap: 4px; }
+  #toasts p { padding: 2px 10px; border-width: 2.5px; font-size: 12.5px; }
+  #toasts p:nth-last-child(n + 3) { display: none; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  #hud { display: flex; align-items: center; }
+  #track { order: 1; flex: 1 1 0; width: 0; max-width: 340px; margin-left: auto; }
+  #sign { position: fixed; top: calc(var(--safe-top) + 38px); left: 0; right: 0; margin-inline: auto; }
+  /* Between stick and buttons there is only the floor that lies behind her. */
+  #hint { position: fixed; bottom: 8px; left: calc(var(--safe-left) + 166px); right: calc(var(--safe-right) + 206px); width: fit-content; margin-inline: auto; }
+  /* There, whoever sits on a cloud reads whom she watches. */
+  .riding #hint { top: calc(var(--safe-top) + 38px); bottom: auto; }
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  #hud { justify-items: start; }
+  #facts { order: -1; }
+  #track { width: 100%; }
+  #sign, #hint { justify-self: center; margin-right: -48px; }
+}
 @media (orientation: portrait) and (max-height: 700px) {
   #logo { font-size: 13.5vw; }
   /* One row of colors that can be pushed sideways */

@@ -9,6 +9,9 @@ import { createScarfCloth } from './textures.ts';
 
 const HIP_HEIGHT = 0.36;
 const ARROW_SIZE = 0.44;
+const LABEL_HEIGHT = 0.36;
+/** Closer than this, a name does not get any larger in the picture. */
+const LABEL_FULL_SIZE_FROM = 8;
 const SCARF_POINTS = 7;
 const SCARF_LENGTH = 0.13;
 
@@ -43,14 +46,19 @@ function createLabel(text: string, isOwn: boolean): THREE.Sprite {
   context.fillStyle = isOwn ? PALETTE.ink : PALETTE.cream;
   context.textBaseline = 'middle';
   context.fillText(text, 28, 41);
-  return createSign(canvas, 0.36);
+  return createSign(canvas, LABEL_HEIGHT);
+}
+
+function setSignHeight(sprite: THREE.Sprite, height: number): void {
+  const { width, height: pixels } = sprite.material.map!.image as HTMLCanvasElement;
+  sprite.scale.set((width / pixels) * height, height, 1);
 }
 
 function createSign(canvas: HTMLCanvasElement, height: number): THREE.Sprite {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false, fog: false }));
-  sprite.scale.set((canvas.width / canvas.height) * height, height, 1);
+  setSignHeight(sprite, height);
   // After the clouds, which are transparent too
   sprite.renderOrder = 3;
   return sprite;
@@ -155,13 +163,15 @@ export class PilotFigure {
     this.parachute.visible = false;
   }
 
-  /** Name and scarf only exist once somebody has been close enough to see them. */
-  setLabelVisible(isVisible: boolean): void {
+  /** Name and scarf only exist once somebody has been close enough to see them. Right in front of the camera, a name would hide everything behind it. */
+  setLabelVisible(isVisible: boolean, distance = LABEL_FULL_SIZE_FROM): void {
     if (isVisible && !this.label) {
       this.label = createLabel(this.name, this.isOwn);
       this.scene.add(this.label);
     }
-    if (this.label) this.label.visible = isVisible;
+    if (!this.label) return;
+    this.label.visible = isVisible;
+    setSignHeight(this.label, LABEL_HEIGHT * Math.min(1, distance / LABEL_FULL_SIZE_FROM));
   }
 
   setArrowVisible(isVisible: boolean): void {

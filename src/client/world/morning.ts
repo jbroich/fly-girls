@@ -143,7 +143,7 @@ export class MorningPlace extends Place {
       }
       posts.push(pill(0.14, width + 0.4, PALETTE.cream, { at: [0, bottom + height - 0.1, -distance], turn: [0, 0, Math.PI / 2] }));
       this.addMesh(join(posts));
-      this.addBanner(text, 10.6, { x: 0, y: bottom + height - 0.1, z: -distance }, background);
+      this.hangSign(text, 10.6, { x: 0, y: bottom + height - 0.1, z: -distance }, background);
     };
     addArch('START', START_LINE, 0, PALETTE.coral, 6.8);
     // Behind a tall section the sign stands a little further ahead, so that nothing covers it.

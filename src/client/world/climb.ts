@@ -57,8 +57,6 @@ export class ClimbPlace extends Place {
   private readonly puffs: THREE.InstancedMesh;
   private readonly depths: THREE.Mesh;
   private readonly flashes: THREE.Mesh[] = [];
-  /** On the way up, the camera comes through where they hang, so they fold up behind whoever has passed. */
-  private readonly banners: { object: THREE.Object3D; distance: number }[] = [];
   private readonly balloons: { object: THREE.Object3D; height: number }[] = [];
 
   constructor() {
@@ -197,7 +195,7 @@ export class ClimbPlace extends Place {
         ]),
         pill(0.14, reach * 2, PALETTE.cream, { at: [0, bottom + height - 0.1, -distance], turn: [0, 0, Math.PI / 2] }),
       ]));
-      this.banners.push({ object: this.addBanner(text, 10, { x: 0, y: bottom + height - 0.1, z: -distance }, background), distance });
+      this.hangSign(text, 10, { x: 0, y: bottom + height - 0.1, z: -distance }, background);
     };
     addArch('START', 0, 0, PALETTE.coral, 6.6);
     addArch('Plattenteller', CABINET_END - 0.6, CABINET_STEPS * 2.2, PALETTE.petrol);
@@ -218,7 +216,7 @@ export class ClimbPlace extends Place {
 
   override update(moment: Moment): void {
     super.update(moment);
-    const { courseTime, seconds, time, focus } = moment;
+    const { courseTime, seconds, time } = moment;
     if (this.barrier) {
       this.barrierDrop = courseTime < 0 ? 0 : Math.min(1, this.barrierDrop + seconds * 4);
       this.barrier.position.set(0, 0.8 - this.barrierDrop * 2.4, 0);
@@ -242,11 +240,6 @@ export class ClimbPlace extends Place {
       column.visible = strength > 0.02;
       column.scale.set(1, Math.max(0.01, strength), 1);
     });
-    for (const { object, distance } of this.banners) {
-      const isPassed = -focus.z > distance + 0.8 && distance < FINISH_DISTANCE;
-      object.scale.y += ((isPassed ? 0 : 1) - object.scale.y) * Math.min(1, seconds * 10);
-      object.visible = object.scale.y > 0.03;
-    }
     this.updateStreaks(moment);
     this.updateCloud(moment);
     for (const { object, height } of this.balloons) object.position.y = height + Math.sin(time * 0.6 + height) * 0.6;

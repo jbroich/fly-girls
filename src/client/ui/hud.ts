@@ -10,11 +10,14 @@ import type { Standing } from '../../shared/ranking.ts';
 import { JACKETS } from '../palette.ts';
 import { isFlightDay } from '../results.ts';
 import { drawSign } from '../textures.ts';
+import { HintReader } from './hints.ts';
 import { find, onPress, setText } from './page.ts';
 
 /* What the display shows during a round. */
 
 const SIGN_PIXELS = 160;
+/** The line of the way is drawn for this height, on a phone everything about it is smaller. */
+const TRACK_HEIGHT = 34;
 /** From here on the clock is the most important thing in the picture. */
 const HURRY_SECONDS = 10.5;
 
@@ -53,6 +56,7 @@ export class Hud {
   private shownTitle = '';
   private shownSign: number | null = null;
   private shownShove = '';
+  private readonly hintReader = new HintReader();
 
   constructor({ switchPilot, startOver }: HudActions, isTouch: boolean) {
     this.isTouch = isTouch;
@@ -106,7 +110,7 @@ export class Hud {
     const arrived = standings.filter(({ view }) => view.finishedAfter !== null).length;
     const remaining = standings.filter(({ view }) => view.outAfter === null).length;
     const scarves = standings.filter(({ view }) => view.score > 0).length;
-    setText('#extra', isRace ? `${arrived} im Ziel` : goal === 'rings' ? `${arrived} durch` : goal === 'scarf' ? `${scarves} Schals` : `Noch ${remaining}`);
+    setText('#extra', isRace || goal === 'rings' ? (arrived > 0 ? `${arrived} ${isRace ? 'im Ziel' : 'durch'}` : '') : goal === 'scarf' ? `${scarves} Schals` : `Noch ${remaining}`);
     setText('#hint', courseTime > 0 ? this.describeHint(room, facts) : '');
     setText('#jump', puffWait === null ? 'Sprung' : 'Pusten');
     this.showSign(facts.sign);
@@ -134,14 +138,16 @@ export class Hud {
     if (puffWait !== null) return puffWait > 0 ? `Luft holen, noch ${Math.ceil(puffWait)} s` : 'Puste die anderen vom Floß';
     if (watching) return '';
     const level = LEVELS[room.level];
+    const round = String(room.startsAt);
     if (level.course) {
       const distance = ownDistance ?? -100;
-      return level.course.sections.find((section) => distance > section.from - 6 && distance < section.from + 9)?.hint ?? '';
+      const section = level.course.sections.find(({ from }) => distance > from - 6 && distance < from + 9);
+      return this.hintReader.read(section?.hint ?? '', round, courseTime);
     }
     const own = room.pilots.find((pilot) => pilot.id === this.pilotId);
     if (level.goal === 'alarm' && own && own.score > 0) return 'Fang jemanden, dann hast du ihn los';
     if (sign !== null) return `Schnell auf ${SIGNS[sign]!.name}!`;
-    return courseTime < 9 ? level.hint : '';
+    return courseTime < 9 ? this.hintReader.read(level.hint, round, courseTime) : '';
   }
 
   /** The sign that the tower calls, large enough to see it out of the corner of the eye. */
@@ -205,29 +211,30 @@ export class Hud {
     const context = canvas.getContext('2d')!;
     context.setTransform(pixels, 0, 0, pixels, 0, 0);
     context.clearRect(0, 0, clientWidth, clientHeight);
+    const size = clientHeight / TRACK_HEIGHT;
     const middle = clientHeight / 2;
-    const margin = 16;
+    const margin = 16 * size;
     const { finishDistance } = LEVELS[room.level].course!;
     const getX = (distance: number): number => margin + clamp(distance / finishDistance, 0, 1) * (clientWidth - margin * 2);
     context.fillStyle = '#fff3dc';
     context.strokeStyle = '#16323d';
-    context.lineWidth = 4;
+    context.lineWidth = Math.max(2.5, 4 * size);
     context.beginPath();
-    context.roundRect(2, middle - 11, clientWidth - 4, 22, 11);
+    context.roundRect(2, middle - 11 * size, clientWidth - 4, 22 * size, 11 * size);
     context.fill();
     context.stroke();
     context.fillStyle = '#16323d44';
-    for (const { distance } of LEVELS[room.level].checkpoints.slice(1)) context.fillRect(getX(distance) - 1.5, middle - 5, 3, 10);
+    for (const { distance } of LEVELS[room.level].checkpoints.slice(1)) context.fillRect(getX(distance) - 1.5 * size, middle - 5 * size, 3 * size, 10 * size);
     // People in front of bots, the own pilot in front of everybody
     const getLayer = ({ view }: Standing): number => (view.id === this.pilotId ? 2 : view.isBot ? 0 : 1);
     for (const standing of [...standings].sort((first, second) => getLayer(first) - getLayer(second))) {
       const layer = getLayer(standing);
       const { view, distance } = standing;
       context.beginPath();
-      context.arc(getX(distance), middle + (layer === 0 ? ((view.id * 7) % 9) - 4 : 0), [4.2, 8, 12][layer]!, 0, Math.PI * 2);
+      context.arc(getX(distance), middle + (layer === 0 ? ((view.id * 7) % 9) - 4 : 0) * size, [4.2, 8, 12][layer]! * size, 0, Math.PI * 2);
       context.fillStyle = JACKETS[view.look.color]!;
       context.fill();
-      context.lineWidth = [1, 2.5, 4][layer]!;
+      context.lineWidth = [1, 2.5, 4][layer]! * size;
       context.strokeStyle = '#16323d';
       context.stroke();
     }

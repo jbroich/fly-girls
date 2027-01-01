@@ -150,6 +150,8 @@ export interface Stand {
 }
 const SMALL_STAND: Stand = { rows: 2, seats: 6, size: 1 };
 const FLAG_EVERY = 3;
+/** A sign that is closer to the camera than this covers most of the picture, above all on a phone. */
+const SIGN_CLEARANCE = 12;
 const CHEER_COLORS = [PALETTE.coral, PALETTE.sun, PALETTE.mint, PALETTE.cobalt, '#b58cff'];
 
 /** Backs and bolts for the benches, and at both ends whatever belongs beside a stand. Seen from the middle of its first row, the course lies along x. */
@@ -186,6 +188,7 @@ export abstract class Place {
   readonly level: Level;
   protected readonly movers: { solid: Solid; object: THREE.Object3D }[] = [];
   private readonly beltTextures: { texture: THREE.Texture; speed: number }[] = [];
+  private readonly courseSigns: THREE.Mesh[] = [];
   private readonly spinners: { object: THREE.Object3D; axis: 'x' | 'y' | 'z'; speed: number }[] = [];
   private readonly gullPlaces: GullPlace[] = [];
   private gulls: THREE.InstancedMesh | null = null;
@@ -323,6 +326,19 @@ export abstract class Place {
     return banner;
   }
 
+  /** A sign over the course. From far away it says what comes next, from close by it would hide exactly that. */
+  protected hangSign(text: string, width: number, position: Vec3, background: string): void {
+    this.courseSigns.push(this.addBanner(text, width, position, background));
+  }
+
+  private foldSigns({ eye, seconds }: Moment): void {
+    for (const sign of this.courseSigns) {
+      const isInTheWay = Math.abs(eye.z - sign.position.z) < SIGN_CLEARANCE;
+      sign.scale.y += ((isInTheWay ? 0 : 1) - sign.scale.y) * Math.min(1, seconds * 10);
+      sign.visible = sign.scale.y > 0.03;
+    }
+  }
+
   /** Seagulls with flying caps on little rafts. They cheer in time with the music. `turn` leads from the seats to the course. */
   protected createAudience(rafts: readonly Raft[], { rows, seats, size }: Stand = SMALL_STAND): void {
     const random = createSequence(23);
@@ -375,6 +391,7 @@ export abstract class Place {
   update(moment: Moment): void {
     const { courseTime, state, seconds } = moment;
     this.updateAudience(moment);
+    this.foldSigns(moment);
     this.islets?.update(moment.time, moment.beat);
     for (const { solid, object } of this.movers) {
       const pose = solid.getPose(courseTime, state);

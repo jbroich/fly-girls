@@ -147,7 +147,7 @@ The package has to be public, because the hub pulls images without credentials.
 - `src/server`: HTTP, WebSocket and the connection to the hub.
 - `src/client`: picture, sound, controls.
   - `main.ts`: leads from one scene to the next: menu, flight, cheer, curtain and ceremony.
-  - `ui/`: everything on the page above the picture, one file per scene.
+  - `ui/`: everything on the page above the picture, one file per scene. On a phone, a round only has one narrow line at the upper edge, and hints go away once they have been read.
   - `fullscreen.ts`: when the game takes the whole screen and when it does not.
   - `feedback.ts`: what a player sees, hears and feels when something happens to her or to others near her. `words.ts` has the comic words.
   - `crew.ts`: where all pilots are and who is drawn. `pilot.ts` moves the limbs of one, `figure.ts` has the shapes.

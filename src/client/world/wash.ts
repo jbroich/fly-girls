@@ -55,8 +55,6 @@ export class WashPlace extends Place {
   private readonly drops: THREE.InstancedMesh;
   private readonly bubbles: THREE.InstancedMesh;
   private readonly poolFoam: THREE.InstancedMesh;
-  /** The camera comes through where they hang, so they fold up behind whoever has passed. */
-  private readonly banners: { object: THREE.Object3D; distance: number }[] = [];
   private readonly balloons: { object: THREE.Object3D; height: number }[] = [];
 
   constructor() {
@@ -174,7 +172,7 @@ export class WashPlace extends Place {
         ]),
         pill(0.14, reach * 2, PALETTE.cream, { at: [0, bottom + height - 0.6, -distance], turn: [0, 0, Math.PI / 2] }),
       ]));
-      this.banners.push({ object: this.addBanner(text, 10, { x: 0, y: bottom + height - 0.6, z: -distance }, background), distance });
+      this.hangSign(text, 10, { x: 0, y: bottom + height - 0.6, z: -distance }, background);
     };
     addArch('START', 0, PALETTE.coral);
     addArch('Einseifer', SOAP_START - 0.6, PALETTE.cobalt);
@@ -210,11 +208,6 @@ export class WashPlace extends Place {
       const { x, z } = entry.object.position;
       if (isBelow !== entry.wasBelow && Math.abs(focus.z - z) < 30) for (const away of [-1, 0, 1]) moment.effects.addDust({ x: x + away, y: GROUND - 0.3, z }, 5, 2.2);
       entry.wasBelow = isBelow;
-    }
-    for (const { object, distance } of this.banners) {
-      const isPassed = -focus.z > distance + 0.8 && distance < FINISH_DISTANCE;
-      object.scale.y += ((isPassed ? 0 : 1) - object.scale.y) * Math.min(1, seconds * 10);
-      object.visible = object.scale.y > 0.03;
     }
     this.updateJets(courseTime, time);
     this.updateFoam(moment);

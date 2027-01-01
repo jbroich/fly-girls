@@ -309,7 +309,7 @@ export class Crew {
       const isNamed = picture === 'menu' ? !pilotView.isBot && !isOwn && distance < DETAIL_REACH
         : picture === 'ceremony' ? this.winnerIds.has(pilotView.id) || (!pilotView.isBot && distance < DETAIL_REACH)
         : pilotView.isBot ? distance < BOT_LABEL_REACH && botLabels++ < MOST_BOT_LABELS : !isOwn && distance < PERSON_LABEL_REACH;
-      figure.setLabelVisible(isNamed);
+      figure.setLabelVisible(isNamed, distance);
       figure.setArrowVisible(isOwn && picture === 'flight' && isStillFlying(pilotView));
       figure.setScarfVisible(isDetailed);
       figure.update(pose, seconds, time, beat);
