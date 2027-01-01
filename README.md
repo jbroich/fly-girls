@@ -97,6 +97,8 @@ Whoever falls comes back at the last checkpoint. The race lasts 68 seconds.
 | Look around | mouse | swipe | right stick |
 | Watch somebody else | A and D or arrows | the buttons at the bottom | |
 
+The game goes into full screen with the first tap, click or key, because browsers do not allow it earlier. Escape leaves it until the next flight day, the button in the menu for good. Safari on the iPhone only offers full screen for videos, so nothing changes there.
+
 Pilots are slow and heavy on purpose. They wobble, bump into each other and need a moment to turn. A shove makes others stagger, and then the arms need four seconds, or less than two in the Schaljagd: the button fills up and counts down, and the arrow above the own pilot fades until then. A dive into somebody knocks her over, and landing on a helmet throws you up.
 
 ## Start
@@ -146,6 +148,7 @@ The package has to be public, because the hub pulls images without credentials.
 - `src/client`: picture, sound, controls.
   - `main.ts`: leads from one scene to the next: menu, flight, cheer, curtain and ceremony.
   - `ui/`: everything on the page above the picture, one file per scene.
+  - `fullscreen.ts`: when the game takes the whole screen and when it does not.
   - `feedback.ts`: what a player sees, hears and feels when something happens to her or to others near her. `words.ts` has the comic words.
   - `crew.ts`: where all pilots are and who is drawn. `pilot.ts` moves the limbs of one, `figure.ts` has the shapes.
   - `crowd.ts`: draws all pilots together, one call per part of the body. The closest ones have all details.

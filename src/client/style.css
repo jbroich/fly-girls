@@ -67,7 +67,7 @@ button:disabled { opacity: .4; cursor: default; }
 #name-field input { width: 240px; height: 56px; padding: 0 16px; text-align: center; border: var(--line); border-radius: 16px; background: var(--cream); box-shadow: 0 5px 0 var(--ink); font: 800 21px var(--title); -webkit-user-select: text; user-select: text; rotate: -1.5deg; }
 #name-field input:read-only { background: var(--sun); }
 
-#people { list-style: none; right: calc(var(--safe-right) + 70px); top: var(--safe-top); display: flex; flex-wrap: wrap; justify-content: end; gap: 6px; max-width: 44vw; }
+#people { list-style: none; right: calc(var(--safe-right) + 134px); top: var(--safe-top); display: flex; flex-wrap: wrap; justify-content: end; gap: 6px; max-width: 44vw; }
 #people li, #ranking li { display: flex; align-items: center; gap: 7px; padding: 3px 12px 3px 4px; border: 3px solid var(--ink); border-radius: 99px; background: var(--cream); font-weight: 700; }
 #people li.own, #ranking li.own { background: var(--sun); }
 #people li.away, #ranking li.away { opacity: .5; }
@@ -101,6 +101,9 @@ kbd { display: inline-block; margin-right: 6px; padding: 2px 7px; border-radius:
 #mute { position: fixed; right: var(--safe-right); top: var(--safe-top); z-index: 5; }
 #mute .silence, #mute[aria-pressed=true] .sound { display: none; }
 #mute[aria-pressed=true] .silence { display: initial; }
+#fullscreen { position: fixed; right: calc(var(--safe-right) + 64px); top: var(--safe-top); z-index: 5; }
+#fullscreen .smaller, #fullscreen[aria-pressed=true] .larger { display: none; }
+#fullscreen[aria-pressed=true] .smaller { display: initial; }
 
 /* ---------------------------------------------------------------- In flight */
 
@@ -269,6 +272,8 @@ kbd { display: inline-block; margin-right: 6px; padding: 2px 7px; border-radius:
   #big.high { padding-top: calc(var(--safe-top) + 112px); }
   #facts #pips { gap: 3px; padding: 7px 9px; }
   #pips i { width: 14px; height: 14px; }
+  /* On the right, the logo is in the way. */
+  #fullscreen { left: var(--safe-left); right: auto; }
   #logo { left: calc(50% - 1.45em); font-size: min(17vw, 11vh, 110px); }
   #launch { left: 16px; right: 16px; width: auto; bottom: var(--safe-bottom); gap: 11px; }
   #start { min-height: min(84px, 11vh); font-size: 36px; max-width: 520px; }

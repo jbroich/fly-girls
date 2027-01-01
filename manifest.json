@@ -2,7 +2,7 @@
   "contractVersion": "1",
   "id": "fly-girls",
   "name": "Fly Girls",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "image": "ghcr.io/jbroich/fly-girls:latest",
   "minPlayers": 1,
   "maxPlayers": 100,

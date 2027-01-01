@@ -18,7 +18,9 @@ export class Picture {
   readonly renderer: THREE.WebGLRenderer;
   private readonly glow = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.2, 0.5, 1.35);
   private composer!: EffectComposer;
-  private pixelRatio = Math.min(devicePixelRatio, matchMedia('(pointer: coarse)').matches ? 1.6 : 2);
+  /** As many pixels as the device is fast enough for, and as many of them as the size of the picture allows. */
+  private finestRatio = Math.min(devicePixelRatio, matchMedia('(pointer: coarse)').matches ? 1.6 : 2);
+  private pixelRatio = this.finestRatio;
   private size = { width: 1, height: 1 };
   private readonly hidden = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
 
@@ -41,7 +43,7 @@ export class Picture {
 
   resize(width: number, height: number): void {
     this.size = { width, height };
-    this.pixelRatio = Math.min(this.pixelRatio, Math.sqrt(MOST_PIXELS / Math.max(1, width * height)));
+    this.pixelRatio = Math.min(this.finestRatio, Math.sqrt(MOST_PIXELS / Math.max(1, width * height)));
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(width, height, false);
     this.composer?.setPixelRatio(this.pixelRatio);
@@ -54,7 +56,7 @@ export class Picture {
       this.glow.enabled = false;
       removeGrain();
     } else if (this.pixelRatio > COARSEST) {
-      this.pixelRatio = Math.max(COARSEST, this.pixelRatio * 0.8);
+      this.finestRatio = Math.max(COARSEST, this.pixelRatio * 0.8);
       this.resize(this.size.width, this.size.height);
     }
   }

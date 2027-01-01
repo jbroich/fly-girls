@@ -17,6 +17,7 @@ export interface MenuActions {
   changeProfile(name: string, look: PilotLook): void;
   click(): void;
   toggleMute(): boolean;
+  toggleFullScreen(): void;
 }
 
 export class Menu {
@@ -51,6 +52,7 @@ export class Menu {
     press('#start', () => actions.send({ type: 'start' }));
     press('#close', () => actions.send({ type: 'close' }));
     onPress('#mute', () => this.showMuted(actions.toggleMute()));
+    press('#fullscreen', () => actions.toggleFullScreen());
     const nameInput = find<HTMLInputElement>('#name');
     nameInput.addEventListener('input', () => {
       clearTimeout(this.nameTimer);
@@ -110,6 +112,10 @@ export class Menu {
 
   showMuted(isMuted: boolean): void {
     find('#mute').ariaPressed = String(isMuted);
+  }
+
+  showFullScreen(isFull: boolean): void {
+    find('#fullscreen').ariaPressed = String(isFull);
   }
 
   show(next: RoomView, pilotId: number, isVisible: boolean): void {

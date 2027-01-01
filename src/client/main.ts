@@ -19,6 +19,7 @@ import { Conductor, getBeat } from './conductor.ts';
 import { Crew, isStillFlying } from './crew.ts';
 import { Effects } from './effects.ts';
 import { Feedback } from './feedback.ts';
+import { FullScreen, createDisplay, isMeantForGame } from './fullscreen.ts';
 import { Input } from './input.ts';
 import { openPractice, openServer } from './link.ts';
 import type { Link } from './link.ts';
@@ -61,14 +62,16 @@ interface Profile {
   name: string;
   look: PilotLook | null;
   isMuted: boolean;
+  /** Whether she has turned full screen off. */
+  isWindowed: boolean;
 }
 
 function loadProfile(): Profile {
   try {
     const saved = JSON.parse(localStorage.getItem(PROFILE_KEY) ?? '{}') as Partial<Profile>;
-    return { name: saved.name ?? '', look: saved.look ?? null, isMuted: saved.isMuted ?? false };
+    return { name: saved.name ?? '', look: saved.look ?? null, isMuted: saved.isMuted ?? false, isWindowed: saved.isWindowed ?? false };
   } catch {
-    return { name: '', look: null, isMuted: false };
+    return { name: '', look: null, isMuted: false, isWindowed: false };
   }
 }
 
@@ -157,7 +160,14 @@ async function start(): Promise<void> {
   }
   const findView = (id: number): PilotView | undefined => room?.pilots.find((view) => view.id === id);
 
-  const send = (message: ClientMessage): void => link?.send(message);
+  const fullScreen = new FullScreen(createDisplay(document), profile.isWindowed, (isWindowed) => {
+    profile.isWindowed = isWindowed;
+    saveProfile();
+  });
+  const send = (message: ClientMessage): void => {
+    if (message.type === 'start') fullScreen.forgetLeaving();
+    link?.send(message);
+  };
   const click = (): void => {
     sound.unlock();
     sound.play('click');
@@ -178,6 +188,7 @@ async function start(): Promise<void> {
       saveProfile();
       return sound.isMuted;
     },
+    toggleFullScreen: () => void fullScreen.toggle(),
   }, input.isTouch);
   const hud = new Hud({
     switchPilot,
@@ -194,6 +205,7 @@ async function start(): Promise<void> {
   input.onSwitch = switchPilot;
   menu.showMuted(sound.isMuted);
   for (const name of ['pointerdown', 'keydown'] as const) addEventListener(name, () => sound.unlock());
+  connectFullScreen();
   // Like at an arcade machine: one key and off it goes.
   addEventListener('keydown', ({ key, repeat }) => {
     if (key !== 'Enter' || repeat || document.activeElement !== document.body) return;
@@ -201,6 +213,21 @@ async function start(): Promise<void> {
     const button = selector && document.querySelector<HTMLButtonElement>(selector);
     if (button && !button.hidden) button.click();
   });
+
+  /** Everything somebody presses may bring the game into full screen, except for what is in the way of it. */
+  function connectFullScreen(): void {
+    const isOwnMatter = ({ target }: Event): boolean => target instanceof HTMLInputElement || (target instanceof Element && target.closest('#fullscreen, a') !== null);
+    // A finger only counts when it is lifted again.
+    for (const name of ['pointerup', 'click'] as const) addEventListener(name, (event) => isOwnMatter(event) || fullScreen.enterByItself());
+    addEventListener('keydown', (event) => {
+      if (!isOwnMatter(event) && isMeantForGame(event)) fullScreen.enterByItself();
+    });
+    document.addEventListener('fullscreenchange', () => {
+      fullScreen.noticeChange();
+      menu.showFullScreen(document.fullscreenElement !== null);
+    });
+    document.addEventListener('visibilitychange', () => document.hidden || fullScreen.forgetLeaving());
+  }
 
   // -------------------------------------------------------------- Messages
 
@@ -378,6 +405,8 @@ async function start(): Promise<void> {
     hud.show(pilotId, scene === 'flight');
     menu.show(view, pilotId, scene === 'menu');
     ceremony.show(view, pilotId, scene === 'ceremony');
+    // During a flight, the place beside the clock is needed for other things.
+    document.querySelector<HTMLElement>('#fullscreen')!.hidden = !fullScreen.isAvailable || (scene !== 'menu' && scene !== 'ceremony');
   }
 
   function updateScene(view: RoomView): void {
