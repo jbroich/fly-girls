@@ -27,9 +27,12 @@ export class Break {
     return true;
   }
 
-  /** Also works if it was not closed before: then the change happens behind a curtain that is just opening. */
-  open(): void {
-    if (this.state === 'opening') return;
+  /** Also works if it was not closed before: then the change happens behind a curtain that is just opening. `isAgain` opens it once more. */
+  open(isAgain = false): void {
+    if (this.state === 'opening' && !isAgain) return;
+    this.setState('open');
+    // Without measuring in between, the browser would not notice that it starts from the beginning.
+    void find('#curtain').offsetWidth;
     this.setState('opening');
     find('#break').hidden = true;
     this.shownRound = -1;

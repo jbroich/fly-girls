@@ -146,7 +146,7 @@ The package has to be public, because the hub pulls images without credentials.
   - `change.ts`, `wire.ts`: the room is sent once and then only its differences, and movements travel as bytes.
 - `src/server`: HTTP, WebSocket and the connection to the hub.
 - `src/client`: picture, sound, controls.
-  - `main.ts`: leads from one scene to the next: menu, flight, cheer, curtain and ceremony.
+  - `main.ts`: brings room, picture, sound and controls together. `scene.ts` knows which scene belongs on the screen: menu, flight, cheer, curtain or ceremony.
   - `ui/`: everything on the page above the picture, one file per scene. On a phone, a round only has one narrow line at the upper edge, and hints go away once they have been read.
   - `fullscreen.ts`: when the game takes the whole screen and when it does not.
   - `feedback.ts`: what a player sees, hears and feels when something happens to her or to others near her. `words.ts` has the comic words.

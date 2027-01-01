@@ -263,7 +263,12 @@ kbd { display: inline-block; margin-right: 6px; padding: 2px 7px; border-radius:
   #start { min-height: 64px; font-size: 29px; border-radius: 26px; }
   #title { bottom: 5vh; gap: 6px; }
   #watching { grid-auto-flow: column; align-items: center; }
-  #watching p { font-size: 15px; }
+  /* Only the line about the own result may wrap, otherwise the buttons would slide over each other. */
+  #watching p { padding: 6px 14px; font-size: 14px; }
+  #watching .row { min-width: max-content; gap: 7px; }
+  #watched { padding: 6px 13px; font-size: 15px; }
+  #previous, #following { width: 44px; height: 44px; }
+  #start-over { min-width: max-content; min-height: 44px; padding: 6px 14px; font-size: 14px; }
   #sign { width: 76px; height: 76px; }
   #remaining output { font-size: 44px; }
   #again { min-height: 54px; font-size: 22px; }

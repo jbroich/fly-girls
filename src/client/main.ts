@@ -26,9 +26,10 @@ import type { Link } from './link.ts';
 import { playPlace } from './noises.ts';
 import { Picture } from './picture.ts';
 import { isAnybodyPlaying, isFlightDay } from './results.ts';
+import { CHEER_SECONDS, SceneGuide } from './scene.ts';
 import { Sound } from './sound.ts';
 import './style.css';
-import { Break, CURTAIN_SECONDS } from './ui/break.ts';
+import { Break } from './ui/break.ts';
 import { Ceremony } from './ui/ceremony.ts';
 import { Hud } from './ui/hud.ts';
 import { Menu } from './ui/menu.ts';
@@ -45,14 +46,15 @@ const SHOW_FACTS_EVERY = 100;
 const OWN_END_SECONDS = 2.2;
 /** So long the camera stays with somebody who has arrived or fallen off. */
 const OTHER_END_SECONDS = 1.3;
-/** After a round everybody dances for a moment, then the curtain closes. */
-const CHEER_SECONDS = 2.5;
 /** The last seconds of a clock that somebody runs against, when the music gets faster. */
 const HURRY_SECONDS: Record<Goal, number> = { arrive: 25, rings: 20, scarf: 15, stay: 0, alarm: 0, last: 0 };
 /** What the end means for whoever did not make it, but has not fallen either. */
 const MISSED: Record<Goal, string> = { arrive: 'Zu spät!', rings: 'Zu wenig Ringe!', scarf: 'Kein Schal!', stay: 'Raus!', alarm: 'Raus!', last: 'Raus!' };
-/** This part of every frame may go into preparing the next level, and at least so many milliseconds. */
-const WARM_UP = { share: 0.35, least: 7 };
+/**
+ * This part of every frame may go into preparing the next level, and at least so many milliseconds. Before that, the
+ * picture that was just opened or closed has to move without stuttering, and the camera has to have flown over the place.
+ */
+const WARM_UP = { share: 0.35, least: 7, wait: 700, waitInFlight: 5000 };
 /** From here on a fall is over, and the camera stays above. */
 const FALL_VIEW = 6;
 const LAST_TICKS = 5;
@@ -76,12 +78,6 @@ function loadProfile(): Profile {
 }
 
 const profile = loadProfile();
-
-/**
- * What the picture shows. One leads to the next without anybody pressing a button: flight, cheer, curtain,
- * and the next flight. After the last round there is a ceremony, and from there the way back to the menu.
- */
-type Scene = 'menu' | 'flight' | 'cheer' | 'curtain' | 'ceremony';
 
 function saveProfile(): void {
   try {
@@ -130,10 +126,8 @@ async function start(): Promise<void> {
   let watchedId = 0;
   let watchedStoppedAt = 0;
   let ownStoppedAt = 0;
-  let scene: Scene | null = null;
+  const guide = new SceneGuide();
   let sceneStartedAt = 0;
-  /** Whether she has gone from the ceremony to the menu. */
-  let isAtHangar = false;
   let lastSecondsLeft = Infinity;
   /** What is left to do until the next level can be shown without stuttering. */
   let warmUp: Generator<void> | null = null;
@@ -145,19 +139,11 @@ async function start(): Promise<void> {
   const getCourseTime = (): number => {
     if (room && isInRound()) return (getServerNow() - room.startsAt) / 1000;
     // While everybody cheers, the place comes to rest.
-    if (room && scene === 'cheer') return (room.endsAt - room.startsAt) / 1000 + 0.4 * (1 - Math.exp(-3 * getSecondsSinceEnd(room)));
+    if (room && guide.scene === 'cheer') return (room.endsAt - room.startsAt) / 1000 + 0.4 * (1 - Math.exp(-3 * getSecondsSinceEnd(room)));
     return performance.now() / 1000 - 10_000;
   };
   const getSecondsSinceEnd = (view: RoomView): number => Math.max(0, (getServerNow() - view.endsAt) / 1000);
 
-  function findScene(view: RoomView): Scene {
-    if (view.phase === 'lobby') return 'menu';
-    if (isInRound()) return 'flight';
-    if (view.phase === 'closed') return 'ceremony';
-    if (getSecondsSinceEnd(view) < CHEER_SECONDS + CURTAIN_SECONDS && (scene === 'flight' || scene === 'cheer')) return 'cheer';
-    if (!view.isDayOver) return 'curtain';
-    return isAtHangar ? 'menu' : 'ceremony';
-  }
   const findView = (id: number): PilotView | undefined => room?.pilots.find((view) => view.id === id);
 
   const fullScreen = new FullScreen(createDisplay(document), profile.isWindowed, (isWindowed) => {
@@ -201,7 +187,7 @@ async function start(): Promise<void> {
   const feedback = new Feedback({ effects, words, sound, director, input, flash: (strength) => hud.flash(strength) });
   crew.onAction = (pose) => feedback.notice(pose, body, crew.getPose(watchedId || pilotId)?.position ?? pose.position);
   const curtain = new Break();
-  const ceremony = new Ceremony({ send, click, openHangar: () => (isAtHangar = true) });
+  const ceremony = new Ceremony({ send, click, openHangar: () => (guide.isAtHangar = true) });
   input.onSwitch = switchPilot;
   menu.showMuted(sound.isMuted);
   for (const name of ['pointerdown', 'keydown'] as const) addEventListener(name, () => sound.unlock());
@@ -209,7 +195,7 @@ async function start(): Promise<void> {
   // Like at an arcade machine: one key and off it goes.
   addEventListener('keydown', ({ key, repeat }) => {
     if (key !== 'Enter' || repeat || document.activeElement !== document.body) return;
-    const selector = scene === 'menu' ? '#start' : scene === 'ceremony' ? '#again' : null;
+    const selector = guide.scene === 'menu' ? '#start' : guide.scene === 'ceremony' ? '#again' : null;
     const button = selector && document.querySelector<HTMLButtonElement>(selector);
     if (button && !button.hidden) button.click();
   });
@@ -347,7 +333,8 @@ async function start(): Promise<void> {
     input.setActive(isRound, isRound && isWatching());
     updateScene(next);
     showPage(next);
-    if (scene === 'menu' && previous?.firstLevel !== next.firstLevel) prepareNextLevel(next);
+    const canNowStartOver = previous !== null && isAnybodyPlaying(previous) && !isAnybodyPlaying(next);
+    if (guide.scene === 'menu' ? previous?.firstLevel !== next.firstLevel : guide.scene === 'flight' && canNowStartOver) prepareNextLevel(next);
   }
 
   /** A ring more, or a scarf or an alarm clock that has changed its owner. */
@@ -402,26 +389,24 @@ async function start(): Promise<void> {
   // -------------------------------------------------------------- Scenes
 
   function showPage(view: RoomView): void {
-    hud.show(pilotId, scene === 'flight');
-    menu.show(view, pilotId, scene === 'menu');
-    ceremony.show(view, pilotId, scene === 'ceremony');
+    hud.show(pilotId, guide.scene === 'flight');
+    menu.show(view, pilotId, guide.scene === 'menu');
+    ceremony.show(view, pilotId, guide.scene === 'ceremony');
     // During a flight, the place beside the clock is needed for other things.
-    document.querySelector<HTMLElement>('#fullscreen')!.hidden = !fullScreen.isAvailable || (scene !== 'menu' && scene !== 'ceremony');
+    document.querySelector<HTMLElement>('#fullscreen')!.hidden = !fullScreen.isAvailable || (guide.scene !== 'menu' && guide.scene !== 'ceremony');
   }
 
   function updateScene(view: RoomView): void {
-    const next = findScene(view);
-    if (next === scene) return;
-    const previous = scene;
-    scene = next;
+    const previous = guide.scene;
+    if (!guide.follow(view, getSecondsSinceEnd(view))) return;
+    const next = guide.scene!;
     sceneStartedAt = performance.now();
     if (next !== 'cheer') hud.showBig('');
     world.showSteps(next === 'ceremony');
     switch (next) {
       case 'flight':
-        isAtHangar = false;
         world.show(level.id);
-        if (previous) curtain.open();
+        if (previous) curtain.open(previous === 'flight');
         break;
       case 'cheer':
         break;
@@ -445,16 +430,17 @@ async function start(): Promise<void> {
   }
 
   /** Builds what comes next while nobody has to react, because it takes a moment. */
-  function prepareNextLevel({ levels, round, firstLevel }: RoomView): void {
-    const next = scene === 'curtain' ? (levels[round + 1] ?? firstLevel) : firstLevel;
-    if (scene !== 'curtain' && scene !== 'menu' && scene !== 'ceremony') return;
-    const preparedFor = scene;
-    // First the picture that was just opened or closed has to move without stuttering.
+  function prepareNextLevel(view: RoomView): void {
     clearTimeout(warmUpTimer);
+    const { scene } = guide;
+    // Whoever only watches may start a new flight day at any time.
+    const isOnlyWatching = scene === 'flight' && !isAnybodyPlaying(view);
+    if (scene !== 'curtain' && scene !== 'menu' && scene !== 'ceremony' && !isOnlyWatching) return;
+    const next = scene === 'curtain' ? (view.levels[view.round + 1] ?? view.firstLevel) : view.firstLevel;
     warmUpTimer = window.setTimeout(() => {
-      if (scene !== preparedFor) return;
+      if (guide.scene !== scene) return;
       warmUp = world.warmUp(next, () => picture.renderHidden(world.scene, world.hiddenCamera));
-    }, 700);
+    }, isOnlyWatching ? WARM_UP.waitInFlight : WARM_UP.wait);
   }
 
   /** A little in every frame, so that nothing has to be loaded while the camera flies around the place. */
@@ -635,7 +621,7 @@ async function start(): Promise<void> {
   /** Everything that is not a flight: where everybody stands and what the camera looks at. */
   function showScene(view: RoomView, seconds: number, courseTime: number): Vec3 {
     const sceneSeconds = (performance.now() - sceneStartedAt) / 1000;
-    if (scene === 'cheer') {
+    if (guide.scene === 'cheer') {
       const sinceEnd = getSecondsSinceEnd(view);
       crew.celebrate({ room: view, level, state, courseTime, serverNow: getServerNow() }, sinceEnd, director.camera.position);
       if (sinceEnd > CHEER_SECONDS) closeCurtain();
@@ -649,13 +635,13 @@ async function start(): Promise<void> {
       director.showCheer(level, focus, sinceEnd, pose !== undefined);
       return focus;
     }
-    if (scene === 'curtain') {
+    if (guide.scene === 'curtain') {
       curtain.update(sceneSeconds);
       crew.hideAll();
       director.showPlace(LEVELS[view.levels[view.round + 1] ?? view.firstLevel], -10);
       return { x: 0, y: 0, z: 0 };
     }
-    if (scene === 'menu') {
+    if (guide.scene === 'menu') {
       const focus = crew.lineUp(view);
       director.showMenu(focus);
       return focus;
@@ -711,11 +697,11 @@ async function start(): Promise<void> {
       showShove(courseTime, time);
     } else focus = showScene(room, seconds, courseTime);
     hud.showTitle(room, isFlying && courseTime < TITLE_ENDS);
-    crew.draw(room.pilots, director.camera, seconds, time, beat, scene === 'menu' ? 'menu' : scene === 'ceremony' ? 'ceremony' : 'flight');
+    crew.draw(room.pilots, director.camera, seconds, time, beat, guide.scene === 'menu' ? 'menu' : guide.scene === 'ceremony' ? 'ceremony' : 'flight');
     const moment: Moment = {
       courseTime, seconds, time, beat, effects, focus, eye: director.camera.position, ownId: pilotId,
-      state: isFlying || scene === 'cheer' ? state : calmState,
-      excitement: isFinale || scene === 'cheer' || scene === 'ceremony' ? 1 : 0.6,
+      state: isFlying || guide.scene === 'cheer' ? state : calmState,
+      excitement: isFinale || guide.scene === 'cheer' || guide.scene === 'ceremony' ? 1 : 0.6,
       poses: crew.getDrawnPoses(),
       scores: new Map(room.pilots.map(({ id, score }) => [id, score])),
     };
